@@ -48,7 +48,7 @@ export interface Edit {
   /** rotate: degrees clockwise (as seen on screen) about the middle of the feature's polyline. */
   angle?: number;
   /** add: Tiled object type (e.g. street_lamp, speed, line), position, and properties. */
-  add?: { type: string; at: LatLon; props: Record<string, PropValue> };
+  add?: { type: string; at: LatLon; props: Record<string, PropValue>; /** further points, for polyline objects such as zebra crossings: `at` is the first point */ line?: LatLon[] };
   /** paint (layer `ground`): a stroke of ground through these points, `width` tiles wide (default 1): sidewalks, straightened roads. */
   paint?: { tile: PaintTile; points: LatLon[]; width?: number };
   /** set: properties to change on the target. */
@@ -300,6 +300,14 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
       if (!e.add) continue;
       const at = geo.toPx(e.add.at);
       const obj: TiledObj = { id: nextId++, name: '', type: e.add.type, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10, width: 0, height: 0, point: true, rotation: 0, visible: true, properties: [] };
+      if (e.add.line?.length) {
+        delete obj.point;
+        obj.polyline = [{ x: 0, y: 0 }, ...e.add.line.map((ll) => {
+          const q = geo.toPx(ll);
+          return { x: Math.round((q.x - at.x) * 10) / 10, y: Math.round((q.y - at.y) * 10) / 10 };
+        })];
+      }
+      if (e.add.type === 'zebra') hand.add(obj); // a placed crossing may snap any distance to the curbs
       for (const [k, v] of Object.entries(e.add.props)) setProp(obj, k, v);
       setProp(obj, 'key', `edit:${e.id}`);
       setProp(obj, 'rule', 'edit.add');
