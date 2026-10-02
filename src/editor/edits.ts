@@ -8,7 +8,7 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { DIAG_INDEX, E, N, S, T, W, roadPixel } from '../game/tiles';
+import { diagRoadId, E, N, S, T, W, roadPixel, surfaceOfTileId } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground';
 export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
@@ -144,15 +144,19 @@ export function strokeCells(points: { x: number; y: number }[], width = 1): [num
   return out;
 }
 
-const roadKind = (id: number) => (id >= T.ROAD_ASPHALT && id < T.ROAD_COBBLE) || (id >= T.ROAD_ASPHALT_DIAG && id < T.ROAD_COBBLE_DIAG) ? 'asphalt' : (id >= T.ROAD_COBBLE && id < T.ROAD_COBBLE + 16) || (id >= T.ROAD_COBBLE_DIAG && id < T.ROAD_COBBLE_DIAG + 4) ? 'cobble' : undefined;
+const roadKind = (id: number) => (id >= T.ROAD_ASPHALT && id < T.ROAD_COBBLE) || (id >= T.ROAD_ASPHALT_DIAG && id < T.ROAD_COBBLE_DIAG) || (id >= T.ROAD_ASPHALT_WATER_DIAG && id < T.ROAD_ASPHALT_WATER_DIAG + 4) ? 'asphalt' : (id >= T.ROAD_COBBLE && id < T.ROAD_COBBLE + 16) || (id >= T.ROAD_COBBLE_DIAG && id < T.ROAD_COBBLE_DIAG + 4) ? 'cobble' : undefined;
 const isWaterId = (id: number) => id === T.WATER || id === T.WATER_SHORE;
 
 /** Ground the brush may replace: open ground, water, roads and platforms; never buildings. */
 const paintable = (id: number) => id === T.GRASS || id === T.GRASS_FLOWERS || id === T.PAVING || isWaterId(id) || !!roadKind(id) || (id >= T.PLATFORM && id < T.PLATFORM + 16);
 
 /** Re-derives road autotile masks and shorelines for the given cells (same rules as fetch-map). */
-function retile(data: number[], width: number, cells: Iterable<[number, number]>) {
+function retile(data: number[], width: number, cells: Iterable<[number, number]>, bridges: TiledObj[] = []) {
   const height = Math.floor(data.length / width);
+  // Tiles laid over water (the `bridges` layer): like the generator, no quay edge is drawn below them or below buildings.
+  const deck = new Set<number>();
+  for (const o of bridges)
+    for (let c = Math.floor(o.x / TILE_PX); c < Math.floor((o.x + (o.width ?? 0)) / TILE_PX); c++) deck.add(Math.floor(o.y / TILE_PX) * width + c);
   const id = (c: number, r: number) => data[r * width + c] - 1;
   const done = new Set<number>();
   for (const [c0, r0] of cells)
@@ -166,9 +170,9 @@ function retile(data: number[], width: number, cells: Iterable<[number, number]>
           // Off-map counts as road so streets run off the edge without a curb.
           const road = (dc: number, dr: number) => c + dc < 0 || r + dr < 0 || c + dc >= width || r + dr >= height || !!roadKind(id(c + dc, r + dr));
           const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
-          const diag = DIAG_INDEX[mask];
-          data[r * width + c] = (diag !== undefined ? (kind === 'asphalt' ? T.ROAD_ASPHALT_DIAG : T.ROAD_COBBLE_DIAG) + diag : (kind === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask) + 1;
-        } else if (isWaterId(here)) data[r * width + c] = (r === 0 || isWaterId(id(c, r - 1)) ? T.WATER : T.WATER_SHORE) + 1;
+          const water = (dc: number, dr: number) => c + dc >= 0 && r + dr >= 0 && c + dc < width && r + dr < height && isWaterId(id(c + dc, r + dr));
+          data[r * width + c] = (diagRoadId(mask, kind === 'asphalt', water) ?? (kind === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask) + 1;
+        } else if (isWaterId(here)) data[r * width + c] = (r === 0 || isWaterId(id(c, r - 1)) || deck.has((r - 1) * width + c) || surfaceOfTileId(id(c, r - 1)) === 'building' ? T.WATER : T.WATER_SHORE) + 1;
       }
 }
 
@@ -189,7 +193,8 @@ export function fenceBridges(map: TiledMapLike) {
     const r = Math.floor(o.y / TILE_PX);
     for (let c = Math.floor(o.x / TILE_PX); c < Math.floor((o.x + (o.width ?? 0)) / TILE_PX); c++) {
       const i = r * width + c;
-      if (decor[i] > 0 || water(c, r)) continue;
+      const g = ground[i] - 1;
+      if (decor[i] > 0 || water(c, r) || (g >= T.ROAD_ASPHALT_WATER_DIAG && g < T.ROAD_ASPHALT_WATER_DIAG + 4)) continue; // water-diagonal tiles carry their own rail
       const mask = (water(c, r - 1) ? N : 0) | (water(c + 1, r) ? E : 0) | (water(c, r + 1) ? S : 0) | (water(c - 1, r) ? W : 0);
       if (mask) decor[i] = T.BRIDGE_RAIL + mask + 1;
     }
@@ -288,7 +293,7 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
         if (wasWater && e.paint.tile !== 'grass' && bridges)
           bridges.push({ id: nextId++, name: '', type: 'bridge', x: c * TILE_PX, y: r * TILE_PX, width: TILE_PX, height: TILE_PX, rotation: 0, visible: true });
       }
-      retile(layer.data, map.width, changed);
+      retile(layer.data, map.width, changed, bridges);
       report.applied.push(e);
       continue;
     }

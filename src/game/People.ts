@@ -47,11 +47,14 @@ const FOLLOW_CATCHUP = 1.8;
 const BARK_RADIUS = 50;
 const BARK_COOLDOWN = 4;
 
+/** Share of adults who cross against a red pedestrian signal. */
+const REBEL_SHARE = 0.12;
+
 /** People are happy on these (platforms count as paving); roads only at zebra crossings. */
 const WALKABLE = new Set<Surface>(['paving', 'cobble', 'grass']);
 
 type Pt = { x: number; y: number };
-type State = 'walk' | 'idle' | 'wait' | 'board' | 'dodge' | 'down' | 'cross' | 'follow' | 'sniff';
+type State = 'walk' | 'idle' | 'wait' | 'board' | 'dodge' | 'down' | 'cross' | 'follow' | 'sniff' | 'signal';
 type Kind = 'adult' | 'kid' | 'dog';
 
 interface Person {
@@ -77,6 +80,10 @@ interface Person {
   slot: number;
   /** Following and actually moving this frame (for the walk animation). */
   moving: boolean;
+  /** Crosses against the pedestrian signal. */
+  rebel: boolean;
+  /** Kerb-side wait for the walk signal: the way they'll cross once it's green. */
+  crossDir?: Pt;
   bark: number;
   /** Set when removed, so followers know whether their leader boarded a tram or just left. */
   gone?: 'boarded' | 'removed';
@@ -189,6 +196,7 @@ export class Crowd {
       side: this.rand() < 0.5 ? -1 : 1,
       slot,
       moving: false,
+      rebel: kind === 'adult' && this.rand() < REBEL_SHARE,
       bark: 0,
       sprite,
       shadow,
@@ -459,6 +467,15 @@ export class Crowd {
         p.gone = 'boarded';
         return true;
       }
+      case 'signal': {
+        // Standing at the kerb until the pedestrian signal shows walk.
+        const head = this.track.pedSignalNear(p.x, p.y);
+        if (!head || p.rebel || this.track.pedestrianWalkAt(head, this.scene.time.now)) {
+          p.state = 'cross';
+          p.dir = p.crossDir ?? p.dir;
+        }
+        return false;
+      }
       case 'cross': {
         // On a zebra: keep going straight across until back on the sidewalk.
         p.x += p.dir.x * p.speed * dt;
@@ -538,8 +555,17 @@ export class Crowd {
           const len = Math.hypot(zx, zy) || 1;
           const sgn = zx * p.dir.x + zy * p.dir.y >= 0 ? 1 : -1;
           if (Math.abs(zx * p.dir.x + zy * p.dir.y) / len > 0.5) {
-            p.state = 'cross';
-            p.dir = { x: (zx / len) * sgn, y: (zy / len) * sgn };
+            const across = { x: (zx / len) * sgn, y: (zy / len) * sgn };
+            // At a signalised crossing, wait at the kerb for the walk signal (rebels don't).
+            const head = p.rebel ? undefined : this.track.pedSignalNear(p.x, p.y);
+            if (head && !this.track.pedestrianWalkAt(head, this.scene.time.now)) {
+              p.state = 'signal';
+              p.crossDir = across;
+              p.moving = false;
+            } else {
+              p.state = 'cross';
+              p.dir = across;
+            }
           }
         }
         return false;

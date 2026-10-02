@@ -49,6 +49,12 @@ export const PALETTE = {
   tinLight: 0xb7ada3,
   flat: 0xc9c6c0, // commercial flat roofs
   flatDark: 0xaaa7a1,
+  plaster: 0xe6bd4c, // Strykjärnet / Strykbrädan: yellow plaster walls
+  plasterDark: 0xc79c36,
+  plasterLight: 0xf3d77c,
+  blackRoof: 0x34333f, // ... and their black roofs
+  blackRoofDark: 0x24232d,
+  blackRoofLight: 0x504f60,
   stone: 0xc4beb2,
   stoneDark: 0x948e84,
   brick: 0xa5523f,

@@ -8,7 +8,7 @@
 import type { MarkingRoad } from './markings';
 
 /** How far from a junction node a tagged node still counts as that junction's signal. */
-const SIGNAL_REACH_M = 30;
+export const SIGNAL_REACH_M = 30;
 /** Arms of these kinds don't get signals or stop lines at a signalised junction. */
 export const NO_SIGNAL_ARMS = new Set(['pedestrian', 'service', 'track', 'footway', 'cycleway', 'path', 'steps']);
 

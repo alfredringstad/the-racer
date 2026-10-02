@@ -38,16 +38,37 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   primary–tertiary roads, 4 for residential/living/pedestrian streets.
   Paint order: paving (default) → green → water → parking/squares → buildings → roads (roads win, which gives bridges).
 - Road outer corners (mask N|E, E|S, S|W, W|N) use diagonal-cut tiles, which turns staircases into 45° curbs.
+  Where the two open sides and the corner between them are all water (asphalt only, i.e. bridge decks), `diagRoadId` in
+  `src/game/tiles.ts` picks `ROAD_ASPHALT_WATER_DIAG` instead: water on the cut side, rail baked in. `fenceBridges` skips those tiles and
+  `TrackMap.surfaceAt` reports the water half as water.
 - Buildings are drawn in 3/4 view: the bottom row is the street-level facade, the row above is the upper facade, and the rest is roof.
   Style comes from `scripts/lib/buildings.ts`. POI nodes put storefront facades on the nearest south-facing facade
   (`STOREFRONT_SEARCH_M`) or outdoor tables. Churches get a steeple decor tile.
+  Landmarks matched by `name` in `buildingStyle`: Strykjärnet and Strykbrädan (Industrilandskapet) have their own styles
+  (`strykjarnet`, `strykbradan`): yellow plaster, white-framed windows, black roof.
+- Named shops (`src/game/shops.ts`, `SHOPS`): 15 fictional shops along Drottninggatan, each standing in for a real one (its `osm` node sets the spot and the kind of shop; the name and icon are invented). The street runs north–south, so shop fronts face
+  east/west and the 3/4 view never shows them; each shop is a decor strip (tileset rows 10–13, `T.SHOP + slot * SHOP_SPAN_MAX + part`)
+  along the roof edge facing the street: striped awning plus a sign board with an icon (`SHOP_ICONS`) and the name in the 3×5 font, rotated. `facing` is the
+  way the front looks ('E' for shops on the street's west side). fetch-map puts it on the nearest 3–4 roof tiles of one building
+  with open ground on that side (`SHOP_SEARCH_TILES`) and warns if it can't; those OSM nodes skip the generic awning. Art is in
+  `shopFront` (gen-placeholders). They glow at night (`TrackMap` glows). To add one, append to `SHOPS` (max `SHOP_SLOTS`; name must fit next to the icon: ~8
+  chars for span 3, ~12 for span 4; the generator throws if not), then `gen-placeholders -- --force --only=tiles` and `fetch-map`.
+- Statues: not in OSM. `STATUE_SQUARES` in `scripts/fetch-map.ts` lists named squares that get a solid `T.STATUE` decor tile on the open cobble/paving tile nearest their centre (currently Moa Martinssons Plats).
 - Trams: `railway=tram` ways go into the `tram` object layer as polylines (props `lines`, `service`, `bridge`,
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a
   ground kind with their own autotile row. Stop-sign decor goes on the nearest platform or sidewalk. Tracks with
   `bridge=yes` get a paving deck over water. `highway=service` streets with rails or bus lanes are drawn as residential streets.
-- Traffic signals: `highway=traffic_signals` nodes become `signal` signs (`scripts/lib/signs.ts`, at the stop line of each
-  approach). The game cycles them at runtime (`signalState` in `src/game/signs.ts`: 24 s, the two crossing axes in
-  antiphase, offset per OSM node); frames are red/yellow/green after the other sign frames, and they glow at night.
+- Bridge railings: every tile in the `bridges` layer gets a decor tile `T.BRIDGE_RAIL + mask` (mask bit = that side faces
+  water; rail at the water's edge, posts and balusters reaching in). `fenceBridges()` in `src/editor/edits.ts` builds them
+  at the end of `applyEdits`, so decks painted over water in the editor are fenced too. Purely visual: water is already solid.
+- Traffic signals: `highway=traffic_signals` nodes only identify signalised junctions (`scripts/lib/signals.ts`: the
+  tagged node, or one within 30 m along a road of a junction). Every approach then gets a `signal` sign and a stop line,
+  and each marked crossing within reach gets two `ped_signal` heads (smaller). Signs carry `group`/`groups`: parallel
+  approaches share a phase group; a crossing runs with the group closest to perpendicular to its road. The game cycles
+  them (`signalState`/`pedestrianState` in `src/game/signs.ts`: one 18 s slot per group, green → yellow → red, red +
+  yellow before green, all-red gaps; offset per OSM node). Frames come after the other signs; heads glow at night.
+  `Crowd` waits at the kerb (state `signal`) and `CyclistTraffic` brakes for red via `TrackMap.stopSignalAhead`; ~12% of
+  adults and ~12% of riders (`rebel`, `redRunner`) ignore the lights. The player's vehicle is not stopped.
 - The `streets` object layer holds named roads (polylines with `widthPx`) and squares (polygons). `StreetIndex` uses
   it for the HUD street sign.
 - Zebra crossings (one per `highway=crossing` node) are de-duplicated in `mergeZebras` (`scripts/lib/markings.ts`): ones that run
@@ -60,6 +81,26 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 ## Rendering
 `TrackMap` parses the Tiled JSON itself (loaded with `load.json`, not `tilemapTiledJSON`) and builds small
 32×32-tile Phaser tilemaps around the camera on demand. A single ~650×650 tilemap would be ~850k `Tile` objects.
+
+Bridge-rail decor tiles go into a separate `rails` tile layer at depth 7, under people (8) and vehicles; other decor
+(trees etc.) is at depth 20, above everything.
+
+`RoadEdges` (src/game/RoadEdges.ts) smooths oblique roads: near diagonal corner tiles it blurs the tile-level road mask,
+thresholds it per pixel and redraws those tiles (curb included, texels sampled from the tileset) into a per-chunk canvas at
+depth 0.25. Axis-aligned roads are untouched. Physics and `roadPixel` still use the tile grid.
+
+`BuildingEdges` (src/game/BuildingEdges.ts) does this for buildings: convex corner tiles that sit on a staircase wall (two
+or more 1-tile steps in the same direction; real corners and notches don't qualify) lose the half facing the corner, giving a
+45° outline. The 3/4 view is then redone per pixel column around them (16 px above a column's southern edge = lower facade,
+next 16 = upper facade, rest roof), so facades slide along the diagonal, with a dark eave line along the cut. Per-chunk canvas
+at depth 0.3; where the cut exposes ground it takes the open neighbour tile's texels.
+`OMIT_BUILDINGS` in `scripts/fetch-map.ts` drops OSM buildings that block passages open in reality
+(the gatehouse between Strykjärnet and Strykbrädan).
+
+`GroundEdges` (src/game/GroundEdges.ts) smooths grass/water/paving staircases: each kind's tile mask is blurred, every pixel takes the
+kind with most weight, and only changed pixels are drawn (per-chunk canvas, depth 0.26; roads and buildings are left alone).
+`fetch-map` also tidies the data: building outlines lose 1-tile spikes and gain 1-tile dents fill-ins, tiny road components are
+removed, and small asphalt patches inside cobble squares become cobble.
 
 `TramNetwork` draws rails per chunk into a CanvasTexture with Bresenham lines (offset ±gauge/2 from the
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene
@@ -102,6 +143,18 @@ a small circle-vs-box test in `Car.collides`.
 - Collision: 8 probe points on the vehicle's rotated box (`halfLength`/`halfWidth`) are tested against `TrackMap.isSolidAt`. Movement is
   resolved per axis (slides along walls). Rotation is rejected if it would overlap.
 - Sprite rotation snaps to 32 directions for a crisp retro look. Physics heading is continuous.
+
+## Missions
+- `CoinRun` (src/game/CoinRun.ts) is the first mini game (currently disabled via `COIN_RUN_ENABLED` in RaceScene), created by `RaceScene` (not in attract mode or on a boat). A checkered pad
+  sits by Strykbrädan (`GATE`, lat/lon). Driving onto it starts a 90 s run: 20 coins are scattered over tiles reachable from the pad
+  (flood fill, `SPREAD_RADIUS`), re-rolled each run. Collect all of them and return to the pad for a time bonus. Total score lives in
+  `registry.score`. Coin and pad art is drawn in code (placeholder). Future missions should follow the same shape: own class, ticked
+  from `RaceScene.update`.
+
+- Power-ups (`src/game/PowerUps.ts`): bubbles spawn on asphalt/cobble/paving 270–650 px from the car (never in view) and despawn
+  beyond 950 px. Effects (turbo, vinterdäck, skydd, strålkastare (night only), spöke) are re-applied every frame onto `Car`
+  (`mods`, `shielded`, `ghost`, `lightBoost`), so they stack with `VehicleSpec` tuning. To add one, add a `PowerUpDef` to `DEFS`
+  (7×7 icon, weight, `apply`) and make `Car`/the scene read whatever new field it sets. Off for boats and attract mode.
 
 ## Phaser 4 gotchas found so far
 - `RetroFont.Parse` returns the whole cache entry `{data, texture, frame}`, despite its typings. Pass it straight to

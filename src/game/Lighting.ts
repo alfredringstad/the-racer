@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import type { Car } from './Car';
 import type { BikeLights } from './Cyclists';
-import type { TrackMap } from './TrackMap';
+import { SIGNAL_COLOURS, type TrackMap } from './TrackMap';
 
 // Colours of the night. The light map is multiplied over the world: white = untouched,
 // AMBIENT = full night. Lights are added on top of the ambient before multiplying.
@@ -43,6 +43,13 @@ const MARGIN = 48;
 const REACH = 96;
 /** Seconds for a full dusk/dawn transition. */
 const TRANSITION_S = 2.2;
+
+/** A coloured point of light (power-up pickups). */
+export interface PointLight {
+  x: number;
+  y: number;
+  color: number;
+}
 
 /** What the lighting needs to know about an NPC tram. */
 export interface TramLights {
@@ -98,7 +105,7 @@ export class NightLighting {
     this.target = this.target ? 0 : 1;
   }
 
-  update(dtMs: number, car: Car, braking: boolean, trams: readonly TramLights[] = [], bikes: readonly BikeLights[] = []) {
+  update(dtMs: number, car: Car, braking: boolean, trams: readonly TramLights[] = [], bikes: readonly BikeLights[] = [], glows: readonly PointLight[] = []) {
     const step = dtMs / 1000 / TRANSITION_S;
     this.night = this.target > this.night ? Math.min(this.target, this.night + step) : Math.max(this.target, this.night - step);
     const visible = this.night > 0.001;
@@ -141,6 +148,19 @@ export class NightLighting {
       stamp(lm, 'light-round', lamp.x, lamp.y - 4, LAMP_LIGHT, LAMP_INTENSITY * n, { scale: LAMP_SCALE });
       stamp(gm, 'light-small', lamp.x, lamp.y - 20, LAMP_GLOW, 0.55 * n);
     }
+    // Traffic signals glow in their current colour (always on, even at dusk).
+    for (const s of this.track.signs.query(x0, y0, x1, y1)) {
+      if (s.kind === 'ped_signal') {
+        const colour = this.track.pedestrianWalkAt(s, this.scene.time.now) ? SIGNAL_COLOURS[2] : SIGNAL_COLOURS[0];
+        stamp(lm, 'light-small', s.x, s.y - 11, colour, 0.35 * n, { scale: 0.6 });
+        stamp(gm, 'light-small', s.x, s.y - 11, colour, 0.6 * n, { scale: 0.35 });
+        continue;
+      }
+      if (s.kind !== 'signal') continue;
+      const colour = SIGNAL_COLOURS[this.track.signalAt(s, this.scene.time.now)];
+      stamp(lm, 'light-small', s.x, s.y - 14, colour, 0.5 * n, { scale: 0.9 });
+      stamp(gm, 'light-small', s.x, s.y - 14, colour, 0.7 * n, { scale: 0.5 });
+    }
     // Shop windows and some flats.
     for (const g of this.track.glows.query(x0, y0, x1, y1)) {
       if (g.kind === 'shop') {
@@ -178,6 +198,13 @@ export class NightLighting {
       stamp(gm, 'light-small', b.x - bc * 6, b.y - bs * 6, TAIL_LIGHT, 0.6 * n, { scale: 0.25 });
     }
 
+    // Power-up pickups glow in their own colour.
+    for (const g of glows) {
+      if (g.x < x0 || g.x > x1 || g.y < y0 || g.y > y1) continue;
+      stamp(lm, 'light-small', g.x, g.y, g.color, 0.8 * n, { scale: 1.6 });
+      stamp(gm, 'light-small', g.x, g.y, g.color, 0.6 * n, { scale: 0.5 });
+    }
+
     // Vehicle: headlight beam ahead, tail lights behind (brighter when braking). Boats get lanterns.
     const c = Math.cos(car.heading);
     const s = Math.sin(car.heading);
@@ -191,13 +218,14 @@ export class NightLighting {
     }
     // Two beams, one from each headlight, angled slightly outwards.
     const lampOffset = car.spec.halfWidth - 1;
+    const boost = car.lightBoost;
     for (const side of [-1, 1])
       stamp(lm, 'light-cone', car.x + c * front - s * side * lampOffset, car.y + s * front + c * side * lampOffset, HEADLIGHT, HEADLIGHT_INTENSITY * n, {
         originX: 0,
         originY: 0.5,
         rotation: car.heading + side * Phaser.Math.DegToRad(HEADLIGHT_TOE_OUT),
-        scaleX: HEADLIGHT_SCALE_X,
-        scaleY: HEADLIGHT_SCALE_Y,
+        scaleX: HEADLIGHT_SCALE_X * boost,
+        scaleY: HEADLIGHT_SCALE_Y * (1 + (boost - 1) * 0.6),
       });
     stamp(lm, 'light-small', car.x, car.y, HEADLIGHT, VEHICLE_AURA * n, { scale: 1.5 });
     for (const side of [-1, 1]) {

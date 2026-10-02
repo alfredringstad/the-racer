@@ -16,6 +16,13 @@ type Pt = { x: number; y: number };
 /** A stop node counts as on the route if it's within this many px of the path. */
 const STOP_SNAP_PX = 24;
 
+/**
+ * Stops whose halt point is moved back along the route (px, positive = earlier), by OSM stop node id. The game
+ * stops a tram with its middle at the stop, so a stop just before a junction leaves the front across it.
+ * Hörsalsparken (southbound) is 31 px before the crossover; shifting stops the tram's nose short of it.
+ */
+const STOP_SHIFT_PX: Record<number, number> = { 2756339378: 90 };
+
 const same = (a: LatLon, b: LatLon) => a.lat === b.lat && a.lon === b.lon;
 
 /**
@@ -101,7 +108,10 @@ export function buildTramRoutes(els: OsmElement[], toPx: (p: LatLon) => Pt, insi
       .filter((m) => m.type === 'node' && m.role.startsWith('stop'))
       .map((m) => nodes.get(m.ref))
       .filter((n): n is OsmNode => !!n?.tags?.name)
-      .map((n) => ({ name: n.tags!.name, ...project(path, toPx(n)) }))
+      .map((n) => {
+        const p = project(path, toPx(n));
+        return { name: n.tags!.name, off: p.off, d: Math.max(0, p.d - (STOP_SHIFT_PX[n.id] ?? 0)) };
+      })
       .filter((s) => s.off <= STOP_SNAP_PX)
       .map((s) => ({ name: s.name, d: Math.round(s.d * 10) / 10 }))
       .sort((a, b) => a.d - b.d);

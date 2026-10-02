@@ -67,6 +67,15 @@ export class Car {
   wobble = 0;
   /** Why we fell, for the HUD. */
   downReason = '';
+  /** Temporary multipliers from power-ups (set by the scene each frame). */
+  mods = { accel: 1, maxSpeed: 1, grip: 1 };
+  /** Power-up shield: the next hard impact doesn't make us fall. Cleared on use (`shieldPopped` tells the scene). */
+  shielded = false;
+  shieldPopped = false;
+  /** Power-up: pedestrians and cyclists pass through (the scene reads this). */
+  ghost = false;
+  /** Headlight reach multiplier at night (power-up), read by the lighting. */
+  lightBoost = 1;
   /** Set by the scene: returns the rail direction if a move crosses a tram rail. */
   railCrossed?: (x0: number, y0: number, x1: number, y1: number) => { x: number; y: number } | undefined;
 
@@ -153,19 +162,20 @@ export class Car {
     }
 
     // Longitudinal
-    const engine = v.engine * s.accel * (1 - v.engineFade * Phaser.Math.Clamp(vF / s.maxSpeed, 0, 1));
+    const maxSpeed = s.maxSpeed * this.mods.maxSpeed;
+    const engine = v.engine * s.accel * this.mods.accel * (1 - v.engineFade * Phaser.Math.Clamp(vF / maxSpeed, 0, 1));
     if (input.throttle) vF += (vF < -1 ? v.brake : engine) * dt;
     if (input.brake) vF -= (vF > 1 ? v.brake : v.reverseAccel * s.accel) * dt;
     if (input.handbrake) vF -= Math.sign(vF) * Math.min(Math.abs(vF), v.brake * 0.35 * dt);
     if (!input.throttle && !input.brake) vF -= Math.sign(vF) * Math.min(Math.abs(vF), v.rolling * dt);
     vF -= vF * s.drag * dt;
     // Soft speed caps so driving onto grass bleeds speed instead of stopping dead.
-    if (vF > s.maxSpeed) vF += (s.maxSpeed - vF) * Math.min(1, 2.5 * dt);
+    if (vF > maxSpeed) vF += (maxSpeed - vF) * Math.min(1, 2.5 * dt);
     if (vF < -v.reverseMax) vF += (-v.reverseMax - vF) * Math.min(1, 4 * dt);
-    if (v.governorKmh) vF = Math.min(vF, ((v.governorKmh / 3.6) * TILE_SIZE) / this.map.metresPerTile);
+    if (v.governorKmh) vF = Math.min(vF, ((v.governorKmh * this.mods.maxSpeed / 3.6) * TILE_SIZE) / this.map.metresPerTile);
 
     // Lateral: grip bleeds off sideways velocity; low grip → drift.
-    const grip = s.grip * v.grip * (input.handbrake ? v.handbrakeGrip : 1);
+    const grip = s.grip * v.grip * this.mods.grip * (input.handbrake ? v.handbrakeGrip : 1);
     if (this.down > 0) vF *= Math.exp(-5 * dt); // sliding along on your side
     vL *= Math.exp(-grip * dt);
     this.slip = vL;
@@ -199,7 +209,12 @@ export class Car {
       this.vx *= 0.85;
     } else this.y = ny;
 
-    if (v.crashImpact && this.impact > v.crashImpact) this.fall('CRASH!');
+    if (v.crashImpact && this.impact > v.crashImpact) {
+      if (this.shielded) {
+        this.shielded = false;
+        this.shieldPopped = true;
+      } else this.fall('CRASH!');
+    }
     if (v.railTrap && this.down <= 0 && this.speed > v.railTrap.minSpeed) {
       const rail = this.railCrossed?.(x0, y0, this.x, this.y);
       if (rail) {
@@ -288,7 +303,7 @@ export class Car {
     const step = (Math.PI * 2) / SPRITE_ANGLE_STEPS;
     // Lying on the ground: knocked a quarter-turn askew and blinking.
     const angle = Math.round(this.heading / step) * step + (this.down > 0 ? Math.PI / 2 : 0);
-    this.sprite.setAlpha(this.underBridge ? 0.35 : this.down > 0 && Math.floor(time / 100) % 2 ? 0.4 : 1);
+    this.sprite.setAlpha(this.underBridge ? 0.35 : this.down > 0 && Math.floor(time / 100) % 2 ? 0.4 : this.ghost ? 0.55 : 1);
     this.shadow.setVisible(!this.underBridge);
     // Rumble on rough surfaces, scaled by speed.
     const amp = this.surface.rumble * Math.min(1, this.speed / 60);

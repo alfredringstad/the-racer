@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
 import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade } from './lib/buildings';
+import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
 import { buildMarkings, type Marking } from './lib/markings';
 import { buildSigns, type Sign } from './lib/signs';
 import { applyEdits, parseEditLog } from '../src/editor/edits';
@@ -22,7 +23,7 @@ import { buildTramRoutes } from './lib/tram-routes';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { DIAG_INDEX, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofId, surfaceOfTileId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofId, surfaceOfTileId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -72,8 +73,12 @@ const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
 );
 /** Main roads (spawn candidates) are at least this many tiles wide. */
 const MAIN_ROAD_TILES = ROAD_WIDTH.secondary;
+/** Sidewalk width (tiles) kept along each side of Drottninggatan. */
+const DROTTNING_SIDEWALK_TILES = 1;
 /** How far (metres) from a shop/restaurant node we look for a visible facade to put its storefront on. */
 const STOREFRONT_SEARCH_M = 18;
+/** A named shop's front goes on the roof edge within this many tiles of its OSM node. */
+const SHOP_SEARCH_TILES = 9;
 /** Storefronts span this many facade tiles (centre ± this). */
 const STOREFRONT_HALF_TILES = 1;
 /** Width (metres) of the deck laid under tram tracks that cross water on their own bridge. */
@@ -89,6 +94,24 @@ const LAMP_CURB_OFFSET_M = 0.9;
 const SIGN_LAMP_GAP_M = 1.5;
 /** Spacing of trees along natural=tree_row, in metres. */
 const TREE_ROW_SPACING_M = 7;
+
+function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Named squares that get a statue in the middle (there is no OSM data for these). */
+const STATUE_SQUARES = ['Moa Martinssons Plats'];
+
+/** OSM buildings left out because they block a passage that is open in reality. */
+const OMIT_BUILDINGS = new Set([
+  285452542, // small gatehouse between Strykjärnet and Strykbrädan, on the cobbled Holmbrogränd lane
+]);
 
 const COBBLE_SURFACES = new Set(['sett', 'cobblestone', 'unhewn_cobblestone', 'paving_stones', 'stone', 'cobblestone:flattened']);
 const GREEN = {
@@ -310,6 +333,7 @@ function buildMap(cache: Cache) {
   const buildingAt = new Grid<number>(cols, rows, -1);
   const buildings: { el: OsmElement; style: BuildingStyle; cells: Vec[] }[] = [];
   for (const el of els) {
+    if (OMIT_BUILDINGS.has(el.id)) continue;
     if (!tag(el, 'building') || ['roof', 'carport'].includes(tag(el, 'building')!) || underground(el)) continue;
     const rings = ringsOf(el);
     if (!rings.length) continue;
@@ -321,10 +345,43 @@ function buildMap(cache: Cache) {
     });
     buildings.push(b);
   }
+  // Tidy building outlines: trim 1-tile spikes and fill 1-tile dents (both read as stray nubs in the 3/4 view).
+  {
+    const isB = (c: number, r: number) => ground.inBounds(c, r) && ground.get(c, r) === 'building';
+    const nbrs = (c: number, r: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dc, dr]) => isB(c + dc, r + dr)).length;
+    const MIN_TRIM_BUILDING = 12;
+    const ownerSize = buildings.map((b) => b.cells.length);
+    const drop: Vec[] = [];
+    const fill: [number, number, number][] = [];
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const g = ground.get(c, r);
+        if (g === 'building') {
+          const id = buildingAt.get(c, r);
+          if (id !== undefined && nbrs(c, r) === 1 && ownerSize[id] >= MIN_TRIM_BUILDING) drop.push([c, r]);
+        } else if ((g === 'paving' || g === 'grass') && nbrs(c, r) >= 3) {
+          const [dc, dr] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dc, dr]) => isB(c + dc, r + dr))!;
+          fill.push([c, r, buildingAt.get(c + dc, r + dr)!]);
+        }
+      }
+    for (const [c, r] of drop) {
+      const id = buildingAt.get(c, r)!;
+      ground.set(c, r, 'paving');
+      buildingAt.set(c, r, -1);
+      buildings[id].cells = buildings[id].cells.filter(([cc, rr]) => cc !== c || rr !== r);
+    }
+    for (const [c, r, id] of fill) {
+      if (ground.get(c, r) === 'building') continue;
+      ground.set(c, r, 'building');
+      buildingAt.set(c, r, id);
+      buildings[id].cells.push([c, r]);
+    }
+    console.log(`Building outlines: trimmed ${drop.length} spike tiles, filled ${fill.length} dents`);
+  }
   // Points of interest: nodes, plus buildings that are themselves tagged as a shop/restaurant.
-  const pois: { tags: Record<string, string>; at: Vec }[] = els
+  const pois: { tags: Record<string, string>; at: Vec; id?: number }[] = els
     .filter((e): e is OsmNode => e.type === 'node' && !!(e.tags?.amenity || e.tags?.shop))
-    .map((n) => ({ tags: n.tags!, at: toTile(n) }));
+    .map((n) => ({ tags: n.tags!, at: toTile(n), id: n.id }));
   const worship = new Set<number>();
   for (const p of pois) if (p.tags.amenity === 'place_of_worship') worship.add(buildingAt.get(Math.floor(p.at[0]), Math.floor(p.at[1])) ?? -1);
   buildings.forEach((b, id) => {
@@ -356,6 +413,21 @@ function buildMap(cache: Cache) {
     });
   }
 
+  // Drottninggatan always has a footway along both sides of the street and its tram tracks: buildings that
+  // touch the carriageway give up their outermost tile so there is somewhere to walk.
+  let sidewalkTiles = 0;
+  for (const w of roads) {
+    if (w.tags!.name !== 'Drottninggatan') continue;
+    strokeLine(ground, w.geometry.map(toTile), ROAD_WIDTH[w.tags!.highway] + 2 * DROTTNING_SIDEWALK_TILES, (c, r) => {
+      const g = ground.get(c, r);
+      if (g !== 'building' && g !== 'grass') return;
+      ground.set(c, r, 'paving');
+      buildingAt.set(c, r, -1);
+      sidewalkTiles++;
+    });
+  }
+  console.log(`Drottninggatan sidewalk: ${sidewalkTiles} tiles added`);
+
   // Trams: tracks (drawn by the game from the 'tram' object layer), bridge decks, platforms.
   const tramTracks = els.filter((e): e is OsmWay => e.type === 'way' && tag(e, 'railway') === 'tram' && !tag(e, 'tunnel'));
   for (const w of tramTracks)
@@ -380,6 +452,93 @@ function buildMap(cache: Cache) {
           linesOfWay.get(m.ref)!.add(tag(el, 'ref')!);
         }
   const tramStops = els.filter((e): e is OsmNode => e.type === 'node' && tag(e, 'railway') === 'tram_stop' && !!tag(e, 'name'));
+
+  // Remove isolated road/asphalt specks: find connected components of road tiles and remove those smaller than threshold.
+  // This eliminates floating asphalt blocks in cobble squares from small OSM ways (service roads, parking aisles, etc).
+  const MIN_ROAD_COMPONENT_SIZE = 4;
+  const visited = new Grid<boolean>(cols, rows, false);
+  let removedSpecks = 0;
+  const floodFillComponent = (startC: number, startR: number): [number, Vec[]] => {
+    const stack = [[startC, startR]];
+    const cells: Vec[] = [];
+    while (stack.length) {
+      const [c, r] = stack.pop()!;
+      if (visited.get(c, r)) continue;
+      visited.set(c, r, true);
+      const g = ground.get(c, r);
+      if (!isRoad(g)) continue;
+      cells.push([c, r]);
+      // Explore 4-connected neighbors
+      for (const [dc, dr] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+        const nc = c + dc, nr = r + dr;
+        if (ground.inBounds(nc, nr) && !visited.get(nc, nr) && isRoad(ground.get(nc, nr))) {
+          stack.push([nc, nr]);
+        }
+      }
+    }
+    return [cells.length, cells];
+  };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (!visited.get(c, r) && isRoad(ground.get(c, r))) {
+        const [size, cells] = floodFillComponent(c, r);
+        if (size < MIN_ROAD_COMPONENT_SIZE) {
+          // Remove this isolated component by reverting to paving (neutral safe choice).
+          for (const [cc, rr] of cells) {
+            ground.set(cc, rr, 'paving');
+            removedSpecks++;
+          }
+        }
+      }
+    }
+  }
+  if (removedSpecks > 0) console.log(`Removed ${removedSpecks} isolated road speck tiles (${Math.ceil(removedSpecks / MIN_ROAD_COMPONENT_SIZE)} components below size ${MIN_ROAD_COMPONENT_SIZE})`);
+
+  // Small asphalt patches whose only road neighbours are cobble (service ways inside cobble squares) become cobble.
+  const MAX_ASPHALT_PATCH = 12;
+  const seenAsphalt = new Grid<boolean>(cols, rows, false);
+  let patchedAsphalt = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (seenAsphalt.get(c, r) || ground.get(c, r) !== 'asphalt') continue;
+      const cells: Vec[] = [];
+      const stack: Vec[] = [[c, r]];
+      let cobbleEdge = false, otherRoadEdge = false;
+      while (stack.length) {
+        const [x, y] = stack.pop()!;
+        if (seenAsphalt.get(x, y)) continue;
+        seenAsphalt.set(x, y, true);
+        cells.push([x, y]);
+        for (const [dc, dr] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+          const nc = x + dc, nr = y + dr;
+          if (!ground.inBounds(nc, nr)) { otherRoadEdge = true; continue; }
+          const g = ground.get(nc, nr);
+          if (g === 'asphalt') { if (!seenAsphalt.get(nc, nr)) stack.push([nc, nr]); }
+          else if (g === 'cobble') cobbleEdge = true;
+        }
+        if (cells.length > MAX_ASPHALT_PATCH) break;
+      }
+      if (cells.length > MAX_ASPHALT_PATCH) {
+        // Too big: finish marking the rest of this component as seen so it isn't re-scanned from inside.
+        const rest: Vec[] = [...stack];
+        while (rest.length) {
+          const [x, y] = rest.pop()!;
+          if (seenAsphalt.get(x, y)) continue;
+          seenAsphalt.set(x, y, true);
+          for (const [dc, dr] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+            const nc = x + dc, nr = y + dr;
+            if (ground.inBounds(nc, nr) && ground.get(nc, nr) === 'asphalt' && !seenAsphalt.get(nc, nr)) rest.push([nc, nr]);
+          }
+        }
+        continue;
+      }
+      if (cobbleEdge && !otherRoadEdge) {
+        for (const [x, y] of cells) ground.set(x, y, 'cobble');
+        patchedAsphalt += cells.length;
+      }
+    }
+  }
+  if (patchedAsphalt > 0) console.log(`Turned ${patchedAsphalt} asphalt tiles inside cobble into cobble`);
 
   // Trees: mapped single trees and tree rows, only on open (non-road) ground.
   // Big 2×2 trees where there's room, a small one otherwise.
@@ -421,9 +580,10 @@ function buildMap(cache: Cache) {
   const searchTiles = Math.round(STOREFRONT_SEARCH_M / METRES_PER_TILE);
   let storefronts = 0;
   let tables = 0;
+  const namedShops = new Set(SHOPS.map((s) => s.osm)); // these get their own front below
   for (const poi of pois) {
     const facade = poiFacade(poi.tags);
-    if (!facade) continue;
+    if (!facade || (poi.id !== undefined && namedShops.has(poi.id))) continue;
     const pc = Math.floor(poi.at[0]);
     const pr = Math.floor(poi.at[1]);
     const home = ground.get(pc, pr) === 'building' ? buildingAt.get(pc, pr) : -1;
@@ -469,6 +629,85 @@ function buildMap(cache: Cache) {
       churches++;
     }
   });
+  // Landmark statues (not in OSM): one on the open ground of the named square closest to the water (ties go to the one nearest the centre).
+  let statues = 0;
+  for (const name of STATUE_SQUARES) {
+    const el = els.find((e) => tag(e, 'name') === name && (tag(e, 'place') === 'square' || tag(e, 'highway') === 'pedestrian'));
+    const ring = el && ringsOf(el)[0];
+    if (!ring) continue;
+    const pts = ring.slice(0, -1);
+    const cx = pts.reduce((a, [x]) => a + x, 0) / pts.length;
+    const cy = pts.reduce((a, [, y]) => a + y, 0) / pts.length;
+    const waterDist = (c: number, r: number) => {
+      for (let d = 1; d <= 12; d++)
+        for (let dr = -d; dr <= d; dr++)
+          for (let dc = -d; dc <= d; dc++) if (Math.max(Math.abs(dc), Math.abs(dr)) === d && ground.get(c + dc, r + dr) === 'water') return d;
+      return 99;
+    };
+    let spot: Vec | undefined;
+    let bestScore = Infinity;
+    for (let dr = -16; dr <= 16; dr++)
+      for (let dc = -16; dc <= 16; dc++) {
+        const c = Math.floor(cx) + dc;
+        const r = Math.floor(cy) + dr;
+        const g = ground.get(c, r);
+        if (!(g === 'cobble' || g === 'paving') || trees.get(c, r) || extraDecor.get(c, r) !== undefined) continue;
+        if (!pointInPolygon(c + 0.5, r + 0.5, pts)) continue;
+        const wd = waterDist(c, r);
+        if (wd < 3) continue; // leave room for a car to pass between statue and quay
+        const score = wd + Math.hypot(c + 0.5 - cx, r + 0.5 - cy) * 0.05;
+        if (score < bestScore) {
+          spot = [c, r];
+          bestScore = score;
+        }
+      }
+    if (spot) {
+      extraDecor.set(spot[0], spot[1], T.STATUE);
+      statues++;
+    }
+  }
+  console.log(`Statues: ${statues}`);
+  // Named shops (src/game/shops.ts): a decor strip along the roof edge that faces the street, nearest the OSM node.
+  // It needs `span` roof tiles in one column that belong to one building and have open ground on the street side.
+  let shopFronts = 0;
+  SHOPS.forEach((shop, slot) => {
+    const node = els.find((e): e is OsmNode => e.type === 'node' && e.id === shop.osm);
+    if (!node) return console.warn(`Shop ${shop.name}: OSM node ${shop.osm} is not in the cache`);
+    const [px, py] = toTile(node);
+    const out = shop.facing === 'W' ? -1 : 1; // street side
+    const home = ground.get(Math.floor(px), Math.floor(py)) === 'building' ? buildingAt.get(Math.floor(px), Math.floor(py)) : -1;
+    const edge = (c: number, r: number) => {
+      const o = ground.get(c + out, r);
+      return (
+        ground.get(c, r) === 'building' && ground.get(c, r + 2) === 'building' && extraDecor.get(c, r) === undefined &&
+        o !== 'building' && o !== 'water' && o !== undefined
+      );
+    };
+    let best: { c: number; r: number; score: number } | undefined;
+    for (let c = Math.floor(px) - SHOP_SEARCH_TILES; c <= Math.floor(px) + SHOP_SEARCH_TILES; c++)
+      for (let r = Math.floor(py) - SHOP_SEARCH_TILES - shop.span; r <= Math.floor(py) + SHOP_SEARCH_TILES; r++) {
+        const owner = buildingAt.get(c, r);
+        let ok = true;
+        for (let i = 0; i < shop.span && ok; i++) ok = edge(c, r + i) && buildingAt.get(c, r + i) === owner;
+        if (!ok) continue;
+        const score = Math.hypot(c + 0.5 - px, r + shop.span / 2 - py) + (owner === home ? 0 : 3);
+        if (!best || score < best.score) best = { c, r, score };
+      }
+    if (!best || best.score > SHOP_SEARCH_TILES) return console.warn(`Shop ${shop.name}: no ${shop.facing}-facing roof edge near its node`);
+    for (let i = 0; i < shop.span; i++) extraDecor.set(best.c, best.r + i, shopTileId(slot, i));
+    shopFronts++;
+    if (shop.tables) {
+      const mid = best.r + Math.floor(shop.span / 2);
+      for (let d = 1; d <= 3; d++) {
+        const c = best.c + out * d;
+        if (ground.get(c, mid) === 'paving' && !trees.get(c, mid) && extraDecor.get(c, mid) === undefined) {
+          extraDecor.set(c, mid, T.CAFE_TABLES);
+          break;
+        }
+      }
+    }
+  });
+  console.log(`Named shop fronts: ${shopFronts}/${SHOPS.length}`);
   // Tram stop signs: next to each stop node, on the nearest platform/sidewalk tile.
   const signRadius = Math.round(STOP_SIGN_SEARCH_M / METRES_PER_TILE);
   let signs = 0;
@@ -511,11 +750,9 @@ function buildMap(cache: Cache) {
         // Off-map counts as road so streets run off the edge without a curb.
         const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isRoad(ground.get(c + dc, r + dr));
         const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
-        const diag = DIAG_INDEX[mask];
         id =
-          diag !== undefined
-            ? (g === 'asphalt' ? T.ROAD_ASPHALT_DIAG : T.ROAD_COBBLE_DIAG) + diag
-            : (g === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask;
+          diagRoadId(mask, g === 'asphalt', (dc, dr) => ground.get(c + dc, r + dr) === 'water') ??
+          (g === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask;
       } else if (g === 'building') {
         // 3/4 view: the two southernmost rows of a building are its facade.
         const style = buildings[buildingAt.get(c, r)!]?.style ?? 'residential';
@@ -526,7 +763,11 @@ function buildMap(cache: Cache) {
       else if (g === 'platform') {
         const plat = (dc: number, dr: number) => ground.get(c + dc, r + dr) === 'platform';
         id = T.PLATFORM + ((plat(0, -1) ? N : 0) | (plat(1, 0) ? E : 0) | (plat(0, 1) ? S : 0) | (plat(-1, 0) ? W : 0));
-      } else if (g === 'water') id = ground.get(c, r - 1) === 'water' || r === 0 ? T.WATER : T.WATER_SHORE;
+      } else if (g === 'water') {
+        // Quay edge only below open land: not under a facade or a bridge deck, where it would show as stubs in the water.
+        const north = ground.get(c, r - 1);
+        id = north === 'water' || north === 'building' || r === 0 || wasWater.get(c, r - 1) ? T.WATER : T.WATER_SHORE;
+      }
       else if (g === 'grass') id = hash(c, r, 1) < 0.08 ? T.GRASS_FLOWERS : T.GRASS;
       else id = T.PAVING;
       groundIds[i] = id;
@@ -995,6 +1236,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             { name: 'frame', type: 'int', value: signFrame(sg.kind, sg.value)! },
             { name: 'facing', type: 'float', value: Math.round((sg.facing * 180) / Math.PI) },
             ...(sg.value !== undefined ? [{ name: 'value', type: 'int', value: sg.value }] : []),
+            ...(sg.group !== undefined ? [{ name: 'group', type: 'int', value: sg.group }, { name: 'groups', type: 'int', value: sg.groups! }] : []),
           ],
         })),
       },
@@ -1050,6 +1292,8 @@ function preview(m: ReturnType<typeof buildMap>): Img {
     civic: PALETTE.slate,
     industrial: PALETTE.tin,
     commercial: PALETTE.flat,
+    strykjarnet: PALETTE.plaster,
+    strykbradan: PALETTE.plaster,
   };
   const storefront: Partial<Record<Facade, number>> = {
     restaurant: PALETTE.awningRed,
@@ -1071,8 +1315,9 @@ function preview(m: ReturnType<typeof buildMap>): Img {
   const img = new Img(m.cols, m.rows);
   for (let i = 0; i < m.cols * m.rows; i++) {
     const d = m.decorIds[i];
+    const shop = shopOfTileId(d);
     const colour =
-      d === T.STEEPLE ? PALETTE.gold : d === T.CAFE_TABLES ? PALETTE.awningRed : d >= 0 ? PALETTE.tree : colourOf(m.groundIds[i]);
+      d === T.STEEPLE ? PALETTE.gold : d === T.CAFE_TABLES ? PALETTE.awningRed : shop ? PALETTE[SHOPS[shop.slot].board] : d >= 0 ? PALETTE.tree : colourOf(m.groundIds[i]);
     img.set(i % m.cols, Math.floor(i / m.cols), colour);
   }
   for (const l of m.lamps) img.set(Math.floor(l.x / TILE_SIZE), Math.floor(l.y / TILE_SIZE), PALETTE.lamp);

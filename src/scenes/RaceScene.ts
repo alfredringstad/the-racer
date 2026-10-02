@@ -16,9 +16,13 @@ import { latLonToPx, pxToLatLon, START_PLACES, type StartPlace } from '../game/s
 import { TramTraffic } from '../game/Trams';
 import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
+import { CoinRun } from '../game/CoinRun';
+import { PowerUps } from '../game/PowerUps';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
 import type { DriveInput } from '../game/input';
 
+/** Coin Run is parked until its design is worked out; flip to bring it back. */
+const COIN_RUN_ENABLED = false;
 const SKID_POOL = 600;
 const SKID_SLIP = 22; // px/s of sideways speed before tyres leave marks
 /** Tram lines that run as NPC traffic. */
@@ -63,6 +67,8 @@ export class RaceScene extends Phaser.Scene {
   private trams!: TramTraffic;
   private crowd!: Crowd;
   private cyclists!: CyclistTraffic;
+  private coinRun?: CoinRun;
+  private powerUps?: PowerUps;
   /** Running behind the title screen: no player, no HUD, the camera tours the city. */
   private attract = false;
   /** Where this race started (unset in attract mode). */
@@ -123,7 +129,7 @@ export class RaceScene extends Phaser.Scene {
     this.trams = new TramTraffic(this, mapData, NPC_TRAM_LINES);
     this.car.obstacleAt = (x, y) => this.trams.solidAt(x, y);
     this.crowd = new Crowd(this, this.track, mapData, this.trams);
-    this.cyclists = new CyclistTraffic(this, mapData, this.crowd, this.trams);
+    this.cyclists = new CyclistTraffic(this, mapData, this.crowd, this.trams, this.track);
     this.controls = new Controls(this);
 
     for (let i = 0; i < SKID_POOL; i++)
@@ -142,6 +148,8 @@ export class RaceScene extends Phaser.Scene {
     this.lighting = new NightLighting(this, this.track, night);
 
     this.createHud();
+    this.coinRun = !COIN_RUN_ENABLED || this.attract || vehicle.onWater ? undefined : new CoinRun(this, this.track, mapData, this.car);
+    this.powerUps = this.attract || vehicle.onWater ? undefined : new PowerUps(this, this.track, this.car);
 
     this.input.keyboard!.on('keydown-C', () => {
       this.scene.pause();
@@ -303,16 +311,20 @@ export class RaceScene extends Phaser.Scene {
     if (this.attract) this.updateAttractCamera(delta);
     const input = this.attract ? IDLE_INPUT : this.controls.read();
     this.trams.update(delta, car);
+    this.powerUps?.update(time, delta, this.lighting.isNight);
     car.update(input, delta, time);
     // Knocking someone over costs a little speed.
     const view = this.cameras.main.worldView;
     const night = this.lighting.night;
-    const hazard = this.attract ? this.attractHazard() : car;
+    // A ghost (power-up) is invisible to pedestrians and cyclists: they neither dodge nor get hit.
+    const hazard = this.attract ? this.attractHazard() : car.ghost ? { x: car.x, y: car.y, vx: 0, vy: 0, heading: car.heading, speed: 0, spec: car.spec } : car;
     if (this.crowd.update(delta, view, hazard, night) + this.cyclists.update(delta, view, hazard, night) > 0) {
       car.vx *= 0.8;
       car.vy *= 0.8;
     }
     this.track.updateChunks(this.cameras.main.worldView);
+    this.track.updateSignals(time);
+    this.coinRun?.update(time, delta);
 
     // Camera leads the car a little in the direction of travel.
     const k = 1 - Math.exp(-delta / 250);
@@ -326,7 +338,7 @@ export class RaceScene extends Phaser.Scene {
 
     // Lamp posts draw over the car when it's behind (north of) them, under it otherwise.
     for (const pole of this.track.poleSprites) pole.setDepth(pole.y > car.y ? 11 : 9.5);
-    this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights);
+    this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights, this.powerUps?.lights);
 
     if (car.spec.wake) {
       if (Math.abs(car.forwardSpeed) > WAKE_SPEED && !car.underBridge) this.dropWake();

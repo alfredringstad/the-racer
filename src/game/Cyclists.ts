@@ -3,7 +3,7 @@ import { FONT } from './font';
 import { PALETTE } from './palette';
 import { CYCLIST_FRAMES, CYCLISTS } from './people-sheet';
 import type { Crowd, CrowdHazard } from './People';
-import { prop, type TiledMap } from './TrackMap';
+import { prop, type TiledMap, type TrackMap } from './TrackMap';
 import type { TramTraffic } from './Trams';
 
 /** How many cyclists are kept around the camera by day and at night. */
@@ -36,6 +36,8 @@ const KERB_GAP = 10;
 const STEER = 1.4;
 /** How far ahead (px) a cyclist looks for things to brake for. */
 const LOOKAHEAD = 34;
+/** How far ahead (px) a cyclist sees a traffic signal. */
+const SIGNAL_LOOKAHEAD = 40;
 const DOWN_TIME = 1.6;
 const BELL_COOLDOWN = 3;
 const SPRITE_ANGLE_STEPS = 32;
@@ -44,6 +46,8 @@ const PEDAL_PX = 6;
 
 /** Share of riders who ignore one-way streets. */
 const REBEL_SHARE = 0.1;
+/** Share of riders who ride through red lights. */
+const RED_RUNNER_SHARE = 0.12;
 
 /** Streets cyclists don't ride on. */
 const NO_BIKES = new Set(['pedestrian', 'footway', 'steps', 'path']);
@@ -75,6 +79,8 @@ interface Cyclist {
   cruise: number;
   /** Ignores one-way streets. */
   rebel: boolean;
+  /** Ignores traffic signals. */
+  redRunner: boolean;
   /** The rider being overtaken, and how far (px) we've swung out towards the middle of the road. */
   passing?: Cyclist;
   passTime: number;
@@ -113,6 +119,7 @@ export class CyclistTraffic {
     map: TiledMap,
     private readonly crowd?: Crowd,
     private readonly trams?: TramTraffic,
+    private readonly track?: TrackMap,
   ) {
     for (const o of map.layers.find((l) => l.name === 'streets')?.objects ?? []) {
       if (o.type !== 'street' || !o.polyline || o.polyline.length < 2) continue;
@@ -215,6 +222,7 @@ export class CyclistTraffic {
         cruise: this.cruiseSpeed(),
         passTime: 0,
         rebel,
+        redRunner: this.rand() < RED_RUNNER_SHARE,
         shift: 0,
         down: 0,
         bell: 0,
@@ -269,6 +277,11 @@ export class CyclistTraffic {
       const rider = this.riders.find((o) => o !== c && Math.cos(o.heading - c.heading) > 0.5 && Math.hypot(o.x - x, o.y - y) < 5);
       if (rider) return { d, player: false, rider };
       if (this.crowd?.people.some((p) => (p.state === 'cross' || p.state === 'down') && Math.hypot(p.x - x, p.y - 3 - y) < 6)) return { d, player: false };
+    }
+    // Red light at a stop line ahead (signals are further out than the rest, so they get a longer look).
+    if (!c.redRunner && this.track) {
+      const d = this.track.stopSignalAhead(c.x, c.y, fx, fy, this.scene.time.now, SIGNAL_LOOKAHEAD);
+      if (d !== undefined) return { d, player: false };
     }
     return { d: Infinity, player: false };
   }

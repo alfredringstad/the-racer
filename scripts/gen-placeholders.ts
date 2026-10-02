@@ -27,12 +27,14 @@ import {
   type BuildingStyle,
   type Facade,
 } from '../src/game/tiles';
-import { FONT, GLYPHS } from '../src/game/font';
+import { FONT, GLYPHS, fontSafe } from '../src/game/font';
+import { SHOPS, shopTileId, type ShopDef, type ShopIcon } from '../src/game/shops';
 import { drawCyclists, drawDogs, drawKids, drawPeople } from './lib/people';
 import { SIGN_FOOT_ROW, SIGN_FRAME_COUNT, SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame } from '../src/game/signs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const force = process.argv.includes('--force');
+const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length); // overwrite just the outputs whose path contains this
 const S16 = TILE_SIZE;
 
 /** Cheap deterministic per-pixel hash so textures look "random" but are stable. */
@@ -159,6 +161,31 @@ function roadDiag(t: TileCtx, mask: number, cobble: boolean) {
     }
 }
 
+/** Asphalt corner cut at 45° against water: like roadDiag, with an ironwork rail along the cut and water beyond it. */
+function roadWaterDiag(t: TileCtx, mask: number) {
+  const side = (x: number, y: number) => {
+    const cx = x + 0.5;
+    const cy = y + 0.5;
+    const d =
+      mask === (N | E) ? cx - cy
+      : mask === (S | W) ? cy - cx
+      : mask === (E | S) ? cx + cy - S16
+      : S16 - cx - cy;
+    return d / Math.SQRT2;
+  };
+  water(t);
+  t.masked((x, y) => side(x, y) > 0, () => roadBase(t, false, 40 + mask));
+  for (let y = 0; y < S16; y++)
+    for (let x = 0; x < S16; x++) {
+      const d = side(x, y);
+      const post = x % 7 < 2; // posts every 7 px along the cut
+      if (d > -0.9 && d <= -0.1) t.px(x, y, P.railDark);
+      else if (d > -0.1 && d <= 0.9) t.px(x, y, P.ink);
+      else if (d > 0.9 && d <= 1.8) t.px(x, y, post ? P.ink : P.shadow);
+      else if (d > 1.8 && d <= 2.6) t.px(x, y, P.shadow);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Buildings
 // ---------------------------------------------------------------------------
@@ -186,6 +213,20 @@ function roof(t: TileCtx, style: BuildingStyle) {
     case 'industrial': // sawtooth roof
       for (let y = 0; y < S16; y++) t.rect(0, y, S16, 1, [P.tinLight, P.tin, P.tin, P.tin, P.tin, P.tinDark, P.tinDark, P.ink][y % 8]);
       break;
+    case 'strykbradan': // long black standing-seam roof
+      t.rect(0, 0, S16, S16, P.blackRoof);
+      for (let x = 0; x < S16; x += 4) {
+        t.rect(x, 0, 1, S16, P.blackRoofLight);
+        t.rect(x + 1, 0, 1, S16, P.blackRoofDark);
+      }
+      break;
+    case 'strykjarnet': // black roofing felt in horizontal courses
+      t.rect(0, 0, S16, S16, P.blackRoof);
+      for (let y = 0; y < S16; y += 4) {
+        t.rect(0, y, S16, 1, P.blackRoofLight);
+        t.rect(0, y + 3, S16, 1, P.blackRoofDark);
+      }
+      break;
     case 'commercial': // flat gravel roof
       t.rect(0, 0, S16, S16, P.flat);
       for (let y = 0; y < S16; y++) for (let x = 0; x < S16; x++) if (hash(x, y, 91) < 0.12) t.px(x, y, P.flatDark);
@@ -195,14 +236,38 @@ function roof(t: TileCtx, style: BuildingStyle) {
 
 /** Upper facade: eave at the top, windows below. */
 function wallUpper(t: TileCtx, style: BuildingStyle) {
-  const eave = { residential: P.roofDark, church: P.copperDark, civic: P.slateDark, industrial: P.tinDark, commercial: P.flatDark }[style];
-  const body = { residential: P.wall, church: P.stone, civic: P.stone, industrial: P.brick, commercial: P.window }[style];
+  const eave = {
+    residential: P.roofDark, church: P.copperDark, civic: P.slateDark, industrial: P.tinDark, commercial: P.flatDark,
+    strykjarnet: P.blackRoofDark, strykbradan: P.blackRoofDark,
+  }[style];
+  const body = {
+    residential: P.wall, church: P.stone, civic: P.stone, industrial: P.brick, commercial: P.window,
+    strykjarnet: P.plaster, strykbradan: P.plaster,
+  }[style];
   t.rect(0, 0, S16, S16, body);
   if (style === 'industrial') {
     for (let y = 4; y < S16; y += 3) t.rect(0, y, S16, 1, P.brickDark);
     for (let y = 4; y < S16; y += 3) for (let x = (y % 2) * 2; x < S16; x += 4) t.px(x, y + 1, P.brickDark);
     t.rect(3, 7, 3, 5, P.window);
     t.rect(10, 7, 3, 5, P.window);
+  } else if (style === 'strykbradan') {
+    // tall, narrow white-framed windows in a tight row
+    for (const wx of [1, 6, 11]) {
+      t.rect(wx, 5, 4, 9, P.uiText);
+      t.rect(wx + 1, 6, 2, 7, P.window);
+      t.px(wx + 1, 6, P.carGlass);
+      t.rect(wx, 14, 4, 1, P.plasterDark); // sill shadow
+    }
+  } else if (style === 'strykjarnet') {
+    // two broad windows with a mullion cross
+    for (const wx of [1, 9]) {
+      t.rect(wx, 5, 6, 8, P.uiText);
+      t.rect(wx + 1, 6, 4, 6, P.window);
+      t.rect(wx + 2, 6, 1, 6, P.uiText);
+      t.rect(wx + 1, 8, 4, 1, P.uiText);
+      t.px(wx + 1, 6, P.carGlass);
+    }
+    t.rect(0, 14, S16, 1, P.plasterLight); // cornice band
   } else if (style === 'commercial') {
     for (let x = 0; x < S16; x += 4) t.rect(x, 3, 1, S16 - 3, P.flatDark);
     t.rect(0, 9, S16, 1, P.flatDark);
@@ -267,6 +332,26 @@ function wallLower(t: TileCtx, facade: Facade) {
       for (let y = 1; y < S16; y += 3) t.rect(0, y, S16, 1, P.brickDark);
       t.rect(3, 4, 10, 12, P.tinDark); // loading gate
       for (let y = 5; y < S16; y += 2) t.rect(3, y, 10, 1, P.tin);
+      break;
+    case 'strykbradan':
+      t.rect(0, 0, S16, S16, P.plaster);
+      t.rect(0, 13, S16, 3, P.stoneDark); // plinth
+      for (const wx of [1, 11]) {
+        t.rect(wx, 3, 4, 8, P.uiText);
+        t.rect(wx + 1, 4, 2, 6, P.window);
+      }
+      t.rect(6, 4, 4, 12, P.uiText); // door
+      t.rect(7, 5, 2, 11, P.woodDark);
+      t.px(8, 10, P.gold);
+      break;
+    case 'strykjarnet':
+      t.rect(0, 0, S16, S16, P.plaster);
+      t.rect(0, 14, S16, 2, P.stoneDark); // plinth
+      t.rect(1, 3, 5, 7, P.uiText);
+      t.rect(2, 4, 3, 5, P.window);
+      t.rect(10, 3, 5, 7, P.uiText);
+      t.rect(11, 4, 3, 5, P.window);
+      t.pattern(6, 5, ['.##.', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#'], { '#': P.uiText, w: P.woodDark }); // arched door
       break;
     case 'commercial':
       t.rect(0, 0, S16, S16, P.flatDark);
@@ -361,6 +446,28 @@ function steeple(t: TileCtx) {
   t.pattern(6, 5, ['.#.', '###', '.#.', '.#.'], { '#': P.gold });
 }
 
+/** Bronze figure on a stone plinth (Moa Martinsson), seen in 3/4 view. */
+function statue(t: TileCtx) {
+  t.pattern(0, 0, [
+    '................',
+    '......dccd......',
+    '.....dlcccd.....',
+    '.....dlcccd.....',
+    '......dccd......',
+    '....dlcccccd....',
+    '....dlccccccd...',
+    '....dlccccccd...',
+    '....dlcccccdd...',
+    '.....dccccdd....',
+    '.....dcccdd.....',
+    '...ssssssssss...',
+    '...stssssssst...',
+    '...stssssssst...',
+    '...tttttttttt...',
+    '..kkkkkkkkkkkk..',
+  ], { d: P.ink, c: P.copperDark, l: P.copper, s: P.stoneDark, t: P.shadow, k: P.shadow });
+}
+
 /** Raised platform: concrete slabs with a yellow tactile strip along open edges. */
 function platform(t: TileCtx, mask: number) {
   t.rect(0, 0, S16, S16, P.concrete);
@@ -410,6 +517,71 @@ function bridgeRail(t: TileCtx, mask: number) {
   if (mask & E) vertical(true);
 }
 
+/** 5-row sign symbols, drawn like letters ('#' = text colour, 'a' = accent). */
+const SHOP_ICONS: Record<ShopIcon, string[]> = {
+  bowl: ['.a.a.', '#####', '#####', '.###.', '..#..'],
+  teddy: ['##.##', '##.##', '.###.', '#####', '.#.#.'],
+  record: ['.###.', '#####', '##a##', '#####', '.###.'],
+  martini: ['#####', '.###.', '..#..', '..#..', '.###.'],
+  cup: ['.#.#..', '#####.', '#####.#', '#####.#', '.###..'],
+  plant: ['.a.a.', '.aaa.', '..#..', '.###.', '.###.'],
+  shirt: ['##.##', '#####', '.###.', '.###.', '.###.'],
+  bean: ['.###.', '#.a##', '##a.#', '#.a##', '.###.'],
+  sushi: ['.###.', '#aaa#', '#a.a#', '#aaa#', '.###.'],
+  candy: ['.......', '#.aaa.#', '#######', '#.aaa.#', '.......'],
+  dice: ['#####', '#a#a#', '##a##', '#a#a#', '#####'],
+  burger: ['.###.', '#####', 'aaaaa', '#####', '.###.'],
+  bun: ['.###.', '#...#', '#.#.#', '#..##', '.###.'],
+  dumbbell: ['.#...#.', '##...##', '#######', '##...##', '.#...#.'],
+  cupcake: ['..a..', '.aaa.', '#####', '.###.', '.###.'],
+};
+
+/**
+ * A named shop front seen from above: a strip along the roof edge facing the street, drawn into `span` decor tiles
+ * (north to south). From the street outwards: scalloped striped awning, shadow, then a sign board with the name set in
+ * the 3×5 font, rotated so the letters stand on the street side and read along the wall (as if you walked past it).
+ * `u` is the distance from the street edge, `v` the position along the strip.
+ */
+function shopFront(at: (id: number) => TileCtx, slot: number, shop: ShopDef) {
+  const len = shop.span * S16;
+  const put = (u: number, v: number, c: number) => {
+    if (v < 0 || v >= len) return;
+    at(shopTileId(slot, Math.floor(v / S16))).px(shop.facing === 'W' ? u : S16 - 1 - u, v % S16, c);
+  };
+  const [stripeA, stripeB] = shop.awning.map((k) => P[k]);
+  const board = P[shop.board];
+  const text = P[shop.text];
+  const last = len - 2; // strip runs v = 1 .. len - 2
+  for (let v = 1; v <= last; v++) {
+    const stripe = Math.floor((v - 1) / 3) % 2 ? stripeB : stripeA;
+    for (let u = 0; u <= 1; u++) if (u === 1 || (v - 1) % 3 === 1) put(u, v, stripe); // scallops: only the middle pixel of a stripe reaches the edge
+    put(2, v, P.ink);
+    for (let u = 3; u <= 10; u++) put(u, v, board);
+    put(11, v, P.ink);
+  }
+  for (let u = 2; u <= 11; u++) {
+    put(u, 1, P.ink);
+    put(u, last, P.ink);
+  }
+  // Icon, then name: letters and icon stand on u = 4 (body 4..8; accents reach u = 10), tops towards the building.
+  // Facing W the sign reads north to south, facing E south to north, so it is never mirrored.
+  const name = fontSafe(shop.name);
+  const icon = SHOP_ICONS[shop.icon];
+  const iconW = Math.max(...icon.map((r) => r.length));
+  const textLen = name.length * 4 - 1;
+  const groupLen = iconW + 2 + textLen;
+  if (groupLen > len - 4) throw new Error(`Shop sign "${shop.name}" is too long for ${shop.span} tiles (${groupLen} > ${len - 4})`);
+  const start = 2 + Math.floor((len - 4 - groupLen) / 2);
+  const putAlong = (a: number, u: number, c: number) => put(u, shop.facing === 'W' ? start + a : start + groupLen - 1 - a, c);
+  icon.forEach((row, gy) => [...row].forEach((px, gx) => px !== '.' && putAlong(gx, 8 - gy, px === 'a' ? P[shop.accent] : text)));
+  [...name].forEach((ch, i) => {
+    const glyph = GLYPHS[ch];
+    if (!glyph) return;
+    const top = glyph.length - 5; // 2 rows of accent room on top of 7-row glyphs
+    glyph.forEach((row, gy) => [...row].forEach((px, gx) => px === '#' && putAlong(iconW + 2 + i * 4 + gx, 8 + top - gy, text)));
+  });
+}
+
 function stopSign(t: TileCtx) {
   // Pole with a round yellow sign and a green tram glyph; small shadow at the foot.
   t.rect(7, 6, 2, 9, P.railDark);
@@ -442,6 +614,7 @@ function drawTileset(): Img {
   bigTree(at(T.TREE_BL), 0, 1);
   bigTree(at(T.TREE_BR), 1, 1);
   stopSign(at(T.STOP_SIGN));
+  statue(at(T.STATUE));
   for (let mask = 0; mask < 16; mask++) platform(at(T.PLATFORM + mask), mask);
   for (let mask = 1; mask < 16; mask++) bridgeRail(at(T.BRIDGE_RAIL + mask), mask);
 
@@ -452,12 +625,14 @@ function drawTileset(): Img {
   for (const mask of DIAG_MASKS) {
     roadDiag(at(T.ROAD_ASPHALT_DIAG + DIAG_INDEX[mask]!), mask, false);
     roadDiag(at(T.ROAD_COBBLE_DIAG + DIAG_INDEX[mask]!), mask, true);
+    roadWaterDiag(at(T.ROAD_ASPHALT_WATER_DIAG + DIAG_INDEX[mask]!), mask);
   }
   for (const s of BUILDING_STYLES) {
     roof(at(roofId(s)), s);
     wallUpper(at(upperWallId(s)), s);
   }
   for (const f of FACADES) wallLower(at(lowerWallId(f)), f);
+  SHOPS.forEach((shop, slot) => shopFront(at, slot, shop));
   return img;
 }
 
@@ -852,14 +1027,22 @@ function drawSigns(): Img {
       [[6, 4], [7, 4], [6, 5], [7, 5], [6, 6], [5, 7], [6, 7], [7, 7], [8, 7], [6, 8], [5, 9], [8, 9]].forEach(([x, y]) => f.set(x, y, BLACK));
     }
   }
-  // Traffic signal heads: dark housing on the post, three lamps; red, yellow, green lit in turn.
+  // Traffic signal heads: dark housing on the post, three lamps; red, yellow, green, red + yellow.
   const LAMPS = [0xd23c35, YELLOW, 0x3fbf5a];
   const OFF = [0x4a2a2c, 0x4f4a2a, 0x2a4a33];
-  for (let state = 0; state < 3; state++) {
+  for (let state = 0; state < 4; state++) {
     const f = frame(signFrame('signal', state)!);
     for (let y = 0; y <= 11; y++) for (let x = 4; x <= 9; x++) f.set(x, y, x === 4 || x === 9 || y === 0 || y === 11 ? P.ink : P.slateDark);
     for (let l = 0; l < 3; l++)
-      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) f.set(6 + dx, 2 + l * 3 + dy, l === state ? LAMPS[l] : OFF[l]);
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) f.set(6 + dx, 2 + l * 3 + dy, (state === 3 ? l < 2 : l === state) ? LAMPS[l] : OFF[l]);
+  }
+  // Pedestrian signal heads: a small housing low on the post, red man above green man; one lit.
+  for (let state = 0; state < 2; state++) {
+    const f = frame(signFrame('ped_signal', state)!);
+    for (let y = 8; y <= 15; y++) for (let x = 5; x <= 8; x++) f.set(x, y, P.ink);
+    for (let l = 0; l < 2; l++)
+      for (let dy = 0; dy < 2; dy++)
+        for (let dx = 0; dx < 2; dx++) f.set(6 + dx, 9 + l * 3 + dy, l === state ? (l === 0 ? 0xd23c35 : 0x3fbf5a) : l === 0 ? 0x4a2a2c : 0x2a4a33);
   }
   return img;
 }
@@ -902,7 +1085,7 @@ const outputs: Array<[string, () => Img]> = [
 
 for (const [rel, draw] of outputs) {
   const file = resolve(ROOT, rel);
-  if (existsSync(file) && !force) {
+  if (existsSync(file) && !(force && (!only || rel.includes(only)))) {
     console.log(`skip  ${rel} (exists; --force to overwrite)`);
     continue;
   }

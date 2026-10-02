@@ -1,8 +1,12 @@
 import Phaser from 'phaser';
-import { lowerWallId, surfaceOfTileId, T, TILE_SIZE, upperWallId, type Surface } from './tiles';
+import { SHOPS, shopOfTileId } from './shops';
+import { lowerWallId, surfaceOfTileId, T, TILE_SIZE, upperWallId, waterDiagWater, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
-import { SIGN_FOOT_ROW, SIGN_H, SIGN_W } from './signs';
+import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
+import { BuildingEdges } from './BuildingEdges';
+import { RoadEdges } from './RoadEdges';
+import { GroundEdges } from './GroundEdges';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
 /** Chunk edge in tiles. Only chunks near the camera exist as Phaser tilemaps. */
@@ -63,7 +67,14 @@ export interface SignPost {
   value?: number;
   /** Travel direction of the traffic the sign is for, radians. */
   facing: number;
+  /** Signals only: phase group at its junction, number of groups there, and the junction's cycle offset (s). */
+  group?: number;
+  groups?: number;
+  offsetS?: number;
 }
+
+/** Colours of the signal states (red, yellow, green), for the night glow. */
+export const SIGNAL_COLOURS = [0xff3a2e, 0xffcf3a, 0x3aff7a, 0xff8a2e];
 
 /** Collision radius of a lamp post (and sign post), px. */
 export const LAMP_RADIUS = 1.5;
@@ -99,6 +110,9 @@ export class TrackMap {
   private readonly decor: number[];
   private readonly firstgid: number;
   private readonly surfaces: Uint8Array;
+  private readonly roadEdges: RoadEdges;
+  private readonly buildingEdges: BuildingEdges;
+  private readonly groundEdges: GroundEdges;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -109,6 +123,8 @@ export class TrackMap {
   readonly signs: PointIndex<SignPost>;
   /** Lamp and sign post sprites that currently exist (in loaded chunks), depth-sorted against vehicles. */
   readonly poleSprites = new Set<Phaser.GameObjects.Image>();
+  /** Traffic signal heads that currently exist, with the post data they cycle by. */
+  private readonly signalSprites = new Map<Phaser.GameObjects.Image, SignPost>();
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -131,6 +147,9 @@ export class TrackMap {
     }
     const surfaceOfGid = (gid: number) => (gid > 0 ? (surfaceByGid.get(gid) ?? surfaceOfTileId(gid - this.firstgid)) : undefined);
 
+    this.roadEdges = new RoadEdges(scene, this.ground, this.firstgid, this.width, this.height);
+    this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
+    this.groundEdges = new GroundEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
     for (let i = 0; i < this.surfaces.length; i++) {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
@@ -146,7 +165,7 @@ export class TrackMap {
 
     // Night glows: every storefront, and some upper-floor windows.
     const shopGids = new Set(['restaurant', 'cafe', 'bar', 'shop'].map((f) => lowerWallId(f as 'shop') + this.firstgid));
-    const windowGids = new Set((['residential', 'civic', 'commercial', 'industrial'] as const).map((st) => upperWallId(st) + this.firstgid));
+    const windowGids = new Set((['residential', 'civic', 'commercial', 'industrial', 'strykjarnet', 'strykbradan'] as const).map((st) => upperWallId(st) + this.firstgid));
     const glows: Glow[] = [];
     for (let i = 0; i < this.ground.length; i++) {
       const c = i % this.width;
@@ -154,18 +173,78 @@ export class TrackMap {
       const seed = hash01(c, r);
       if (shopGids.has(this.ground[i])) glows.push({ x: c * TILE_SIZE + 8, y: r * TILE_SIZE + 11, kind: 'shop', seed });
       else if (windowGids.has(this.ground[i]) && seed < 0.4) glows.push({ x: c * TILE_SIZE + 8, y: r * TILE_SIZE + 9, kind: 'window', seed });
+      // Named shop fronts (decor strips along an east/west roof edge) light the street on their side; one seed per shop so a front switches on as a whole.
+      const shop = shopOfTileId(this.decor[i] - this.firstgid);
+      if (shop) glows.push({ x: c * TILE_SIZE + (SHOPS[shop.slot].facing === 'W' ? 2 : 14), y: r * TILE_SIZE + 2, kind: 'shop', seed: hash01(shop.slot, 99) });
     }
     this.glows = new PointIndex(glows);
 
-    const signs = (data.layers.find((l) => l.name === 'signs')?.objects ?? []).map((o) => ({
-      x: o.x,
-      y: o.y,
-      kind: o.type,
-      frame: prop<number>(o.properties, 'frame') ?? 0,
-      value: prop<number>(o.properties, 'value'),
-      facing: ((prop<number>(o.properties, 'facing') ?? 0) * Math.PI) / 180,
-    }));
+    const signs: SignPost[] = (data.layers.find((l) => l.name === 'signs')?.objects ?? []).map((o) => {
+      const facingDeg = prop<number>(o.properties, 'facing') ?? 0;
+      // Signals at one junction share a cycle, offset by the OSM node id.
+      const node = Number(/node\/(\d+)/.exec(prop<string>(o.properties, 'osm') ?? '')?.[1] ?? 0);
+      return {
+        x: o.x,
+        y: o.y,
+        kind: o.type,
+        frame: prop<number>(o.properties, 'frame') ?? 0,
+        value: prop<number>(o.properties, 'value'),
+        facing: (facingDeg * Math.PI) / 180,
+        group: prop<number>(o.properties, 'group'),
+        groups: prop<number>(o.properties, 'groups'),
+        offsetS: hash01(node % 9973, 7) * 60,
+      };
+    });
     this.signs = new PointIndex(signs);
+  }
+
+  /** Colour state of a signal head at `timeMs` (see SignalState). */
+  signalAt(sign: SignPost, timeMs: number): SignalState {
+    return signalState(sign.group ?? 0, sign.groups ?? 2, sign.offsetS ?? 0, timeMs / 1000);
+  }
+
+  /** Switches the lamps of the loaded signal heads. */
+  updateSignals(timeMs: number) {
+    for (const [sprite, sign] of this.signalSprites)
+      sprite.setFrame(sign.kind === 'ped_signal' ? PED_SIGNAL_FRAME0 + this.pedestrianWalkAt(sign, timeMs) : SIGNAL_FRAME0 + this.signalAt(sign, timeMs));
+  }
+
+  /** 1 while pedestrians may cross at this signal, else 0. */
+  pedestrianWalkAt(sign: SignPost, timeMs: number) {
+    return pedestrianState(sign.group ?? 0, sign.groups ?? 2, sign.offsetS ?? 0, timeMs / 1000);
+  }
+
+  /** Nearest pedestrian signal head within `r` px of (x, y): the one that controls a crossing there. */
+  pedSignalNear(x: number, y: number, r = 26): SignPost | undefined {
+    let best: SignPost | undefined;
+    let bestD = r;
+    for (const s of this.signs.query(x - r, y - r, x + r, y + r)) {
+      const d = s.kind === 'ped_signal' ? Math.hypot(s.x - x, s.y - y) : Infinity;
+      if (d < bestD) [best, bestD] = [s, d];
+    }
+    return best;
+  }
+
+  /**
+   * Distance ahead (px) to a traffic signal that tells traffic at (x, y) heading (fx, fy) to stop, within `reach`;
+   * undefined if there is none. Heads stand at the stop line, to the right of the road. A yellow too close to
+   * stop for doesn't count.
+   */
+  stopSignalAhead(x: number, y: number, fx: number, fy: number, timeMs: number, reach: number): number | undefined {
+    const R = reach + 56;
+    let best: number | undefined;
+    for (const s of this.signs.query(x - R, y - R, x + R, y + R)) {
+      if (s.kind !== 'signal' || Math.cos(s.facing) * fx + Math.sin(s.facing) * fy < 0.8) continue;
+      const dx = s.x - x;
+      const dy = s.y - y;
+      const ahead = dx * fx + dy * fy;
+      const right = -dx * fy + dy * fx; // right of travel (y down)
+      if (ahead <= 0 || ahead > reach || right < -4 || right > 56) continue;
+      const state = this.signalAt(s, timeMs);
+      if (state === 2 || (state === 1 && ahead < 18)) continue;
+      if (best === undefined || ahead < best) best = ahead;
+    }
+    return best;
   }
 
   /** Lamp and sign posts close enough to matter for collision at (x, y). */
@@ -183,6 +262,8 @@ export class TrackMap {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
+    const gid = this.ground[r * this.width + c] - this.firstgid;
+    if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     return SURFACE_LIST[this.surfaces[r * this.width + c]];
   }
 
@@ -224,6 +305,7 @@ export class TrackMap {
     chunk.map.destroy();
     for (const o of chunk.objects) {
       this.poleSprites.delete(o as Phaser.GameObjects.Image);
+      this.signalSprites.delete(o as Phaser.GameObjects.Image);
       o.destroy();
     }
     for (const t of chunk.textures) this.scene.textures.remove(t);
@@ -261,7 +343,23 @@ export class TrackMap {
         .setOrigin(SIGN_W / 2 / SIGN_W, SIGN_FOOT_ROW / SIGN_H)
         .setDepth(11);
       this.poleSprites.add(sprite);
+      if (sign.kind === 'signal' || sign.kind === 'ped_signal') this.signalSprites.set(sprite, sign);
       chunk.objects.push(sprite);
+    }
+    const edges = this.roadEdges.drawChunk(`road-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    if (edges) {
+      chunk.objects.push(edges);
+      chunk.textures.push(`road-edges-${cx}-${cy}`);
+    }
+    const gEdges = this.groundEdges.drawChunk(`ground-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    if (gEdges) {
+      chunk.objects.push(gEdges);
+      chunk.textures.push(`ground-edges-${cx}-${cy}`);
+    }
+    const bEdges = this.buildingEdges.drawChunk(`building-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    if (bEdges) {
+      chunk.objects.push(bEdges);
+      chunk.textures.push(`building-edges-${cx}-${cy}`);
     }
     this.chunkDecorators.forEach((decorate, i) => {
       const extras = decorate(`chunk-${i}-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);

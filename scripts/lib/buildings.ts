@@ -19,6 +19,9 @@ const COMMERCIAL_BUILDINGS = new Set(['commercial', 'retail', 'office', 'superma
 
 /** Style for a whole building, from the building's own tags (and whether it contains a place of worship). */
 export function buildingStyle(tags: Tags, containsPlaceOfWorship: boolean): BuildingStyle {
+  // Landmarks in Industrilandskapet: yellow plaster, black roof.
+  if (tags?.name === 'Strykjärnet') return 'strykjarnet';
+  if (tags?.name === 'Strykbrädan') return 'strykbradan';
   const b = tags?.building ?? 'yes';
   const amenity = tags?.amenity ?? '';
   if (CHURCH_BUILDINGS.has(b) || amenity === 'place_of_worship' || containsPlaceOfWorship) return 'church';
