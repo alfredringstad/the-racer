@@ -8,7 +8,7 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { T } from '../game/tiles';
+import { DIAG_INDEX, E, N, S, T, W } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground';
 export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
@@ -23,6 +23,9 @@ export const EDIT_REASONS = {
   other: 'Other (see note)',
 } as const;
 export type EditReason = keyof typeof EDIT_REASONS;
+
+export const PAINT_TILES = ['paving', 'grass', 'asphalt', 'cobble'] as const;
+export type PaintTile = (typeof PAINT_TILES)[number];
 
 export interface LatLon {
   lat: number;
@@ -46,8 +49,8 @@ export interface Edit {
   angle?: number;
   /** add: Tiled object type (e.g. street_lamp, speed, line), position, and properties. */
   add?: { type: string; at: LatLon; props: Record<string, PropValue> };
-  /** paint (layer `ground`): a one-tile-wide stroke of paving through these points, e.g. a sidewalk along a bridge. */
-  paint?: { tile: 'paving'; points: LatLon[] };
+  /** paint (layer `ground`): a stroke of ground through these points, `width` tiles wide (default 1): sidewalks, straightened roads. */
+  paint?: { tile: PaintTile; points: LatLon[]; width?: number };
   /** set: properties to change on the target. */
   set?: Record<string, PropValue>;
   reason: EditReason;
@@ -115,17 +118,21 @@ export function mapGeo(map: TiledMapLike) {
 
 const TILE_PX = 16;
 
-/** Tiles (col,row) touched by a stroke through map-pixel points, walking each segment in sub-tile steps. */
-export function strokeCells(points: { x: number; y: number }[]): [number, number][] {
+/** Tiles (col,row) touched by a stroke through map-pixel points: a width×width brush walked along each segment. */
+export function strokeCells(points: { x: number; y: number }[], width = 1): [number, number][] {
   const seen = new Set<string>();
   const out: [number, number][] = [];
+  const lo = -Math.floor((width - 1) / 2);
+  const hi = Math.floor(width / 2);
   const add = (x: number, y: number) => {
-    const c = Math.floor(x / TILE_PX);
-    const r = Math.floor(y / TILE_PX);
-    if (!seen.has(`${c},${r}`)) {
-      seen.add(`${c},${r}`);
-      out.push([c, r]);
-    }
+    const c0 = Math.floor(x / TILE_PX);
+    const r0 = Math.floor(y / TILE_PX);
+    for (let r = r0 + lo; r <= r0 + hi; r++)
+      for (let c = c0 + lo; c <= c0 + hi; c++)
+        if (!seen.has(`${c},${r}`)) {
+          seen.add(`${c},${r}`);
+          out.push([c, r]);
+        }
   };
   if (points.length === 1) add(points[0].x, points[0].y);
   for (let i = 1; i < points.length; i++) {
@@ -137,8 +144,33 @@ export function strokeCells(points: { x: number; y: number }[]): [number, number
   return out;
 }
 
-/** Ground tile ids (0-based) a paving stroke may replace: water and open ground, never roads or buildings. */
-const PAINTABLE = new Set<number>([T.GRASS, T.GRASS_FLOWERS, T.PAVING, T.WATER, T.WATER_SHORE]);
+const roadKind = (id: number) => (id >= T.ROAD_ASPHALT && id < T.ROAD_COBBLE) || (id >= T.ROAD_ASPHALT_DIAG && id < T.ROAD_COBBLE_DIAG) ? 'asphalt' : (id >= T.ROAD_COBBLE && id < T.ROAD_COBBLE + 16) || (id >= T.ROAD_COBBLE_DIAG && id < T.ROAD_COBBLE_DIAG + 4) ? 'cobble' : undefined;
+const isWaterId = (id: number) => id === T.WATER || id === T.WATER_SHORE;
+
+/** Ground the brush may replace: open ground, water, roads and platforms; never buildings. */
+const paintable = (id: number) => id === T.GRASS || id === T.GRASS_FLOWERS || id === T.PAVING || isWaterId(id) || !!roadKind(id) || (id >= T.PLATFORM && id < T.PLATFORM + 16);
+
+/** Re-derives road autotile masks and shorelines for the given cells (same rules as fetch-map). */
+function retile(data: number[], width: number, cells: Iterable<[number, number]>) {
+  const height = Math.floor(data.length / width);
+  const id = (c: number, r: number) => data[r * width + c] - 1;
+  const done = new Set<number>();
+  for (const [c0, r0] of cells)
+    for (let r = r0 - 1; r <= r0 + 1; r++)
+      for (let c = c0 - 1; c <= c0 + 1; c++) {
+        if (c < 0 || r < 0 || c >= width || r >= height || done.has(r * width + c)) continue;
+        done.add(r * width + c);
+        const here = id(c, r);
+        const kind = roadKind(here);
+        if (kind) {
+          // Off-map counts as road so streets run off the edge without a curb.
+          const road = (dc: number, dr: number) => c + dc < 0 || r + dr < 0 || c + dc >= width || r + dr >= height || !!roadKind(id(c + dc, r + dr));
+          const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
+          const diag = DIAG_INDEX[mask];
+          data[r * width + c] = (diag !== undefined ? (kind === 'asphalt' ? T.ROAD_ASPHALT_DIAG : T.ROAD_COBBLE_DIAG) + diag : (kind === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask) + 1;
+        } else if (isWaterId(here)) data[r * width + c] = (r === 0 || isWaterId(id(c, r - 1)) ? T.WATER : T.WATER_SHORE) + 1;
+      }
+}
 
 export interface ApplyReport {
   applied: Edit[];
@@ -159,15 +191,21 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
         continue;
       }
       const bridges = map.layers.find((l) => l.name === 'bridges')?.objects;
-      for (const [c, r] of strokeCells(e.paint.points.map((p) => geo.toPx(p)))) {
+      const decor = map.layers.find((l) => l.name === 'decor')?.data;
+      const tile = e.paint.tile === 'asphalt' ? T.ROAD_ASPHALT : e.paint.tile === 'cobble' ? T.ROAD_COBBLE : e.paint.tile === 'grass' ? T.GRASS : T.PAVING;
+      const changed: [number, number][] = [];
+      for (const [c, r] of strokeCells(e.paint.points.map((p) => geo.toPx(p)), e.paint.width)) {
         const i = r * map.width + c;
-        if (c < 0 || r < 0 || c >= map.width || i >= layer.data.length || !PAINTABLE.has(layer.data[i] - 1)) continue;
-        const water = layer.data[i] - 1 === T.WATER || layer.data[i] - 1 === T.WATER_SHORE;
-        layer.data[i] = T.PAVING + 1;
-        // Paving laid over water is a bridge deck: a boat passes underneath.
-        if (water && bridges)
+        if (c < 0 || r < 0 || c >= map.width || i >= layer.data.length || !paintable(layer.data[i] - 1)) continue;
+        const wasWater = isWaterId(layer.data[i] - 1);
+        layer.data[i] = tile + 1;
+        changed.push([c, r]);
+        if (decor && decor[i] > 0) decor[i] = 0;
+        // Ground laid over water is a bridge deck: a boat passes underneath.
+        if (wasWater && e.paint.tile !== 'grass' && bridges)
           bridges.push({ id: nextId++, name: '', type: 'bridge', x: c * TILE_PX, y: r * TILE_PX, width: TILE_PX, height: TILE_PX, rotation: 0, visible: true });
       }
+      retile(layer.data, map.width, changed);
       report.applied.push(e);
       continue;
     }

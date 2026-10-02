@@ -69,8 +69,12 @@
         </div>
         <div class="muted"><kbd>L</kbd> lamp · <kbd>K</kbd> the sign above, at the cursor</div>
 
-        <h2>Sidewalks</h2>
-        <div class="row"><button id="draw-sidewalk">Draw sidewalk</button></div>
+        <h2>Paint ground</h2>
+        <div class="row">
+          <select id="paint-tile"></select>
+          <label>width <input id="paint-width" type="number" min="1" max="12" value="1" style="width: 3.5em" /></label>
+        </div>
+        <div class="row" style="margin-top: 6px"><button id="draw-sidewalk">Paint ground</button></div>
         <div id="draw-hint" class="muted" style="margin-top:4px"></div>
 
         <h2>Edits this session</h2>

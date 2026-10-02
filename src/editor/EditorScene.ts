@@ -4,7 +4,7 @@ import { RoadMarkings } from '../game/RoadMarkings';
 import { TramNetwork } from '../game/TramNetwork';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame, type SignKind } from '../game/signs';
-import { EDIT_REASONS, applyEdits, mapGeo, strokeCells, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon } from './edits';
+import { EDIT_REASONS, applyEdits, mapGeo, strokeCells, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon, PAINT_TILES, type PaintTile } from './edits';
 
 type Obj = TiledMap['layers'][number]['objects'] extends (infer O)[] | undefined ? O : never;
 
@@ -197,6 +197,10 @@ export class EditorScene extends Phaser.Scene {
     this.refresh();
   }
 
+  private brushWidth() {
+    return Phaser.Math.Clamp(Math.round(Number(($('paint-width') as HTMLInputElement).value)) || 1, 1, 12);
+  }
+
   private startStroke() {
     this.draft = undefined;
     this.stroke = [];
@@ -208,7 +212,7 @@ export class EditorScene extends Phaser.Scene {
     this.stroke = undefined;
     if (confirm && pts?.length) {
       const geo = mapGeo(this.view);
-      this.record({ op: 'paint', layer: 'ground', paint: { tile: 'paving', points: pts.map((q) => geo.toLatLon(q.x, q.y)) }, source: { rule: 'edit.paint' } });
+      this.record({ op: 'paint', layer: 'ground', paint: { tile: ($('paint-tile') as HTMLSelectElement).value as PaintTile, points: pts.map((q) => geo.toLatLon(q.x, q.y)), ...(this.brushWidth() > 1 ? { width: this.brushWidth() } : {}) }, source: { rule: 'edit.paint' } });
     }
     this.renderPanel();
   }
@@ -281,7 +285,7 @@ export class EditorScene extends Phaser.Scene {
       const world = this.cameras.main.getWorldPoint(ptr.x, ptr.y);
       const pts = [...this.stroke, this.strokePoint(world.x, world.y, this.shiftDown)];
       g.fillStyle(0xf2d16b, 0.45);
-      for (const [c, r] of strokeCells(pts)) g.fillRect(c * 16, r * 16, 16, 16);
+      for (const [c, r] of strokeCells(pts, this.brushWidth())) g.fillRect(c * 16, r * 16, 16, 16);
       g.lineStyle(2 / this.cameras.main.zoom, 0xf2d16b, 1);
       g.beginPath();
       pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
@@ -416,6 +420,7 @@ export class EditorScene extends Phaser.Scene {
         if (this.selected?.layer === layer && !box.checked) this.selected = undefined;
         this.refresh();
       });
+    $('paint-tile').innerHTML = PAINT_TILES.map((t) => `<option value="${t}">${t}</option>`).join('');
     const signs = $('add-sign') as HTMLSelectElement;
     signs.innerHTML =
       SPEED_LIMITS.map((v) => `<option value="speed:${v}">Speed limit ${v}</option>`).join('') +
@@ -448,8 +453,8 @@ export class EditorScene extends Phaser.Scene {
         .map(([k, label]) => `<label><input type="radio" name="reason" value="${k}" ${k === shown ? 'checked' : ''}/> ${label}</label>`)
         .join('') +
       `<div class="muted" style="margin-top:4px">${this.reasonOverride ? 'Applies to the next edit only.' : 'Default per action: remove → doesn’t exist, move → wrong position, add → missing, change → wrong value.'}</div>`;
-    ($('draw-sidewalk') as HTMLButtonElement).textContent = this.stroke ? `Finish sidewalk (${this.stroke.length} points)` : 'Draw sidewalk';
-    $('draw-hint').innerHTML = this.stroke ? 'Click to add points (snapped to tiles, <kbd>Shift</kbd> locks to a straight line) · <kbd>Enter</kbd> confirm · <kbd>Backspace</kbd> undo point · <kbd>Esc</kbd> cancel' : '<kbd>W</kbd> to start. Paves water, grass and paving; roads and buildings are left alone.';
+    ($('draw-sidewalk') as HTMLButtonElement).textContent = this.stroke ? `Finish painting (${this.stroke.length} points)` : 'Paint ground';
+    $('draw-hint').innerHTML = this.stroke ? 'Click to add points (snapped to tiles, <kbd>Shift</kbd> locks to a straight line) · <kbd>Enter</kbd> confirm · <kbd>Backspace</kbd> undo point · <kbd>Esc</kbd> cancel' : '<kbd>W</kbd> to start. Paints over water, grass, paving and roads (road edges are re-tiled); buildings are left alone.';
     const p = this.selected;
     const el = $('selected');
     if (!p) {
@@ -486,7 +491,7 @@ export class EditorScene extends Phaser.Scene {
         this.record({ op: 'set', layer: p.layer, target: p.key, set: { value, frame: signFrame('speed', value)! }, source: this.sourceOf(p) });
       });
     }
-    const short = (e: Edit) => `${e.target ?? e.add?.type ?? (e.paint ? `sidewalk, ${e.paint.points.length} points` : '')}`.replace(/^(\w+):/, '');
+    const short = (e: Edit) => `${e.target ?? e.add?.type ?? (e.paint ? `${e.paint.tile}, ${e.paint.points.length} points${e.paint.width ? `, ${e.paint.width} wide` : ''}` : '')}`.replace(/^(\w+):/, '');
     $('edits').innerHTML = [...this.saved.map((e) => ({ e, saved: true })), ...this.pending.map((e) => ({ e, saved: false }))]
       .reverse()
       .map(({ e, saved }) => `<li class="${saved ? 'saved' : ''}"><span class="op">${e.op}</span> ${e.layer} · ${short(e)}<br><span class="muted">${EDIT_REASONS[e.reason]}${e.note ? ` — ${e.note}` : ''}${saved ? ' · saved' : ''}</span></li>`)
