@@ -172,6 +172,49 @@ function retile(data: number[], width: number, cells: Iterable<[number, number]>
       }
 }
 
+const ZEBRA_INSET = 1; // px kept clear of the curb, as the generator does
+const ZEBRA_MAX_REACH = 120; // px searched from the middle of the crossing in each direction
+
+/**
+ * Snaps a zebra crossing to the road it crosses: from the middle of the crossing it follows its own direction
+ * to the road's edge on both sides, so the stripes stop at the sidewalks rather than lying on them or ending
+ * mid-road. Leaves the crossing alone if its middle isn't on a road.
+ */
+function snapZebra(obj: TiledObj, ground: number[], width: number) {
+  const pl = obj.polyline;
+  if (!pl || pl.length !== 2) return;
+  const a = { x: obj.x + pl[0].x, y: obj.y + pl[0].y };
+  const b = { x: obj.x + pl[1].x, y: obj.y + pl[1].y };
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len < 1) return;
+  const ux = (b.x - a.x) / len;
+  const uy = (b.y - a.y) / len;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const onRoad = (t: number) => {
+    const c = Math.floor((mid.x + ux * t) / TILE_PX);
+    const r = Math.floor((mid.y + uy * t) / TILE_PX);
+    return c >= 0 && r >= 0 && c < width && !!roadKind(ground[r * width + c] - 1);
+  };
+  if (!onRoad(0)) return;
+  const reach = (dir: 1 | -1) => {
+    let t = 0;
+    while (t < ZEBRA_MAX_REACH && onRoad((t + 1) * dir)) t++;
+    return Math.max(0, t - ZEBRA_INSET);
+  };
+  const ta = -reach(-1);
+  const tb = reach(1);
+  const na = { x: mid.x + ux * ta, y: mid.y + uy * ta };
+  const nb = { x: mid.x + ux * tb, y: mid.y + uy * tb };
+  obj.x = Math.round(na.x * 10) / 10;
+  obj.y = Math.round(na.y * 10) / 10;
+  obj.polyline = [
+    { x: 0, y: 0 },
+    { x: Math.round((nb.x - na.x) * 10) / 10, y: Math.round((nb.y - na.y) * 10) / 10 },
+  ];
+}
+
+const inMarkings = (map: TiledMapLike, o: TiledObj) => !!map.layers.find((l) => l.name === 'markings')?.objects?.includes(o);
+
 export interface ApplyReport {
   applied: Edit[];
   /** Edits whose target no longer exists: usually the OSM data or a generator rule changed. */
@@ -183,6 +226,7 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
   const geo = mapGeo(map);
   const report: ApplyReport = { applied: [], orphaned: [] };
   let nextId = map.nextobjectid ?? 1;
+  const movedZebras = new Set<TiledObj>();
   for (const e of edits) {
     const layer = map.layers.find((l) => l.name === e.layer);
     if (e.op === 'paint') {
@@ -231,6 +275,7 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
       continue;
     }
     const obj = layer.objects[i];
+    if ((e.op === 'move' || e.op === 'rotate') && obj.type === 'zebra') movedZebras.add(obj);
     if (e.op === 'remove') layer.objects.splice(i, 1);
     else if (e.op === 'move' && e.from && e.to) {
       const a = geo.toPx(e.from);
@@ -252,6 +297,9 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
     } else if (e.op === 'set' && e.set) for (const [k, v] of Object.entries(e.set)) setProp(obj, k, v);
     report.applied.push(e);
   }
+  // Zebras that were moved or rotated re-snap to the road's edges (after all edits, so painted roads count).
+  const ground = map.layers.find((l) => l.name === 'ground')?.data;
+  if (ground && map.width) for (const z of movedZebras) if (inMarkings(map, z)) snapZebra(z, ground, map.width);
   map.nextobjectid = nextId;
   return report;
 }
