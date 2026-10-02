@@ -45,8 +45,15 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a
   ground kind with their own autotile row. Stop-sign decor goes on the nearest platform or sidewalk. Tracks with
   `bridge=yes` get a paving deck over water. `highway=service` streets with rails or bus lanes are drawn as residential streets.
+- Traffic signals: `highway=traffic_signals` nodes become `signal` signs (`scripts/lib/signs.ts`, at the stop line of each
+  approach). The game cycles them at runtime (`signalState` in `src/game/signs.ts`: 24 s, the two crossing axes in
+  antiphase, offset per OSM node); frames are red/yellow/green after the other sign frames, and they glow at night.
 - The `streets` object layer holds named roads (polylines with `widthPx`) and squares (polygons). `StreetIndex` uses
   it for the HUD street sign.
+- Zebra crossings (one per `highway=crossing` node) are de-duplicated in `mergeZebras` (`scripts/lib/markings.ts`): ones that run
+  the same way, lie within ~28 px of each other along the road and overlap or nearly touch across it become one crossing
+  spanning them all (key of the first, sorted). Near-axis crossings are made exactly axis-aligned. Ends are then snapped to the
+  road edge in `applyEdits` (`snapZebras`), and the game clips stripes to road pixels.
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 

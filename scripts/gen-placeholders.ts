@@ -852,6 +852,15 @@ function drawSigns(): Img {
       [[6, 4], [7, 4], [6, 5], [7, 5], [6, 6], [5, 7], [6, 7], [7, 7], [8, 7], [6, 8], [5, 9], [8, 9]].forEach(([x, y]) => f.set(x, y, BLACK));
     }
   }
+  // Traffic signal heads: dark housing on the post, three lamps; red, yellow, green lit in turn.
+  const LAMPS = [0xd23c35, YELLOW, 0x3fbf5a];
+  const OFF = [0x4a2a2c, 0x4f4a2a, 0x2a4a33];
+  for (let state = 0; state < 3; state++) {
+    const f = frame(signFrame('signal', state)!);
+    for (let y = 0; y <= 11; y++) for (let x = 4; x <= 9; x++) f.set(x, y, x === 4 || x === 9 || y === 0 || y === 11 ? P.ink : P.slateDark);
+    for (let l = 0; l < 3; l++)
+      for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) f.set(6 + dx, 2 + l * 3 + dy, l === state ? LAMPS[l] : OFF[l]);
+  }
   return img;
 }
 

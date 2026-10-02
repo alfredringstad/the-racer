@@ -2,6 +2,7 @@
 //   - speed limit signs after junctions where maxspeed changes
 //   - give way / stop signs at highway=give_way / highway=stop nodes
 //   - one-way signs at the start of one-way streets, no-entry signs at their far end
+//   - traffic signals on every approach of signalised junctions (see signals.ts), and at lone highway=traffic_signals nodes
 //   - pedestrian crossing signs before marked zebra crossings
 // Positions are map pixels. `spotOk` says whether a sign post can stand at a point (sidewalk, not
 // blocked by trees, lamps or other signs); if not, nearby spots along the road are tried.
@@ -9,6 +10,7 @@
 import { pointAlong, type Pt } from '../../src/game/polyline';
 import { signFrame, type SignKind } from '../../src/game/signs';
 import type { MarkingRoad } from './markings';
+import { findSignalJunctions } from './signals';
 
 export interface Sign {
   /** Stable id for map-editor corrections (see Provenance in markings.ts). */
@@ -91,6 +93,7 @@ export function buildSigns(
   const junctions = new Set<number>();
   for (const [n, list] of at) if (list.length > 1) junctions.add(n); // includes a road meeting itself (listed twice)
   const isJunction = (n: number) => junctions.has(n);
+  const signalised = findSignalJunctions(roads, specialNodes, mPerPx);
   const widestAt = (n: number) => Math.max(...(at.get(n) ?? []).map((p) => p.road.widthPx));
 
   for (const p of prepared) {
@@ -126,6 +129,16 @@ export function buildSigns(
           if (!oneway && i < road.nodes.length - 1) place(road, dist[i] + widestAt(n) / 2 + back, -1, kind, undefined, `node/${n}`, `sign.${kind}.junction`);
         } else if (dir === 'backward' && !oneway) place(road, dist[i] + back, -1, kind, undefined, `node/${n}`, `sign.${kind}.node`);
         else place(road, dist[i] - back, 1, kind, undefined, `node/${n}`, `sign.${kind}.node`);
+      }
+      // Traffic signals: at the stop line of each approach, same spot as the painted line.
+      if (signalised.junctions.has(n) || (kind === 'traffic_signals' && !signalised.absorbed.has(n))) {
+        const dir = tags?.['traffic_signals:direction'] ?? tags?.direction;
+        if (isJunction(n)) {
+          const back = widestAt(n) / 2 + m(1);
+          if (i > 0) place(road, dist[i] - back, 1, 'signal', undefined, `node/${n}`, 'sign.signal.junction');
+          if (!oneway && i < road.nodes.length - 1) place(road, dist[i] + back, -1, 'signal', undefined, `node/${n}`, 'sign.signal.junction');
+        } else if (dir === 'backward' && !oneway) place(road, dist[i] + m(1.5), -1, 'signal', undefined, `node/${n}`, 'sign.signal.node');
+        else place(road, dist[i] - m(1.5), 1, 'signal', undefined, `node/${n}`, 'sign.signal.node');
       }
       // Pedestrian crossing signs before marked zebras, for each direction of traffic.
       if (kind === 'crossing') {

@@ -6,6 +6,7 @@
 // Lines stop short of junctions and crossings. Swedish conventions: white paint, traffic on the right.
 // Everything here is in map pixels; `mPerPx` converts real-world sizes.
 
+import { findSignalJunctions, NO_SIGNAL_ARMS } from './signals';
 import { offsetPolyline, pointAlong, slicePolyline, type Pt } from '../../src/game/polyline';
 
 export interface MarkingRoad {
@@ -64,6 +65,7 @@ export function buildMarkings(
       widest.set(n, Math.max(widest.get(n) ?? 0, r.widthPx));
     }
   const isJunction = (n: number) => (uses.get(n) ?? 0) > 1;
+  const signalised = findSignalJunctions(roads, specialNodes, mPerPx);
   const isCrossing = (n: number) => specialNodes.get(n)?.highway === 'crossing';
 
   for (const raw of roads) {
@@ -148,9 +150,14 @@ export function buildMarkings(
     // --- Stop lines and give-way teeth.
     road.nodes.forEach((n, i) => {
       const tags = specialNodes.get(n);
-      const kind = tags?.highway;
+      let kind = tags?.highway;
+      // Signalised junctions get a stop line on every approach, whichever nodes OSM tagged.
+      if (signalised.junctions.has(n)) {
+        if (NO_SIGNAL_ARMS.has(t.highway) || t.junction === 'roundabout' || t.junction === 'circular') return;
+        kind = 'traffic_signals';
+      } else if (kind === 'traffic_signals' && signalised.absorbed.has(n)) return;
       if (kind !== 'traffic_signals' && kind !== 'stop' && kind !== 'give_way') return;
-      const dir = tags!['traffic_signals:direction'] ?? tags!.direction;
+      const dir = tags?.['traffic_signals:direction'] ?? tags?.direction;
       // Which side of the road gets the line: approaching traffic. At a junction node, each approach
       // gets its own line set back from the junction.
       const lines: { s: number; from: number; to: number; travel: 1 | -1 }[] = [];
@@ -222,7 +229,98 @@ export function buildMarkings(
       arrows(t['turn:lanes:backward'], -1, Array.from({ length: bwdLanes }, (_, k) => -((k + 0.5) * half) / bwdLanes));
     }
   }
-  return out;
+  return mergeZebras(out);
+}
+
+// Zebra crossings come from `highway=crossing` nodes, one per mapped way. Where several ways share a crossing
+// (a junction node used by two ways, or the two carriageways of a dual road) the same crossing is generated
+// several times, stacked or end to end. Zebras that run in the same direction, sit within a stripe's depth of
+// each other along the road, and overlap or nearly touch across it are merged into one that spans them all.
+const ZEBRA_MAX_ANGLE = (25 * Math.PI) / 180; // runs "in the same direction"
+const ZEBRA_MAX_OFFSET_PX = 28; // along the road, between their centre lines (≈ one stripe depth)
+const ZEBRA_MAX_GAP_PX = 48; // across the road, between the end of one and the start of the next (a median)
+const ZEBRA_AXIS_SNAP = (4 * Math.PI) / 180; // near-axis crossings are made exactly axis-aligned (the world is rotated onto the grid)
+
+type Zebra = Extract<Marking, { kind: 'zebra' }>;
+
+export function mergeZebras(marks: Marking[]): Marking[] {
+  const zebras = marks.filter((x): x is Zebra => x.kind === 'zebra').sort((a, b) => (a.key < b.key ? -1 : 1));
+  const dir = (z: Zebra) => {
+    const dx = z.points[1].x - z.points[0].x;
+    const dy = z.points[1].y - z.points[0].y;
+    const l = Math.hypot(dx, dy) || 1;
+    return { x: dx / l, y: dy / l };
+  };
+  const parent = zebras.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < zebras.length; i++)
+    for (let j = i + 1; j < zebras.length; j++) {
+      const a = zebras[i];
+      const b = zebras[j];
+      const u = dir(a);
+      const v = dir(b);
+      const angle = Math.acos(Math.min(1, Math.abs(u.x * v.x + u.y * v.y)));
+      if (angle > ZEBRA_MAX_ANGLE) continue;
+      const ca = { x: (a.points[0].x + a.points[1].x) / 2, y: (a.points[0].y + a.points[1].y) / 2 };
+      const cb = { x: (b.points[0].x + b.points[1].x) / 2, y: (b.points[0].y + b.points[1].y) / 2 };
+      const offset = Math.abs((cb.x - ca.x) * -u.y + (cb.y - ca.y) * u.x);
+      if (offset > ZEBRA_MAX_OFFSET_PX) continue;
+      const along = (z: Zebra) => z.points.map((q) => (q.x - ca.x) * u.x + (q.y - ca.y) * u.y).sort((p, q) => p - q);
+      const [a0, a1] = along(a);
+      const [b0, b1] = along(b);
+      if (Math.max(a0, b0) - Math.min(a1, b1) > ZEBRA_MAX_GAP_PX) continue;
+      parent[find(j)] = find(i);
+    }
+  const groups = new Map<number, Zebra[]>();
+  zebras.forEach((z, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), z]));
+  const merged: Zebra[] = [...groups.values()].map((g) => {
+    const first = g[0];
+    let u = dir(first);
+    if (g.length > 1) {
+      // Average direction (aligned with the first's), centre line at the mean offset, extent = union of the ends.
+      let sx = 0;
+      let sy = 0;
+      for (const z of g) {
+        const d = dir(z);
+        const sign = d.x * u.x + d.y * u.y < 0 ? -1 : 1;
+        const l = Math.hypot(z.points[1].x - z.points[0].x, z.points[1].y - z.points[0].y);
+        sx += d.x * sign * l;
+        sy += d.y * sign * l;
+      }
+      const l = Math.hypot(sx, sy) || 1;
+      u = { x: sx / l, y: sy / l };
+    }
+    const o = first.points[0];
+    const nrm = { x: -u.y, y: u.x };
+    const ends = g.flatMap((z) => z.points);
+    const ts = ends.map((q) => (q.x - o.x) * u.x + (q.y - o.y) * u.y);
+    const off = ends.reduce((sum, q) => sum + (q.x - o.x) * nrm.x + (q.y - o.y) * nrm.y, 0) / ends.length;
+    let t0 = Math.min(...ts);
+    let t1 = Math.max(...ts);
+    let ux = u.x;
+    let uy = u.y;
+    // Near-axis-aligned: make it exactly so, about the middle of the crossing.
+    const ang = Math.atan2(uy, ux);
+    const snapped = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2);
+    const cx0 = o.x + nrm.x * off + ux * ((t0 + t1) / 2);
+    const cy0 = o.y + nrm.y * off + uy * ((t0 + t1) / 2);
+    if (Math.abs(ang - snapped) <= ZEBRA_AXIS_SNAP) [ux, uy] = [Math.round(Math.cos(snapped)), Math.round(Math.sin(snapped))];
+    const half = (t1 - t0) / 2;
+    t0 = -half;
+    t1 = half;
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    return {
+      ...first,
+      points: [
+        { x: r1(cx0 + ux * t0), y: r1(cy0 + uy * t0) },
+        { x: r1(cx0 + ux * t1), y: r1(cy0 + uy * t1) },
+      ],
+      depth: Math.max(...g.map((z) => z.depth)),
+      osm: [...new Set(g.flatMap((z) => z.osm))].sort(),
+    };
+  });
+  console.log(`Zebra crossings: ${zebras.length} generated, ${merged.length} after merging duplicates`);
+  return [...marks.filter((x) => x.kind !== 'zebra'), ...merged];
 }
 
 
