@@ -381,6 +381,21 @@ function platform(t: TileCtx, mask: number) {
   if (!(mask & S)) t.rect(0, 15, S16, 1, P.shadow);
 }
 
+function bridgeRail(t: TileCtx, mask: number) {
+  // Rail along the tile edge with posts every 4 px; the lower rail casts a shadow onto the deck.
+  const side = (bit: number, x: number, y: number, w: number, h: number) => {
+    if (!(mask & bit)) return;
+    t.rect(x, y, w, h, P.railDark);
+    for (let i = 0; i < S16; i += 4) t.rect(w === S16 ? i : x, h === S16 ? i : y, w === S16 ? 2 : w, h === S16 ? 2 : h, P.concrete);
+  };
+  side(N, 0, 0, S16, 2);
+  side(S, 0, 14, S16, 2);
+  side(W, 0, 0, 2, S16);
+  side(E, 14, 0, 2, S16);
+  if (mask & N) t.rect(0, 2, S16, 1, P.shadow);
+  if (mask & W) t.rect(2, 0, 1, S16, P.shadow);
+}
+
 function stopSign(t: TileCtx) {
   // Pole with a round yellow sign and a green tram glyph; small shadow at the foot.
   t.rect(7, 6, 2, 9, P.railDark);
@@ -414,6 +429,7 @@ function drawTileset(): Img {
   bigTree(at(T.TREE_BR), 1, 1);
   stopSign(at(T.STOP_SIGN));
   for (let mask = 0; mask < 16; mask++) platform(at(T.PLATFORM + mask), mask);
+  for (let mask = 1; mask < 16; mask++) bridgeRail(at(T.BRIDGE_RAIL + mask), mask);
 
   for (let mask = 0; mask < 16; mask++) {
     road(at(T.ROAD_ASPHALT + mask), mask, false);

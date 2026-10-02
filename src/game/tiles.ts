@@ -9,11 +9,12 @@
 //   row 4 : roofs (64 + style) and upper facades (72 + style)
 //   row 5 : lower facades / storefronts (80 + facade)
 //   row 6 : tram/bus platforms, id = PLATFORM + mask (yellow tactile edge where the mask bit is unset)
+//   row 7 : bridge railings (decor), id = BRIDGE_RAIL + mask (rail along each side whose bit is set: the side facing water)
 // Road mask is a 4-bit neighbour mask: N=1, E=2, S=4, W=8 (bit set = road continues that way).
 
 export const TILE_SIZE = 16;
 export const TILESET_COLUMNS = 16;
-export const TILESET_ROWS = 7;
+export const TILESET_ROWS = 8;
 
 export const N = 1;
 export const E = 2;
@@ -42,6 +43,7 @@ export const T = {
   WALL_UPPER: 72,
   WALL_LOWER: 80,
   PLATFORM: 96,
+  BRIDGE_RAIL: 112, // decor, 16 masks (mask 0 unused); not solid, the water beside it already is
 } as const;
 
 /** Outer-corner road masks get a diagonal curb instead of a square corner. */
@@ -106,3 +108,21 @@ export function tileName(id: number): string | undefined {
 }
 
 export const TILE_COUNT = TILESET_COLUMNS * TILESET_ROWS;
+
+/**
+ * Whether the pixel (x, y) is road as drawn: diagonal-cut curb tiles are road only on their road side.
+ * `idAt` returns the 0-based ground tile id of a tile, or undefined outside the map.
+ */
+export function roadPixel(idAt: (c: number, r: number) => number | undefined, x: number, y: number): boolean {
+  const c = Math.floor(x / TILE_SIZE);
+  const r = Math.floor(y / TILE_SIZE);
+  const id = idAt(c, r);
+  if (id === undefined) return false;
+  if (inRange(id, T.ROAD_ASPHALT_DIAG, 8)) {
+    const mask = DIAG_MASKS[(id - T.ROAD_ASPHALT_DIAG) % 4];
+    const lx = x - c * TILE_SIZE;
+    const ly = y - r * TILE_SIZE;
+    return mask === (N | E) ? lx > ly : mask === (S | W) ? ly > lx : mask === (E | S) ? lx + ly > TILE_SIZE : lx + ly < TILE_SIZE;
+  }
+  return inRange(id, T.ROAD_ASPHALT, 16) || inRange(id, T.ROAD_COBBLE, 16);
+}

@@ -8,7 +8,7 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { DIAG_INDEX, E, N, S, T, W } from '../game/tiles';
+import { DIAG_INDEX, E, N, S, T, W, roadPixel } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground';
 export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
@@ -172,6 +172,30 @@ function retile(data: number[], width: number, cells: Iterable<[number, number]>
       }
 }
 
+/**
+ * Railings along bridge decks: every tile in the `bridges` layer gets a decor rail on each side that faces water.
+ * Run after edits, so decks painted over water in the editor are fenced too (and decks painted over lose stale rails).
+ */
+export function fenceBridges(map: TiledMapLike) {
+  const ground = map.layers.find((l) => l.name === 'ground')?.data;
+  const decor = map.layers.find((l) => l.name === 'decor')?.data;
+  const bridges = map.layers.find((l) => l.name === 'bridges')?.objects;
+  if (!ground || !decor || !bridges || !map.width) return;
+  const width = map.width;
+  const isRail = (g: number) => g > T.BRIDGE_RAIL && g <= T.BRIDGE_RAIL + 16;
+  for (let i = 0; i < decor.length; i++) if (isRail(decor[i] - 1)) decor[i] = 0;
+  const water = (c: number, r: number) => c >= 0 && r >= 0 && c < width && isWaterId(ground[r * width + c] - 1);
+  for (const o of bridges) {
+    const r = Math.floor(o.y / TILE_PX);
+    for (let c = Math.floor(o.x / TILE_PX); c < Math.floor((o.x + (o.width ?? 0)) / TILE_PX); c++) {
+      const i = r * width + c;
+      if (decor[i] > 0 || water(c, r)) continue;
+      const mask = (water(c, r - 1) ? N : 0) | (water(c + 1, r) ? E : 0) | (water(c, r + 1) ? S : 0) | (water(c - 1, r) ? W : 0);
+      if (mask) decor[i] = T.BRIDGE_RAIL + mask + 1;
+    }
+  }
+}
+
 const ZEBRA_INSET = 1; // px kept clear of the curb, as the generator does
 /** How far (px) a generated zebra's end may move to reach the curb. Further than that means the crossing sits at a junction, where the road runs on past it. */
 const ZEBRA_MAX_SHIFT = 16;
@@ -191,11 +215,9 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
   const ux = (b.x - a.x) / len;
   const uy = (b.y - a.y) / len;
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  const onRoad = (t: number) => {
-    const c = Math.floor((mid.x + ux * t) / TILE_PX);
-    const r = Math.floor((mid.y + uy * t) / TILE_PX);
-    return c >= 0 && r >= 0 && c < width && !!roadKind(ground[r * width + c] - 1);
-  };
+  const rows = Math.floor(ground.length / width);
+  const idAt = (c: number, r: number) => (c < 0 || r < 0 || c >= width || r >= rows ? undefined : ground[r * width + c] - 1);
+  const onRoad = (t: number) => roadPixel(idAt, mid.x + ux * t, mid.y + uy * t);
   if (!onRoad(0)) return;
   // Where the road ends on one side; if it doesn't within `maxShift` of the current end, that end stays put.
   const reach = (dir: 1 | -1) => {
@@ -315,6 +337,7 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
     report.applied.push(e);
   }
   report.zebrasSnapped = snapZebras(map, hand);
+  fenceBridges(map);
   map.nextobjectid = nextId;
   return report;
 }
