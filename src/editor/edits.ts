@@ -10,7 +10,7 @@
 import { Projection } from '../../scripts/lib/geo';
 
 export type EditLayer = 'lights' | 'signs' | 'markings';
-export type EditOp = 'remove' | 'move' | 'add' | 'set';
+export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set';
 
 /** Why a correction was made. This is what makes the log analysable. */
 export const EDIT_REASONS = {
@@ -41,6 +41,8 @@ export interface Edit {
   /** move: an anchor point on the feature before and after (the whole feature is shifted by the difference). */
   from?: LatLon;
   to?: LatLon;
+  /** rotate: degrees clockwise (as seen on screen) about the middle of the feature's polyline. */
+  angle?: number;
   /** add: Tiled object type (e.g. street_lamp, speed, line), position, and properties. */
   add?: { type: string; at: LatLon; props: Record<string, PropValue> };
   /** set: properties to change on the target. */
@@ -148,6 +150,18 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
       const b = geo.toPx(e.to);
       obj.x = Math.round((obj.x + b.x - a.x) * 10) / 10;
       obj.y = Math.round((obj.y + b.y - a.y) * 10) / 10;
+    } else if (e.op === 'rotate' && e.angle && obj.polyline && obj.polyline.length > 1) {
+      const xs = obj.polyline.map((q) => q.x);
+      const ys = obj.polyline.map((q) => q.y);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      const rad = (e.angle * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      obj.polyline = obj.polyline.map((q) => ({
+        x: Math.round((cx + (q.x - cx) * cos - (q.y - cy) * sin) * 10) / 10,
+        y: Math.round((cy + (q.x - cx) * sin + (q.y - cy) * cos) * 10) / 10,
+      }));
     } else if (e.op === 'set' && e.set) for (const [k, v] of Object.entries(e.set)) setProp(obj, k, v);
     report.applied.push(e);
   }

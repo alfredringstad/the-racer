@@ -4,7 +4,7 @@ import { RoadMarkings } from '../game/RoadMarkings';
 import { TramNetwork } from '../game/TramNetwork';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame, type SignKind } from '../game/signs';
-import { EDIT_REASONS, applyEdits, mapGeo, newEditId, propOf, type Edit, type EditLayer, type EditReason } from './edits';
+import { EDIT_REASONS, applyEdits, mapGeo, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon } from './edits';
 
 type Obj = TiledMap['layers'][number]['objects'] extends (infer O)[] | undefined ? O : never;
 
@@ -16,7 +16,7 @@ interface Pick {
 }
 
 const ZOOMS = [0.5, 1, 2, 3, 4];
-const DEFAULT_REASON: Record<Edit['op'], EditReason> = { remove: 'not-real', move: 'wrong-position', add: 'missing', set: 'wrong-type' };
+const DEFAULT_REASON: Record<Edit['op'], EditReason> = { remove: 'not-real', move: 'wrong-position', rotate: 'wrong-position', add: 'missing', set: 'wrong-type' };
 const PICK_RADIUS = 8; // screen px
 const LAYERS: EditLayer[] = ['lights', 'signs', 'markings'];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -39,6 +39,11 @@ export class EditorScene extends Phaser.Scene {
   private visible = new Set<EditLayer>(LAYERS);
   /** Reason picked explicitly in the panel for the next edit; otherwise each operation has a default. */
   private reasonOverride?: EditReason;
+  /**
+   * An unconfirmed move/rotate of the selection. It is previewed live (applied after all real edits) but only
+   * becomes log entries when confirmed.
+   */
+  private draft?: { layer: EditLayer; key: string; from: LatLon; to: LatLon; angle: number; source: Edit['source'] };
   private zoomIndex = 1;
   private drag?: { kind: 'pan'; x: number; y: number; sx: number; sy: number } | { kind: 'move'; start: Phaser.Math.Vector2; now: Phaser.Math.Vector2 };
 
@@ -77,7 +82,7 @@ export class EditorScene extends Phaser.Scene {
   /** Re-applies this session's edits to a copy of the base map and rebuilds the visible world. */
   private refresh() {
     this.view = structuredClone(this.base);
-    applyEdits(this.view, [...this.saved, ...this.pending]);
+    applyEdits(this.view, [...this.saved, ...this.pending, ...this.draftEdits()]);
     const centre = this.cameras.main.midPoint.clone();
     // Hide layers that are switched off by emptying them in the copy the renderer sees.
     const shown = structuredClone(this.view);
@@ -141,22 +146,58 @@ export class EditorScene extends Phaser.Scene {
   private removeSelected() {
     const p = this.selected;
     if (!p) return;
+    this.draft = undefined;
     this.selected = undefined;
     this.record({ op: 'remove', layer: p.layer, target: p.key, source: this.sourceOf(p) });
   }
 
+  /** The draft as (unrecorded) edits, for previewing. */
+  private draftEdits(): Edit[] {
+    const d = this.draft;
+    if (!d) return [];
+    const base = { id: 'draft', at: '', layer: d.layer, target: d.key, reason: DEFAULT_REASON.move, source: d.source };
+    const out: Edit[] = [];
+    if (d.from.lat !== d.to.lat || d.from.lon !== d.to.lon) out.push({ ...base, op: 'move', from: d.from, to: d.to });
+    if (d.angle) out.push({ ...base, op: 'rotate', angle: d.angle });
+    return out;
+  }
+
+  /** Nudges the selection (not logged until confirmed). */
   private moveSelected(dx: number, dy: number) {
     const p = this.selected;
     if (!p || (!dx && !dy)) return;
     const geo = mapGeo(this.view);
-    this.record({
-      op: 'move',
-      layer: p.layer,
-      target: p.key,
-      from: geo.toLatLon(p.obj.x, p.obj.y),
-      to: geo.toLatLon(p.obj.x + dx, p.obj.y + dy),
-      source: this.sourceOf(p),
-    });
+    const here = geo.toLatLon(p.obj.x, p.obj.y);
+    this.draft ??= { layer: p.layer, key: p.key, from: here, to: here, angle: 0, source: this.sourceOf(p) };
+    this.draft.to = geo.toLatLon(p.obj.x + dx, p.obj.y + dy);
+    this.refresh();
+  }
+
+  /** Rotates the selected polyline marking (not logged until confirmed). */
+  private rotateSelected(deg: number) {
+    const p = this.selected;
+    if (!p || !p.obj.polyline || !deg) return;
+    const here = mapGeo(this.view).toLatLon(p.obj.x, p.obj.y);
+    this.draft ??= { layer: p.layer, key: p.key, from: here, to: here, angle: 0, source: this.sourceOf(p) };
+    this.draft.angle = ((this.draft.angle + deg + 180) % 360 + 360) % 360 - 180;
+    this.refresh();
+  }
+
+  private confirmDraft() {
+    const d = this.draft;
+    if (!d) return;
+    this.draft = undefined;
+    for (const e of this.draftEdits()) {
+      const { id: _id, at: _at, reason: _r, ...rest } = e;
+      this.record(rest);
+    }
+    this.refresh();
+  }
+
+  private cancelDraft() {
+    if (!this.draft) return;
+    this.draft = undefined;
+    this.refresh();
   }
 
   private addObject(layer: EditLayer, type: string, x: number, y: number, props: Record<string, string | number | boolean>) {
@@ -201,6 +242,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private select(p: Pick | undefined) {
+    if (this.draft) return; // confirm or cancel the draft first
     this.selected = p;
     this.renderPanel();
   }
@@ -233,6 +275,10 @@ export class EditorScene extends Phaser.Scene {
       const world = cam.getWorldPoint(ptr.x, ptr.y);
       if (ptr.leftButtonDown()) {
         const hit = this.pick(world.x, world.y);
+        if (this.draft && !(hit && hit.key === this.selected?.key)) {
+          this.drag = { kind: 'pan', x: ptr.x, y: ptr.y, sx: cam.scrollX, sy: cam.scrollY };
+          return;
+        }
         if (hit && this.selected && hit.key === this.selected.key) {
           this.drag = { kind: 'move', start: world.clone(), now: world.clone() };
           return;
@@ -275,13 +321,15 @@ export class EditorScene extends Phaser.Scene {
       if ((ev.target as HTMLElement)?.tagName === 'INPUT') return;
       const world = cam.getWorldPoint(this.input.activePointer.x, this.input.activePointer.y);
       if (ev.key === 'Delete' || ev.key === 'Backspace') this.removeSelected();
+      else if (ev.key === 'Enter') this.confirmDraft();
+      else if (this.selected?.obj.polyline && (ev.key === 'q' || ev.key === 'e')) this.rotateSelected((ev.key === 'q' ? -1 : 1) * (ev.shiftKey ? 1 : 5));
       else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z') this.undo();
       else if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') {
         ev.preventDefault();
         void this.save();
       } else if (ev.key === 'l') this.addObject('lights', 'street_lamp', world.x, world.y, { source: 'edit' });
       else if (ev.key === 'k') this.addSign(world.x, world.y);
-      else if (ev.key === 'Escape') this.select(undefined);
+      else if (ev.key === 'Escape') this.draft ? this.cancelDraft() : this.select(undefined);
     });
   }
 
@@ -361,6 +409,16 @@ export class EditorScene extends Phaser.Scene {
         ${p.obj.type === 'speed' ? `<select id="sel-speed">${SPEED_LIMITS.map((v) => `<option ${v === propOf<number>(p.obj, 'value') ? 'selected' : ''}>${v}</option>`).join('')}</select>` : ''}
       </div>`;
       $('sel-remove').addEventListener('click', () => this.removeSelected());
+      const d = this.draft;
+      el.insertAdjacentHTML(
+        'beforeend',
+        `${p.obj.polyline ? `<div class="row" style="margin-top:8px"><button id="rot-l">↺ 5°</button><button id="rot-r">↻ 5°</button><span class="muted">${d?.angle ?? 0}° · <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>Shift</kbd> = 1°</span></div>` : ''}
+        ${d ? `<div class="row" style="margin-top:8px"><button id="draft-ok" class="primary">Confirm change</button><button id="draft-cancel">Cancel</button></div><div class="muted">Unconfirmed: nothing is logged until you confirm (<kbd>Enter</kbd>).</div>` : ''}`,
+      );
+      document.getElementById('rot-l')?.addEventListener('click', () => this.rotateSelected(-5));
+      document.getElementById('rot-r')?.addEventListener('click', () => this.rotateSelected(5));
+      document.getElementById('draft-ok')?.addEventListener('click', () => this.confirmDraft());
+      document.getElementById('draft-cancel')?.addEventListener('click', () => this.cancelDraft());
       document.getElementById('sel-speed')?.addEventListener('change', (e) => {
         const value = Number((e.target as HTMLSelectElement).value);
         this.record({ op: 'set', layer: p.layer, target: p.key, set: { value, frame: signFrame('speed', value)! }, source: this.sourceOf(p) });
@@ -377,6 +435,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private undo() {
+    if (this.draft) return this.cancelDraft();
     if (!this.pending.pop()) return;
     this.refresh();
   }
