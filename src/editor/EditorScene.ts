@@ -424,7 +424,11 @@ export class EditorScene extends Phaser.Scene {
     window.addEventListener('beforeunload', (e) => {
       if (this.pending.length) e.preventDefault(); // unsaved edits: let the browser ask
     });
-    $('draw-sidewalk').addEventListener('click', () => (this.stroke ? this.endStroke(true) : this.startStroke()));
+    $('draw-sidewalk').addEventListener('click', (e) => {
+      (e.currentTarget as HTMLElement).blur(); // otherwise Enter/Space would re-click the button after confirming
+      if (this.stroke) this.endStroke(true);
+      else this.startStroke();
+    });
     $('undo').addEventListener('click', () => this.undo());
     $('save').addEventListener('click', () => void this.save());
     $('rebuild').addEventListener('click', () => void this.rebuild());
