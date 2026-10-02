@@ -8,9 +8,10 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
+import { T } from '../game/tiles';
 
-export type EditLayer = 'lights' | 'signs' | 'markings';
-export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set';
+export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground';
+export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
 
 /** Why a correction was made. This is what makes the log analysable. */
 export const EDIT_REASONS = {
@@ -45,6 +46,8 @@ export interface Edit {
   angle?: number;
   /** add: Tiled object type (e.g. street_lamp, speed, line), position, and properties. */
   add?: { type: string; at: LatLon; props: Record<string, PropValue> };
+  /** paint (layer `ground`): a one-tile-wide stroke of paving through these points, e.g. a sidewalk along a bridge. */
+  paint?: { tile: 'paving'; points: LatLon[] };
   /** set: properties to change on the target. */
   set?: Record<string, PropValue>;
   reason: EditReason;
@@ -74,9 +77,10 @@ interface TiledObj {
   visible?: boolean;
 }
 interface TiledMapLike {
+  width?: number;
   nextobjectid?: number;
   properties?: TiledProp[];
-  layers: { name: string; objects?: TiledObj[] }[];
+  layers: { name: string; objects?: TiledObj[]; data?: number[] }[];
 }
 
 export const propOf = <T>(o: { properties?: TiledProp[] }, name: string) => o.properties?.find((p) => p.name === name)?.value as T | undefined;
@@ -109,6 +113,33 @@ export function mapGeo(map: TiledMapLike) {
   };
 }
 
+const TILE_PX = 16;
+
+/** Tiles (col,row) touched by a stroke through map-pixel points, walking each segment in sub-tile steps. */
+export function strokeCells(points: { x: number; y: number }[]): [number, number][] {
+  const seen = new Set<string>();
+  const out: [number, number][] = [];
+  const add = (x: number, y: number) => {
+    const c = Math.floor(x / TILE_PX);
+    const r = Math.floor(y / TILE_PX);
+    if (!seen.has(`${c},${r}`)) {
+      seen.add(`${c},${r}`);
+      out.push([c, r]);
+    }
+  };
+  if (points.length === 1) add(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4));
+    for (let k = 0; k <= n; k++) add(a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n);
+  }
+  return out;
+}
+
+/** Ground tile ids (0-based) a paving stroke may replace: water and open ground, never roads or buildings. */
+const PAINTABLE = new Set<number>([T.GRASS, T.GRASS_FLOWERS, T.PAVING, T.WATER, T.WATER_SHORE]);
+
 export interface ApplyReport {
   applied: Edit[];
   /** Edits whose target no longer exists: usually the OSM data or a generator rule changed. */
@@ -122,6 +153,24 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
   let nextId = map.nextobjectid ?? 1;
   for (const e of edits) {
     const layer = map.layers.find((l) => l.name === e.layer);
+    if (e.op === 'paint') {
+      if (!layer?.data || !e.paint || !map.width) {
+        report.orphaned.push(e);
+        continue;
+      }
+      const bridges = map.layers.find((l) => l.name === 'bridges')?.objects;
+      for (const [c, r] of strokeCells(e.paint.points.map((p) => geo.toPx(p)))) {
+        const i = r * map.width + c;
+        if (c < 0 || r < 0 || c >= map.width || i >= layer.data.length || !PAINTABLE.has(layer.data[i] - 1)) continue;
+        const water = layer.data[i] - 1 === T.WATER || layer.data[i] - 1 === T.WATER_SHORE;
+        layer.data[i] = T.PAVING + 1;
+        // Paving laid over water is a bridge deck: a boat passes underneath.
+        if (water && bridges)
+          bridges.push({ id: nextId++, name: '', type: 'bridge', x: c * TILE_PX, y: r * TILE_PX, width: TILE_PX, height: TILE_PX, rotation: 0, visible: true });
+      }
+      report.applied.push(e);
+      continue;
+    }
     if (!layer?.objects) {
       report.orphaned.push(e);
       continue;

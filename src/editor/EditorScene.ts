@@ -4,7 +4,7 @@ import { RoadMarkings } from '../game/RoadMarkings';
 import { TramNetwork } from '../game/TramNetwork';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame, type SignKind } from '../game/signs';
-import { EDIT_REASONS, applyEdits, mapGeo, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon } from './edits';
+import { EDIT_REASONS, applyEdits, mapGeo, strokeCells, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon } from './edits';
 
 type Obj = TiledMap['layers'][number]['objects'] extends (infer O)[] | undefined ? O : never;
 
@@ -16,7 +16,7 @@ interface Pick {
 }
 
 const ZOOMS = [0.5, 1, 2, 3, 4];
-const DEFAULT_REASON: Record<Edit['op'], EditReason> = { remove: 'not-real', move: 'wrong-position', rotate: 'wrong-position', add: 'missing', set: 'wrong-type' };
+const DEFAULT_REASON: Record<Edit['op'], EditReason> = { remove: 'not-real', move: 'wrong-position', rotate: 'wrong-position', paint: 'missing', add: 'missing', set: 'wrong-type' };
 const PICK_RADIUS = 8; // screen px
 const LAYERS: EditLayer[] = ['lights', 'signs', 'markings'];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -44,6 +44,9 @@ export class EditorScene extends Phaser.Scene {
    * becomes log entries when confirmed.
    */
   private draft?: { layer: EditLayer; key: string; from: LatLon; to: LatLon; angle: number; source: Edit['source'] };
+  /** Sidewalk being drawn (map px, snapped to tile centres); becomes a `paint` edit on confirm. */
+  private stroke?: { x: number; y: number }[];
+  private shiftDown = false;
   private zoomIndex = 1;
   private drag?: { kind: 'pan'; x: number; y: number; sx: number; sy: number } | { kind: 'move'; start: Phaser.Math.Vector2; now: Phaser.Math.Vector2 };
 
@@ -194,6 +197,30 @@ export class EditorScene extends Phaser.Scene {
     this.refresh();
   }
 
+  private startStroke() {
+    this.draft = undefined;
+    this.stroke = [];
+    this.renderPanel();
+  }
+
+  private endStroke(confirm: boolean) {
+    const pts = this.stroke;
+    this.stroke = undefined;
+    if (confirm && pts?.length) {
+      const geo = mapGeo(this.view);
+      this.record({ op: 'paint', layer: 'ground', paint: { tile: 'paving', points: pts.map((q) => geo.toLatLon(q.x, q.y)) }, source: { rule: 'edit.paint' } });
+    }
+    this.renderPanel();
+  }
+
+  /** Where the next stroke point goes: the middle of the tile under the cursor; Shift locks to the previous point's row/column. */
+  private strokePoint(x: number, y: number, lock: boolean) {
+    let q = { x: (Math.floor(x / 16) + 0.5) * 16, y: (Math.floor(y / 16) + 0.5) * 16 };
+    const last = this.stroke?.[this.stroke.length - 1];
+    if (lock && last) q = Math.abs(q.x - last.x) >= Math.abs(q.y - last.y) ? { x: q.x, y: last.y } : { x: last.x, y: q.y };
+    return q;
+  }
+
   private cancelDraft() {
     if (!this.draft) return;
     this.draft = undefined;
@@ -249,6 +276,18 @@ export class EditorScene extends Phaser.Scene {
 
   private drawHighlight() {
     const g = this.highlight.clear();
+    if (this.stroke) {
+      const ptr = this.input.activePointer;
+      const world = this.cameras.main.getWorldPoint(ptr.x, ptr.y);
+      const pts = [...this.stroke, this.strokePoint(world.x, world.y, this.shiftDown)];
+      g.fillStyle(0xf2d16b, 0.45);
+      for (const [c, r] of strokeCells(pts)) g.fillRect(c * 16, r * 16, 16, 16);
+      g.lineStyle(2 / this.cameras.main.zoom, 0xf2d16b, 1);
+      g.beginPath();
+      pts.forEach((q, i) => (i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)));
+      g.strokePath();
+      return;
+    }
     const p = this.selected;
     if (!p) return;
     const z = this.cameras.main.zoom;
@@ -273,6 +312,11 @@ export class EditorScene extends Phaser.Scene {
     const cam = this.cameras.main;
     this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
       const world = cam.getWorldPoint(ptr.x, ptr.y);
+      if (this.stroke && ptr.leftButtonDown()) {
+        this.stroke.push(this.strokePoint(world.x, world.y, this.shiftDown));
+        this.renderPanel();
+        return;
+      }
       if (ptr.leftButtonDown()) {
         const hit = this.pick(world.x, world.y);
         if (this.draft && !(hit && hit.key === this.selected?.key)) {
@@ -316,11 +360,22 @@ export class EditorScene extends Phaser.Scene {
       cam.setScroll(cam.scrollX + before.x - after.x, cam.scrollY + before.y - after.y);
     });
 
+    for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, (ev) => (this.shiftDown = ev.shiftKey));
     const kb = this.input.keyboard!;
     kb.on('keydown', (ev: KeyboardEvent) => {
       if ((ev.target as HTMLElement)?.tagName === 'INPUT') return;
       const world = cam.getWorldPoint(this.input.activePointer.x, this.input.activePointer.y);
-      if (ev.key === 'Delete' || ev.key === 'Backspace') this.removeSelected();
+      if (this.stroke) {
+        if (ev.key === 'Enter') this.endStroke(true);
+        else if (ev.key === 'Escape') this.endStroke(false);
+        else if (ev.key === 'Backspace') {
+          this.stroke.pop();
+          this.renderPanel();
+        }
+        return;
+      }
+      if (ev.key === 'w') this.startStroke();
+      else if (ev.key === 'Delete' || ev.key === 'Backspace') this.removeSelected();
       else if (ev.key === 'Enter') this.confirmDraft();
       else if (this.selected?.obj.polyline && (ev.key === 'q' || ev.key === 'e')) this.rotateSelected((ev.key === 'q' ? -1 : 1) * (ev.shiftKey ? 1 : 5));
       else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'z') this.undo();
@@ -369,6 +424,7 @@ export class EditorScene extends Phaser.Scene {
     window.addEventListener('beforeunload', (e) => {
       if (this.pending.length) e.preventDefault(); // unsaved edits: let the browser ask
     });
+    $('draw-sidewalk').addEventListener('click', () => (this.stroke ? this.endStroke(true) : this.startStroke()));
     $('undo').addEventListener('click', () => this.undo());
     $('save').addEventListener('click', () => void this.save());
     $('rebuild').addEventListener('click', () => void this.rebuild());
@@ -388,6 +444,8 @@ export class EditorScene extends Phaser.Scene {
         .map(([k, label]) => `<label><input type="radio" name="reason" value="${k}" ${k === shown ? 'checked' : ''}/> ${label}</label>`)
         .join('') +
       `<div class="muted" style="margin-top:4px">${this.reasonOverride ? 'Applies to the next edit only.' : 'Default per action: remove → doesn’t exist, move → wrong position, add → missing, change → wrong value.'}</div>`;
+    ($('draw-sidewalk') as HTMLButtonElement).textContent = this.stroke ? `Finish sidewalk (${this.stroke.length} points)` : 'Draw sidewalk';
+    $('draw-hint').innerHTML = this.stroke ? 'Click to add points (snapped to tiles, <kbd>Shift</kbd> locks to a straight line) · <kbd>Enter</kbd> confirm · <kbd>Backspace</kbd> undo point · <kbd>Esc</kbd> cancel' : '<kbd>W</kbd> to start. Paves water, grass and paving; roads and buildings are left alone.';
     const p = this.selected;
     const el = $('selected');
     if (!p) {
@@ -424,7 +482,7 @@ export class EditorScene extends Phaser.Scene {
         this.record({ op: 'set', layer: p.layer, target: p.key, set: { value, frame: signFrame('speed', value)! }, source: this.sourceOf(p) });
       });
     }
-    const short = (e: Edit) => `${e.target ?? e.add?.type ?? ''}`.replace(/^(\w+):/, '');
+    const short = (e: Edit) => `${e.target ?? e.add?.type ?? (e.paint ? `sidewalk, ${e.paint.points.length} points` : '')}`.replace(/^(\w+):/, '');
     $('edits').innerHTML = [...this.saved.map((e) => ({ e, saved: true })), ...this.pending.map((e) => ({ e, saved: false }))]
       .reverse()
       .map(({ e, saved }) => `<li class="${saved ? 'saved' : ''}"><span class="op">${e.op}</span> ${e.layer} · ${short(e)}<br><span class="muted">${EDIT_REASONS[e.reason]}${e.note ? ` — ${e.note}` : ''}${saved ? ' · saved' : ''}</span></li>`)
@@ -435,6 +493,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private undo() {
+    if (this.stroke) return this.endStroke(false);
     if (this.draft) return this.cancelDraft();
     if (!this.pending.pop()) return;
     this.refresh();
