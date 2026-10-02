@@ -48,6 +48,7 @@ export const T = {
   PLATFORM: 96,
   BRIDGE_RAIL: 112, // decor, 16 masks (mask 0 unused); not solid, the water beside it already is
   ROAD_ASPHALT_WATER_DIAG: 128, // 4 tiles: like ROAD_ASPHALT_DIAG but water (with a rail) on the cut side
+  ROOF_DETAIL: 132, // 3 kinds (ridge, chimney, skylight) × one tile per building style, see roofDetailId; used on large roofs
   SHOP: 160, // decor: named shop fronts along Drottninggatan, SHOP_SLOTS × SHOP_SPAN_MAX tiles (see shops.ts); not solid
 } as const;
 
@@ -84,6 +85,11 @@ export type Facade = (typeof FACADES)[number];
 
 export const roofId = (s: BuildingStyle) => T.ROOF + BUILDING_STYLES.indexOf(s);
 
+/** Roof tiles with a ridge cap, a chimney or a skylight on them: breaks up the big flat roofs of block-sized buildings. */
+export const ROOF_DETAILS = ['ridge', 'chimney', 'skylight'] as const;
+export type RoofDetail = (typeof ROOF_DETAILS)[number];
+export const roofDetailId = (d: RoofDetail, s: BuildingStyle) => T.ROOF_DETAIL + ROOF_DETAILS.indexOf(d) * BUILDING_STYLES.length + BUILDING_STYLES.indexOf(s);
+
 export const upperWallId = (s: BuildingStyle) => T.WALL_UPPER + BUILDING_STYLES.indexOf(s);
 export const lowerWallId = (f: Facade) => T.WALL_LOWER + FACADES.indexOf(f);
 
@@ -94,7 +100,7 @@ const inRange = (id: number, start: number, count: number) => id >= start && id 
 export function surfaceOfTileId(id: number): Surface | undefined {
   if (inRange(id, T.ROAD_ASPHALT, 16) || inRange(id, T.ROAD_ASPHALT_DIAG, 4) || inRange(id, T.ROAD_ASPHALT_WATER_DIAG, 4)) return 'asphalt';
   if (inRange(id, T.ROAD_COBBLE, 16) || inRange(id, T.ROAD_COBBLE_DIAG, 4)) return 'cobble';
-  if (inRange(id, T.ROOF, BUILDING_STYLES.length) || inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return 'building';
+  if (inRange(id, T.ROOF, BUILDING_STYLES.length) || inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length) || inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return 'building';
   if (inRange(id, T.WALL_LOWER, FACADES.length)) return 'building';
   if (inRange(id, T.PLATFORM, 16)) return 'paving';
   switch (id) {
@@ -128,6 +134,10 @@ export function tileName(id: number): string | undefined {
   if (inRange(id, T.ROAD_COBBLE_DIAG, 4)) return `road-cobble-diag-${DIAG_MASKS[id - T.ROAD_COBBLE_DIAG]}`;
   if (inRange(id, T.ROAD_ASPHALT_WATER_DIAG, 4)) return `road-asphalt-water-diag-${DIAG_MASKS[id - T.ROAD_ASPHALT_WATER_DIAG]}`;
   if (inRange(id, T.ROOF, BUILDING_STYLES.length)) return `roof-${BUILDING_STYLES[id - T.ROOF]}`;
+  if (inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length)) {
+    const i = id - T.ROOF_DETAIL;
+    return `roof-${ROOF_DETAILS[Math.floor(i / BUILDING_STYLES.length)]}-${BUILDING_STYLES[i % BUILDING_STYLES.length]}`;
+  }
   if (inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return `wall-upper-${BUILDING_STYLES[id - T.WALL_UPPER]}`;
   if (inRange(id, T.WALL_LOWER, FACADES.length)) return `wall-lower-${FACADES[id - T.WALL_LOWER]}`;
   if (inRange(id, T.PLATFORM, 16)) return `platform-${id - T.PLATFORM}`;

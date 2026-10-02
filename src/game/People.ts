@@ -165,6 +165,7 @@ export class Crowd {
   }
 
   private walkable(x: number, y: number) {
+    if (this.trams?.solidAt(x, y, 2)) return false;
     if (this.track.isSolidAt(x, y)) return false;
     if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return false;
     const s = this.track.surfaceAt(x, y);
@@ -303,6 +304,7 @@ export class Crowd {
         continue;
       }
       if (!hazard.spec.onWater && this.react(p, hazard)) bumps++;
+      this.reactTram(p);
       if (p.kind === 'dog') this.barkAt(p, hazard, dt);
       if (this.move(p, dt)) this.remove(i);
       else this.draw(p);
@@ -412,6 +414,27 @@ export class Crowd {
       this.say(p, '!');
     }
     return false;
+  }
+
+  /** Run over by a moving tram, jump out of the way of one coming, or get out of a stopped one. */
+  private reactTram(p: Person) {
+    if (!this.trams || p.state === 'down' || p.state === 'board') return;
+    const th = this.trams.threatAt(p.x, p.y);
+    if (!th) return;
+    if (th.kind === 'hit') {
+      p.state = 'down';
+      p.timer = DOWN_TIME;
+      p.vx = th.sx * 45 + th.fx * th.v * 0.4;
+      p.vy = th.sy * 45 + th.fy * th.v * 0.4;
+      this.say(p, 'OJ!');
+      this.stats.bumped++;
+    } else if (th.kind === 'push' || p.state !== 'dodge') {
+      p.state = 'dodge';
+      p.timer = th.kind === 'push' ? 0.5 : DODGE_TIME;
+      p.vx = th.sx * DODGE_SPEED;
+      p.vy = th.sy * DODGE_SPEED;
+      if (th.kind === 'dodge') this.say(p, '!');
+    }
   }
 
   /** Advances one person. Returns true when they're gone (boarded a tram). */

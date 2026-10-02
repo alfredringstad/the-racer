@@ -141,6 +141,26 @@ class Tram {
     return false;
   }
 
+  /**
+   * What this tram means for someone at (x, y): `hit` if a moving tram is running them over, `dodge` if one
+   * is about to, `push` if they're standing inside a stopped one. `sx/sy` is the sideways direction out of the way.
+   */
+  threat(x: number, y: number): { kind: 'hit' | 'dodge' | 'push'; sx: number; sy: number; fx: number; fy: number } | null {
+    for (let i = 0; i < this.boxes.length; i++) {
+      const b = this.boxes[i];
+      const dx = x - b.x;
+      const dy = y - b.y;
+      const along = dx * b.c + dy * b.s;
+      const lat = -dx * b.s + dy * b.c;
+      const side = lat < 0 ? -1 : 1;
+      const out = { sx: -b.s * side, sy: b.c * side, fx: b.c, fy: b.s };
+      if (Math.abs(along) <= SECTION_LEN / 2 + 1 && Math.abs(lat) <= TRAM_HALF_WIDTH + 1) return { kind: this.v > 3 ? 'hit' : 'push', ...out };
+      if (i === 0 && this.v > 5 && along > 0 && along < SECTION_LEN / 2 + this.v * 0.8 + 6 && Math.abs(lat) < TRAM_HALF_WIDTH + 5)
+        return { kind: 'dodge', ...out };
+    }
+    return null;
+  }
+
   /** Headlight position and heading plus section centres, for night lighting. */
   get lights(): TramLights {
     const b = this.boxes[0];
@@ -197,6 +217,18 @@ export class TramTraffic {
   /** True if (x, y) is inside a tram (with `pad` px extra). */
   solidAt(x: number, y: number, pad = 0) {
     return this.trams.some((t) => t.contains(x, y, pad));
+  }
+
+  /** The worst thing any tram means for someone at (x, y), or null. */
+  threatAt(x: number, y: number) {
+    let best: ReturnType<Tram['threat']> = null;
+    for (const t of this.trams) {
+      const th = t.threat(x, y);
+      if (!th) continue;
+      if (th.kind === 'hit') return { ...th, v: t.v };
+      best ??= th;
+    }
+    return best && { ...best, v: 0 };
   }
 
   /** A tram is braking because the player is on the track ahead. */

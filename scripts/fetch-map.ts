@@ -23,7 +23,7 @@ import { buildTramRoutes } from './lib/tram-routes';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofId, surfaceOfTileId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -739,6 +739,23 @@ function buildMap(cache: Cache) {
   console.log(`Storefronts: ${storefronts}, outdoor seating: ${tables}, steeples: ${churches}`);
 
   // 3. Autotile → tileset ids.
+  // Block-sized roofs get ridge caps, chimneys and skylights so they don't read as one flat slab.
+  const BIG_ROOF_TILES = 120;
+  const RIDGE_EVERY = 7;
+  const bigRoof = buildings.map((b) => b.cells.length >= BIG_ROOF_TILES);
+  const topRow = buildings.map((b) => b.cells.reduce((a, [, r]) => Math.min(a, r), rows));
+  const roofDetailAt = (c: number, r: number, style: BuildingStyle) => {
+    const id = buildingAt.get(c, r)!;
+    if (id === undefined || id < 0 || !bigRoof[id]) return undefined;
+    const interior = [[1, 0], [-1, 0], [0, -1], [0, 1]].every(([dc, dr]) => ground.get(c + dc, r + dr) === 'building' && buildingAt.get(c + dc, r + dr) === id);
+    if (!interior) return undefined;
+    const h = hash(c, r, 313);
+    if (h < 0.018) return roofDetailId('chimney', style);
+    if (h < 0.036) return roofDetailId('skylight', style);
+    if ((r - topRow[id]) % RIDGE_EVERY === 3) return roofDetailId('ridge', style);
+    return undefined;
+  };
+
   const groundIds = new Array<number>(cols * rows);
   const decorIds = new Array<number>(cols * rows).fill(-1);
   for (let r = 0; r < rows; r++)
@@ -758,7 +775,7 @@ function buildMap(cache: Cache) {
         const style = buildings[buildingAt.get(c, r)!]?.style ?? 'residential';
         if (ground.get(c, r + 1) !== 'building') id = lowerWallId(facadeAt.get(c, r) ?? style);
         else if (ground.get(c, r + 2) !== 'building') id = upperWallId(style);
-        else id = roofId(style);
+        else id = roofDetailAt(c, r, style) ?? roofId(style);
       }
       else if (g === 'platform') {
         const plat = (dc: number, dr: number) => ground.get(c + dc, r + dr) === 'platform';
@@ -1303,6 +1320,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
   };
   const colourOf = (id: number): number => {
     if (id >= T.ROOF && id < T.ROOF + BUILDING_STYLES.length) return roofColour[BUILDING_STYLES[id - T.ROOF]];
+    if (id >= T.ROOF_DETAIL && id < T.ROOF_DETAIL + ROOF_DETAILS.length * BUILDING_STYLES.length) return roofColour[BUILDING_STYLES[(id - T.ROOF_DETAIL) % BUILDING_STYLES.length]];
     if (id >= T.WALL_UPPER && id < T.WALL_UPPER + BUILDING_STYLES.length) return roofColour[BUILDING_STYLES[id - T.WALL_UPPER]];
     if (id >= T.WALL_LOWER && id < T.WALL_LOWER + FACADES.length) {
       const f = FACADES[id - T.WALL_LOWER];

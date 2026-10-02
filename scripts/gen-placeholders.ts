@@ -20,6 +20,9 @@ import {
   TILE_SIZE,
   TILESET_COLUMNS,
   TILESET_ROWS,
+  ROOF_DETAILS,
+  roofDetailId,
+  type RoofDetail,
   W,
   lowerWallId,
   roofId,
@@ -231,6 +234,29 @@ function roof(t: TileCtx, style: BuildingStyle) {
       t.rect(0, 0, S16, S16, P.flat);
       for (let y = 0; y < S16; y++) for (let x = 0; x < S16; x++) if (hash(x, y, 91) < 0.12) t.px(x, y, P.flatDark);
       break;
+  }
+}
+
+/** Roof with a detail on it (ridge cap across the tile, chimney, skylight) for large roofs. */
+function roofDetail(t: TileCtx, style: BuildingStyle, detail: RoofDetail) {
+  roof(t, style);
+  if (detail === 'ridge') {
+    t.rect(0, 6, S16, 1, P.paint);
+    t.rect(0, 7, S16, 2, P.roofLight);
+    t.rect(0, 9, S16, 1, P.shadow);
+  } else if (detail === 'chimney') {
+    t.rect(7, 6, 5, 6, P.shadow); // shadow cast to the south-east
+    t.rect(5, 3, 5, 6, P.brick);
+    t.rect(5, 3, 5, 1, P.brickDark);
+    t.rect(9, 3, 1, 6, P.brickDark);
+    t.rect(6, 4, 3, 1, P.ink);
+  } else {
+    t.rect(3, 4, 10, 8, P.shadow);
+    t.rect(2, 3, 10, 8, P.stone);
+    t.rect(3, 4, 8, 6, P.waterLight);
+    t.rect(3, 4, 8, 1, P.water);
+    t.rect(6, 4, 1, 6, P.stone);
+    t.rect(3, 7, 8, 1, P.stone);
   }
 }
 
@@ -629,6 +655,7 @@ function drawTileset(): Img {
   }
   for (const s of BUILDING_STYLES) {
     roof(at(roofId(s)), s);
+    for (const d of ROOF_DETAILS) roofDetail(at(roofDetailId(d, s)), s, d);
     wallUpper(at(upperWallId(s)), s);
   }
   for (const f of FACADES) wallLower(at(lowerWallId(f)), f);
