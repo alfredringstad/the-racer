@@ -184,10 +184,10 @@ export class EditorScene extends Phaser.Scene {
   }
 
   private confirmDraft() {
-    const d = this.draft;
-    if (!d) return;
+    const edits = this.draftEdits();
+    if (!this.draft) return;
     this.draft = undefined;
-    for (const e of this.draftEdits()) {
+    for (const e of edits) {
       const { id: _id, at: _at, reason: _r, ...rest } = e;
       this.record(rest);
     }
