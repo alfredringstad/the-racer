@@ -12,7 +12,7 @@ import { Terrain, type HeightFile } from '../game/Terrain';
 import { NightLighting } from '../game/Lighting';
 import { VEHICLES, vehicleById } from '../game/vehicles';
 import { Waterway } from '../game/water';
-import { latLonToPx, START_PLACES, type StartPlace } from '../game/spawns';
+import { latLonToPx, pxToLatLon, START_PLACES, type StartPlace } from '../game/spawns';
 import { TramTraffic } from '../game/Trams';
 import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
@@ -44,6 +44,9 @@ export class RaceScene extends Phaser.Scene {
   private controls!: Controls;
   private hudSpeed!: Phaser.GameObjects.BitmapText;
   private hudSurface!: Phaser.GameObjects.BitmapText;
+  /** Position readout (map px and lat/lon) for pointing at a spot in the map editor; G toggles it. */
+  private hudCoords!: Phaser.GameObjects.BitmapText;
+  private hudCoordsBox!: Phaser.GameObjects.Image;
   private skids: Phaser.GameObjects.Image[] = [];
   private skidIndex = 0;
   private look = new Phaser.Math.Vector2();
@@ -149,6 +152,12 @@ export class RaceScene extends Phaser.Scene {
       this.lighting.toggle();
       this.registry.set('night', this.lighting.isNight);
     });
+    this.input.keyboard!.on('keydown-G', () => {
+      const on = !this.hudCoords.visible;
+      this.hudCoords.setVisible(on);
+      this.hudCoordsBox.setVisible(on);
+      this.registry.set('coords', on);
+    });
     this.input.keyboard!.on('keydown-V', () => {
       const i = VEHICLES.indexOf(this.car.spec);
       this.registry.set('vehicle', VEHICLES[(i + 1) % VEHICLES.length].id);
@@ -247,11 +256,14 @@ export class RaceScene extends Phaser.Scene {
     this.add.image(0, 0, 'px').setOrigin(0).setDisplaySize(68, 17).setTint(PALETTE.uiBg).setAlpha(0.75).setScrollFactor(0).setDepth(99);
     this.hudSpeed = this.text(3, 2, '000 KM/H', PALETTE.uiAccent);
     this.hudSurface = this.text(3, 9, '');
+    const coordsOn = (this.registry.get('coords') as boolean | undefined) ?? true;
+    this.hudCoordsBox = this.add.image(0, 17, 'px').setOrigin(0).setDisplaySize(72, 15).setTint(PALETTE.uiBg).setAlpha(0.75).setScrollFactor(0).setDepth(99).setVisible(coordsOn);
+    this.hudCoords = this.text(3, 19, '').setVisible(coordsOn);
 
     const credit = this.text(2, height - 8, '(C) OPENSTREETMAP CONTRIBUTORS').setAlpha(0.7);
     this.add.image(0, height - 9, 'px').setOrigin(0).setDisplaySize(credit.width + 4, 9).setTint(PALETTE.uiBg).setAlpha(0.5).setScrollFactor(0).setDepth(99);
 
-    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nR RESET  C CREDITS`);
+    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS\nR RESET  C CREDITS`);
     hint.setX(Math.round((width - hint.width) / 2)).setCenterAlign();
     const box = this.add.image(hint.x - 4, hint.y - 3, 'px').setOrigin(0).setDisplaySize(hint.width + 8, hint.height + 5)
       .setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(99);
@@ -333,6 +345,11 @@ export class RaceScene extends Phaser.Scene {
               ? `${car.surface.label} ${car.grade > 0 ? '+' : '-'}${Math.round(Math.abs(car.grade) * 100)}%`
               : car.surface.label,
     );
+
+    if (this.hudCoords.visible) {
+      const ll = pxToLatLon(this.cache.json.get('norrkoping') as TiledMap, car.x, car.y);
+      this.hudCoords.setText(`${Math.round(car.x)},${Math.round(car.y)}\n${ll.lat.toFixed(5)},${ll.lon.toFixed(5)}`);
+    }
 
     if (time >= this.nextStreetLookup) {
       this.nextStreetLookup = time + STREET_LOOKUP_MS;

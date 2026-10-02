@@ -39,3 +39,19 @@ export function latLonToPx(map: TiledMap, lat: number, lon: number): { x: number
   const mpt = p('metresPerTile') || 2.25;
   return { x: ((u - p('frameMinU')) / mpt) * 16, y: ((p('frameMaxV') - v) / mpt) * 16 };
 }
+
+/** Map pixels → lat/lon: the inverse of latLonToPx, so a spot on the HUD can be found again in the map editor. */
+export function pxToLatLon(map: TiledMap, x: number, y: number): { lat: number; lon: number } {
+  const p = (n: string) => prop<number>(map.properties, n) ?? 0;
+  const lat0 = p('originLat');
+  const phi = (lat0 * Math.PI) / 180;
+  const ky = 111132.92 - 559.82 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi);
+  const kx = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi);
+  const mpt = p('metresPerTile') || 2.25;
+  const u = (x / 16) * mpt + p('frameMinU');
+  const v = p('frameMaxV') - (y / 16) * mpt;
+  const a = (-p('gridRotationDeg') * Math.PI) / 180;
+  const mx = u * Math.cos(a) + v * Math.sin(a);
+  const my = -u * Math.sin(a) + v * Math.cos(a);
+  return { lat: lat0 + my / ky, lon: p('originLon') + mx / kx };
+}
