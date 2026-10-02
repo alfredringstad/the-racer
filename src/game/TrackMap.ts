@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { lowerWallId, surfaceOfTileId, TILE_SIZE, upperWallId, type Surface } from './tiles';
+import { lowerWallId, surfaceOfTileId, T, TILE_SIZE, upperWallId, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W } from './signs';
 import { SURFACES } from './surfaces';
@@ -236,12 +236,15 @@ export class TrackMap {
     const map = this.scene.make.tilemap({ tileWidth: TILE_SIZE, tileHeight: TILE_SIZE, width: w, height: h });
     const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0, this.firstgid)!;
     const ground = map.createBlankLayer('ground', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!;
+    // Bridge railings sit under the people (depth 8) and vehicles, unlike trees and the rest of the decor.
+    const rails = map.createBlankLayer('rails', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(7);
     const decor = map.createBlankLayer('decor', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(20);
     for (let r = 0; r < h; r++)
       for (let c = 0; c < w; c++) {
         const i = (cy * CHUNK + r) * this.width + cx * CHUNK + c;
         if (this.ground[i] > 0) ground.putTileAt(this.ground[i], c, r);
-        if (this.decor[i] > 0) decor.putTileAt(this.decor[i], c, r);
+        const d = this.decor[i];
+        if (d > 0) (d - this.firstgid > T.BRIDGE_RAIL && d - this.firstgid < T.BRIDGE_RAIL + 16 ? rails : decor).putTileAt(d, c, r);
       }
     const chunk: Chunk = { map, objects: [], textures: [] };
     const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];

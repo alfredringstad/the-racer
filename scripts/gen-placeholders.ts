@@ -382,18 +382,32 @@ function platform(t: TileCtx, mask: number) {
 }
 
 function bridgeRail(t: TileCtx, mask: number) {
-  // Rail along the tile edge with posts every 4 px; the lower rail casts a shadow onto the deck.
-  const side = (bit: number, x: number, y: number, w: number, h: number) => {
-    if (!(mask & bit)) return;
-    t.rect(x, y, w, h, P.railDark);
-    for (let i = 0; i < S16; i += 4) t.rect(w === S16 ? i : x, h === S16 ? i : y, w === S16 ? 2 : w, h === S16 ? 2 : h, P.concrete);
+  // Black ironwork. The top rail runs along the water's edge; balusters and posts reach in towards the deck,
+  // and the rail casts a shadow onto it. Posts sit at the same offsets on every tile so rails join up.
+  // Drawn for the north/west sides; the south/east sides are the mirror image.
+  const POSTS = [0, 7, 14];
+  const horizontal = (flip: boolean) => {
+    const rect = (x: number, y: number, w: number, h: number, c: number) => t.rect(x, flip ? S16 - y - h : y, w, h, c);
+    rect(0, 0, S16, 1, P.railDark); // top rail, lit edge
+    rect(0, 1, S16, 1, P.ink);
+    for (const x of [3, 5, 10, 12]) rect(x, 2, 1, 1, P.ink); // balusters
+    for (const x of POSTS) rect(x, 0, 2, 3, P.ink); // posts
+    for (const x of POSTS) rect(x, 0, 1, 1, P.railDark);
+    rect(0, 3, S16, 1, P.shadow);
   };
-  side(N, 0, 0, S16, 2);
-  side(S, 0, 14, S16, 2);
-  side(W, 0, 0, 2, S16);
-  side(E, 14, 0, 2, S16);
-  if (mask & N) t.rect(0, 2, S16, 1, P.shadow);
-  if (mask & W) t.rect(2, 0, 1, S16, P.shadow);
+  const vertical = (flip: boolean) => {
+    const rect = (x: number, y: number, w: number, h: number, c: number) => t.rect(flip ? S16 - x - w : x, y, w, h, c);
+    rect(0, 0, 1, S16, P.railDark); // top rail, lit edge
+    rect(1, 0, 1, S16, P.ink);
+    for (const y of [3, 5, 10, 12]) rect(2, y, 1, 1, P.ink); // balusters
+    for (const y of POSTS) rect(0, y, 3, 2, P.ink); // posts
+    for (const y of POSTS) rect(0, y, 1, 1, P.railDark);
+    rect(3, 0, 1, S16, P.shadow);
+  };
+  if (mask & N) horizontal(false);
+  if (mask & S) horizontal(true);
+  if (mask & W) vertical(false);
+  if (mask & E) vertical(true);
 }
 
 function stopSign(t: TileCtx) {
