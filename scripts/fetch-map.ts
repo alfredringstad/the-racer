@@ -1103,13 +1103,13 @@ async function main() {
   const m = buildMap(cache);
   mkdirSync(dirname(MAP_FILE), { recursive: true });
   const tiled = toTiled(m, cache);
-  // Map-editor corrections, re-applied on every rebuild (see src/editor/edits.ts).
-  if (existsSync(EDITS_FILE)) {
-    const edits = parseEditLog(readFileSync(EDITS_FILE, 'utf8'));
-    const report = applyEdits(tiled, edits);
-    console.log(`Edits: ${report.applied.length} applied, ${report.orphaned.length} orphaned (target no longer generated)`);
-    for (const e of report.orphaned.slice(0, 10)) console.log(`  orphaned ${e.op} ${e.layer} ${e.target ?? ''} (${e.reason}) ${e.id}`);
-  }
+  // Map-editor corrections, re-applied on every rebuild (see src/editor/edits.ts). This also snaps every
+  // zebra crossing to its road's edges, so it runs even without an edit log.
+  const edits = existsSync(EDITS_FILE) ? parseEditLog(readFileSync(EDITS_FILE, 'utf8')) : [];
+  const report = applyEdits(tiled, edits);
+  console.log(`Edits: ${report.applied.length} applied, ${report.orphaned.length} orphaned (target no longer generated)`);
+  console.log(`Zebra crossings snapped to the road edge: ${report.zebrasSnapped}`);
+  for (const e of report.orphaned.slice(0, 10)) console.log(`  orphaned ${e.op} ${e.layer} ${e.target ?? ''} (${e.reason}) ${e.id}`);
   writeFileSync(MAP_FILE, JSON.stringify(tiled));
   writeFileSync(PREVIEW_FILE, preview(m).toPNG());
   console.log(`Spawn at (${m.spawn.x}, ${m.spawn.y}) heading ${m.spawn.heading}°`);

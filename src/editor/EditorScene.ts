@@ -528,7 +528,7 @@ export class EditorScene extends Phaser.Scene {
     try {
       const res = await fetch('/__editor/rebuild', { method: 'POST' });
       const out = (await res.json()) as { ok: boolean; output: string };
-      $('log').textContent = out.output.split('\n').filter((l) => /Edits|orphaned|Wrote|rror/.test(l)).join('\n') || out.output;
+      $('log').textContent = out.output.split('\n').filter((l) => /Edits|Zebra|orphaned|Wrote|rror/.test(l)).join('\n') || out.output;
       if (out.ok) await this.loadMap();
     } finally {
       ($('rebuild') as HTMLButtonElement).disabled = false;

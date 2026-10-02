@@ -173,14 +173,15 @@ function retile(data: number[], width: number, cells: Iterable<[number, number]>
 }
 
 const ZEBRA_INSET = 1; // px kept clear of the curb, as the generator does
-const ZEBRA_MAX_REACH = 120; // px searched from the middle of the crossing in each direction
+/** How far (px) a generated zebra's end may move to reach the curb. Further than that means the crossing sits at a junction, where the road runs on past it. */
+const ZEBRA_MAX_SHIFT = 16;
 
 /**
  * Snaps a zebra crossing to the road it crosses: from the middle of the crossing it follows its own direction
  * to the road's edge on both sides, so the stripes stop at the sidewalks rather than lying on them or ending
  * mid-road. Leaves the crossing alone if its middle isn't on a road.
  */
-function snapZebra(obj: TiledObj, ground: number[], width: number) {
+function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = Infinity) {
   const pl = obj.polyline;
   if (!pl || pl.length !== 2) return;
   const a = { x: obj.x + pl[0].x, y: obj.y + pl[0].y };
@@ -196,10 +197,12 @@ function snapZebra(obj: TiledObj, ground: number[], width: number) {
     return c >= 0 && r >= 0 && c < width && !!roadKind(ground[r * width + c] - 1);
   };
   if (!onRoad(0)) return;
+  // Where the road ends on one side; if it doesn't within `maxShift` of the current end, that end stays put.
   const reach = (dir: 1 | -1) => {
+    const limit = len / 2 + maxShift;
     let t = 0;
-    while (t < ZEBRA_MAX_REACH && onRoad((t + 1) * dir)) t++;
-    return Math.max(0, t - ZEBRA_INSET);
+    while (t < limit && onRoad((t + 1) * dir)) t++;
+    return t >= limit ? len / 2 : Math.max(0, t - ZEBRA_INSET);
   };
   const ta = -reach(-1);
   const tb = reach(1);
@@ -213,10 +216,24 @@ function snapZebra(obj: TiledObj, ground: number[], width: number) {
   ];
 }
 
-const inMarkings = (map: TiledMapLike, o: TiledObj) => !!map.layers.find((l) => l.name === 'markings')?.objects?.includes(o);
+/** Snaps every zebra crossing to the edges of the road it crosses (idempotent). `hand` are ones placed by an edit: those may move any distance. Returns how many moved. */
+export function snapZebras(map: TiledMapLike, hand: Set<TiledObj> = new Set()): number {
+  const ground = map.layers.find((l) => l.name === 'ground')?.data;
+  if (!ground || !map.width) return 0;
+  let moved = 0;
+  for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? [])
+    if (o.type === 'zebra') {
+      const before = JSON.stringify([o.x, o.y, o.polyline]);
+      snapZebra(o, ground, map.width, hand.has(o) ? Infinity : ZEBRA_MAX_SHIFT);
+      if (JSON.stringify([o.x, o.y, o.polyline]) !== before) moved++;
+    }
+  return moved;
+}
 
 export interface ApplyReport {
   applied: Edit[];
+  /** Zebra crossings whose ends were snapped to the road edge. */
+  zebrasSnapped: number;
   /** Edits whose target no longer exists: usually the OSM data or a generator rule changed. */
   orphaned: Edit[];
 }
@@ -224,9 +241,9 @@ export interface ApplyReport {
 /** Applies edits in order to a generated Tiled map (mutating it). */
 export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
   const geo = mapGeo(map);
-  const report: ApplyReport = { applied: [], orphaned: [] };
+  const report: ApplyReport = { applied: [], orphaned: [], zebrasSnapped: 0 };
   let nextId = map.nextobjectid ?? 1;
-  const movedZebras = new Set<TiledObj>();
+  const hand = new Set<TiledObj>();
   for (const e of edits) {
     const layer = map.layers.find((l) => l.name === e.layer);
     if (e.op === 'paint') {
@@ -275,7 +292,7 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
       continue;
     }
     const obj = layer.objects[i];
-    if ((e.op === 'move' || e.op === 'rotate') && obj.type === 'zebra') movedZebras.add(obj);
+    if ((e.op === 'move' || e.op === 'rotate') && obj.type === 'zebra') hand.add(obj);
     if (e.op === 'remove') layer.objects.splice(i, 1);
     else if (e.op === 'move' && e.from && e.to) {
       const a = geo.toPx(e.from);
@@ -297,9 +314,7 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
     } else if (e.op === 'set' && e.set) for (const [k, v] of Object.entries(e.set)) setProp(obj, k, v);
     report.applied.push(e);
   }
-  // Zebras that were moved or rotated re-snap to the road's edges (after all edits, so painted roads count).
-  const ground = map.layers.find((l) => l.name === 'ground')?.data;
-  if (ground && map.width) for (const z of movedZebras) if (inMarkings(map, z)) snapZebra(z, ground, map.width);
+  report.zebrasSnapped = snapZebras(map, hand);
   map.nextobjectid = nextId;
   return report;
 }
