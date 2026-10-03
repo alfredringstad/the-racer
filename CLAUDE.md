@@ -37,6 +37,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - 16 px tile = 2.25 m (`METRES_PER_TILE`). Road widths are set in metres (`ROAD_WIDTH_M`): 5 tiles for
   primary–tertiary roads, 4 for residential/living/pedestrian streets.
   Paint order: paving (default) → green → water → parking/squares → buildings → roads (roads win, which gives bridges).
+- Straight streets: OSM centrelines wobble by a few decimetres, which made a carriageway step one tile sideways (diagonal kerb
+  beside a junction). `straightenLines` (`scripts/lib/straighten.ts`) pulls chains of near-axis segments (connected end to end,
+  across ways) onto one line before roads are stroked.
 - Bike lanes: `highway=cycleway` ways become the `bikelane` ground kind (`BIKE_LANE_MIN_TILES` wide, or the mapped `width`), laid
   only on paving/grass (plus water for `bridge=yes`), so roads and buildings win and a lane beside a road ends up between road and
   sidewalk. Tiles are `T.BIKE_LANE + mask` (tileset row 14): surface `asphalt`, tinted (`PALETTE.bikeLane`), and flush with

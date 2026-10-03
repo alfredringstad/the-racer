@@ -21,6 +21,7 @@ import { applyEdits, parseEditLog } from '../src/editor/edits';
 import { signFrame } from '../src/game/signs';
 import { buildTramRoutes } from './lib/tram-routes';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
+import { straightenLines } from './lib/straighten';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
 import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
@@ -409,12 +410,14 @@ function buildMap(cache: Cache) {
     })
     .map((w) => (isTransitStreet(w) ? { ...w, tags: { ...w.tags, highway: 'residential' } } : w))
     .sort((a, b) => ROAD_WIDTH[b.tags!.highway] - ROAD_WIDTH[a.tags!.highway]);
+  const straightRoad = new Map<OsmWay, Vec[]>();
+  straightenLines(roads.map((w) => w.geometry.map(toTile))).forEach((line, i) => straightRoad.set(roads[i], line));
   for (const w of roads) {
     const t = w.tags!;
     const surface = t.surface ?? (t.highway === 'pedestrian' || t.highway === 'living_street' ? 'sett' : 'asphalt');
     const kind: Ground = COBBLE_SURFACES.has(surface) ? 'cobble' : 'asphalt';
     const width = ROAD_WIDTH[t.highway];
-    strokeLine(ground, w.geometry.map(toTile), width, (c, r) => {
+    strokeLine(ground, straightRoad.get(w)!, width, (c, r) => {
       ground.set(c, r, kind);
       if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
     });
@@ -425,7 +428,7 @@ function buildMap(cache: Cache) {
   let sidewalkTiles = 0;
   for (const w of roads) {
     if (w.tags!.name !== 'Drottninggatan') continue;
-    strokeLine(ground, w.geometry.map(toTile), ROAD_WIDTH[w.tags!.highway] + 2 * DROTTNING_SIDEWALK_TILES, (c, r) => {
+    strokeLine(ground, straightRoad.get(w)!, ROAD_WIDTH[w.tags!.highway] + 2 * DROTTNING_SIDEWALK_TILES, (c, r) => {
       const g = ground.get(c, r);
       if (g !== 'building' && g !== 'grass') return;
       ground.set(c, r, 'paving');
