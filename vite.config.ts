@@ -1,17 +1,21 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const EDITS_FILE = resolve(ROOT, 'data/edits/log.jsonl');
+const FLAGS_DIR = resolve(ROOT, 'data/flags');
+const FLAGS_FILE = resolve(FLAGS_DIR, 'flags.jsonl');
 
 /**
  * Dev-server API for the map editor (editor.html):
  *   GET  /__editor/edits    the edit log (JSONL)
  *   POST /__editor/edits    append edits (JSON array) to data/edits/log.jsonl
  *   POST /__editor/rebuild  run scripts/fetch-map.ts so the map includes all edits
+ *   GET  /__editor/flags    the in-game flags (JSONL)
+ *   POST /__editor/flag     save a flag ({flag, png: data URL}) to data/flags/flags.jsonl + <id>.png
  * Only exists in `npm run dev`; the built game has no editor.
  */
 function mapEditorApi(): Plugin {
@@ -38,6 +42,27 @@ function mapEditorApi(): Plugin {
           mkdirSync(dirname(EDITS_FILE), { recursive: true });
           appendFileSync(EDITS_FILE, edits.map((e) => JSON.stringify(e) + '\n').join(''));
           res.end(JSON.stringify({ saved: edits.length }));
+        } catch (e) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: (e as Error).message }));
+        }
+      });
+      server.middlewares.use('/__editor/flags', (_req, res) => {
+        res.setHeader('content-type', 'text/plain');
+        res.end(existsSync(FLAGS_FILE) ? readFileSync(FLAGS_FILE, 'utf8') : '');
+      });
+      server.middlewares.use('/__editor/flag', async (req, res) => {
+        res.setHeader('content-type', 'application/json');
+        if (req.method !== 'POST') return void ((res.statusCode = 405), res.end('{}'));
+        try {
+          const { flag, png } = JSON.parse(await body(req)) as { flag: { id?: string }; png?: string };
+          if (!flag?.id || !/^[\w-]+$/.test(flag.id)) throw new Error('flag needs a plain id');
+          mkdirSync(FLAGS_DIR, { recursive: true });
+          const n = (existsSync(FLAGS_FILE) ? readFileSync(FLAGS_FILE, 'utf8').split('\n').filter(Boolean).length : 0) + 1;
+          const shot = png?.startsWith('data:image/png;base64,') ? `${flag.id}.png` : undefined;
+          if (shot) writeFileSync(resolve(FLAGS_DIR, shot), Buffer.from(png!.split(',')[1], 'base64'));
+          appendFileSync(FLAGS_FILE, JSON.stringify({ n, ...flag, ...(shot ? { screenshot: shot } : {}) }) + '\n');
+          res.end(JSON.stringify({ n }));
         } catch (e) {
           res.statusCode = 400;
           res.end(JSON.stringify({ error: (e as Error).message }));

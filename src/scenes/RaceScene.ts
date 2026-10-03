@@ -16,6 +16,7 @@ import { latLonToPx, pxToLatLon, START_PLACES, type StartPlace } from '../game/s
 import { TramTraffic } from '../game/Trams';
 import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
+import { Flags, type FlagContext } from '../game/Flags';
 import { CoinRun } from '../game/CoinRun';
 import { PowerUps } from '../game/PowerUps';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
@@ -46,6 +47,8 @@ export class RaceScene extends Phaser.Scene {
   private track!: TrackMap;
   private car!: Car;
   private controls!: Controls;
+  /** Dev-only: F flags the spot for review, Shift+F adds a note. */
+  private flags?: Flags;
   private hudSpeed!: Phaser.GameObjects.BitmapText;
   private hudSurface!: Phaser.GameObjects.BitmapText;
   /** Position readout (map px and lat/lon) for pointing at a spot in the map editor; G toggles it. */
@@ -166,6 +169,10 @@ export class RaceScene extends Phaser.Scene {
       this.hudCoordsBox.setVisible(on);
       this.registry.set('coords', on);
     });
+    if (import.meta.env.DEV && !this.attract) {
+      this.flags = new Flags(this);
+      this.input.keyboard!.on('keydown-F', (e: KeyboardEvent) => (e.shiftKey ? this.flags!.withNote(this.flagContext()) : this.flags!.quick(this.flagContext())));
+    }
     this.input.keyboard!.on('keydown-V', () => {
       const i = VEHICLES.indexOf(this.car.spec);
       this.registry.set('vehicle', VEHICLES[(i + 1) % VEHICLES.length].id);
@@ -271,7 +278,7 @@ export class RaceScene extends Phaser.Scene {
     const credit = this.text(2, height - 8, '(C) OPENSTREETMAP CONTRIBUTORS').setAlpha(0.7);
     this.add.image(0, height - 9, 'px').setOrigin(0).setDisplaySize(credit.width + 4, 9).setTint(PALETTE.uiBg).setAlpha(0.5).setScrollFactor(0).setDepth(99);
 
-    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS\nR RESET  C CREDITS`);
+    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS${import.meta.env.DEV ? '  F FLAG' : ''}\nR RESET  C CREDITS`);
     hint.setX(Math.round((width - hint.width) / 2)).setCenterAlign();
     const box = this.add.image(hint.x - 4, hint.y - 3, 'px').setOrigin(0).setDisplaySize(hint.width + 8, hint.height + 5)
       .setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(99);
@@ -370,6 +377,24 @@ export class RaceScene extends Phaser.Scene {
       if (stop) this.setStreet(stop.name, 'stop');
       else this.setStreet(street);
     }
+  }
+
+  private flagContext(): FlagContext {
+    const car = this.car;
+    const ll = pxToLatLon(this.cache.json.get('norrkoping') as TiledMap, car.x, car.y);
+    return {
+      x: Math.round(car.x),
+      y: Math.round(car.y),
+      lat: Math.round(ll.lat * 1e7) / 1e7,
+      lon: Math.round(ll.lon * 1e7) / 1e7,
+      street: this.streets.at(car.x, car.y),
+      surface: car.surface.label,
+      vehicle: car.spec.id,
+      headingDeg: Math.round(Phaser.Math.RadToDeg(car.heading)),
+      speedKmh: Math.round(Math.abs(car.forwardSpeed) * (this.track.metresPerTile / TILE_SIZE) * 3.6),
+      night: this.lighting.isNight,
+      zoom: this.scale.displayScale ? Math.round(1 / this.scale.displayScale.x) : 1,
+    };
   }
 
   /** Dark pixels under the rear wheels, recycled from a fixed pool. */
