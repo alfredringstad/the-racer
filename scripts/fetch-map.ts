@@ -110,6 +110,9 @@ function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
 /** Named squares that get a statue in the middle (there is no OSM data for these). */
 const STATUE_SQUARES = ['Moa Martinssons Plats'];
 
+/** OSM way of the Rådhuset (town hall); Gull-Olle stands on its roof. */
+const RADHUSET_WAY = 285809156;
+
 /** OSM buildings left out because they block a passage that is open in reality. */
 const OMIT_BUILDINGS = new Set([
   285452542, // small gatehouse between Strykjärnet and Strykbrädan, on the cobbled Holmbrogränd lane
@@ -650,6 +653,17 @@ function buildMap(cache: Cache) {
       churches++;
     }
   });
+  // Gull-Olle, the golden statue on the Rådhuset roof: on the roof tile nearest the building's centre.
+  buildings.forEach((b, id) => {
+    if (b.el.id !== RADHUSET_WAY || !b.cells.length) return;
+    const cx = b.cells.reduce((a, [c]) => a + c, 0) / b.cells.length;
+    const cy = b.cells.reduce((a, [, r]) => a + r, 0) / b.cells.length;
+    const roof = b.cells
+      .filter(([c, r]) => buildingAt.get(c, r) === id && ground.get(c, r) === 'building' && ground.get(c, r + 2) === 'building' && extraDecor.get(c, r) === undefined)
+      .sort((a, z) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(z[0] - cx, z[1] - cy))[0];
+    if (roof) extraDecor.set(roof[0], roof[1], T.GULL_OLLE);
+    else console.warn('Gull-Olle: no roof tile found on the Rådhuset');
+  });
   // Landmark statues (not in OSM): one on the open ground of the named square closest to the water (ties go to the one nearest the centre).
   let statues = 0;
   for (const name of STATUE_SQUARES) {
@@ -773,7 +787,8 @@ function buildMap(cache: Cache) {
     const h = hash(c, r, 313);
     if (h < 0.018) return roofDetailId('chimney', style);
     if (h < 0.036) return roofDetailId('skylight', style);
-    if ((r - topRow[id]) % RIDGE_EVERY === 3) return roofDetailId('ridge', style);
+    const wide = [-2, 2].every((dc) => ground.get(c + dc, r) === 'building' && buildingAt.get(c + dc, r) === id);
+    if (wide && (r - topRow[id]) % RIDGE_EVERY === 3) return roofDetailId('ridge', style);
     return undefined;
   };
 
@@ -1360,7 +1375,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
     const d = m.decorIds[i];
     const shop = shopOfTileId(d);
     const colour =
-      d === T.STEEPLE ? PALETTE.gold : d === T.CAFE_TABLES ? PALETTE.awningRed : shop ? PALETTE[SHOPS[shop.slot].board] : d >= 0 ? PALETTE.tree : colourOf(m.groundIds[i]);
+      d === T.STEEPLE || d === T.GULL_OLLE ? PALETTE.gold : d === T.CAFE_TABLES ? PALETTE.awningRed : shop ? PALETTE[SHOPS[shop.slot].board] : d >= 0 ? PALETTE.tree : colourOf(m.groundIds[i]);
     img.set(i % m.cols, Math.floor(i / m.cols), colour);
   }
   for (const l of m.lamps) img.set(Math.floor(l.x / TILE_SIZE), Math.floor(l.y / TILE_SIZE), PALETTE.lamp);

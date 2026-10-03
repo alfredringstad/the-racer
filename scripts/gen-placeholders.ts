@@ -248,9 +248,15 @@ function roof(t: TileCtx, style: BuildingStyle) {
 function roofDetail(t: TileCtx, style: BuildingStyle, detail: RoofDetail) {
   roof(t, style);
   if (detail === 'ridge') {
-    t.rect(0, 6, S16, 1, P.paint);
-    t.rect(0, 7, S16, 2, P.roofLight);
-    t.rect(0, 9, S16, 1, P.shadow);
+    const [cap, capDark] = {
+      residential: [P.roofLight, P.roofDark], church: [P.copperLight, P.copperDark], civic: [P.slateLight, P.slateDark],
+      industrial: [P.tinLight, P.tinDark], commercial: [P.paint, P.flatDark], strykjarnet: [P.blackRoofLight, P.blackRoofDark],
+      strykbradan: [P.blackRoofLight, P.blackRoofDark],
+    }[style];
+    t.rect(0, 6, S16, 1, cap);
+    t.rect(0, 7, S16, 2, cap);
+    t.rect(0, 9, S16, 1, capDark);
+    t.rect(0, 10, S16, 1, P.shadow);
   } else if (detail === 'chimney') {
     t.rect(7, 6, 5, 6, P.shadow); // shadow cast to the south-east
     t.rect(5, 3, 5, 6, P.brick);
@@ -501,6 +507,28 @@ function statue(t: TileCtx) {
   ], { d: P.ink, c: P.copperDark, l: P.copper, s: P.stoneDark, t: P.shadow, k: P.shadow });
 }
 
+/** Gull-Olle: the golden figure on top of the Rådhuset, seen from above-ish, on a small stone block. */
+function gullOlle(t: TileCtx) {
+  t.pattern(0, 0, [
+    '................',
+    '.......dd.......',
+    '......dyyd......',
+    '......dlyd......',
+    '.......dd.......',
+    '.....dyyyyd.....',
+    '....dlyyyyyd....',
+    '...dyldyyydyd...',
+    '...dyl.dyy.yd...',
+    '....d..dyyd.d...',
+    '......dyyyyd....',
+    '.....dyyddyyd...',
+    '....ssssssssss..',
+    '....stssssssst..',
+    '....kkkkkkkkkk..',
+    '................',
+  ], { d: P.tramYellowDark, y: P.gold, l: P.lane, s: P.stoneDark, t: P.shadow, k: P.shadow });
+}
+
 /** Raised platform: concrete slabs with a yellow tactile strip along open edges. */
 function platform(t: TileCtx, mask: number) {
   t.rect(0, 0, S16, S16, P.concrete);
@@ -642,6 +670,7 @@ function drawTileset(): Img {
   smallTree(at(T.TREE_SMALL));
   cafeTables(at(T.CAFE_TABLES));
   steeple(at(T.STEEPLE));
+  gullOlle(at(T.GULL_OLLE));
   bigTree(at(T.TREE_TL), 0, 0);
   bigTree(at(T.TREE_TR), 1, 0);
   bigTree(at(T.TREE_BL), 0, 1);
