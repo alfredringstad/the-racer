@@ -23,7 +23,7 @@ import { buildTramRoutes } from './lib/tram-routes';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -75,6 +75,8 @@ const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
 const MAIN_ROAD_TILES = ROAD_WIDTH.secondary;
 /** Sidewalk width (tiles) kept along each side of Drottninggatan. */
 const DROTTNING_SIDEWALK_TILES = 1;
+/** Separate cycleways (highway=cycleway) are laid as bike lanes at least this wide (tiles); a mapped `width` can make them wider. */
+const BIKE_LANE_MIN_TILES = 1.4;
 /** How far (metres) from a shop/restaurant node we look for a visible facade to put its storefront on. */
 const STOREFRONT_SEARCH_M = 18;
 /** A named shop's front goes on the roof edge within this many tiles of its OSM node. */
@@ -213,7 +215,7 @@ async function loadData(refresh: boolean): Promise<Cache> {
 // Rasterize
 // ---------------------------------------------------------------------------
 
-type Ground = 'paving' | 'grass' | 'water' | 'building' | 'asphalt' | 'cobble' | 'platform';
+type Ground = 'paving' | 'grass' | 'water' | 'building' | 'asphalt' | 'cobble' | 'platform' | 'bikelane';
 /** Tram/bus-only streets are highway=service but are real streets in the city centre. */
 const isTransitStreet = (w: OsmElement) =>
   w.tags?.highway === 'service' && (!!w.tags.embedded_rails || ['yes', 'designated'].includes(w.tags.bus ?? '') || w.tags.psv === 'designated');
@@ -240,6 +242,8 @@ function onewayOf(tags: Record<string, string>): number {
 }
 const TREE_TILE: Record<TreePart, number> = { small: T.TREE_SMALL, TL: T.TREE_TL, TR: T.TREE_TR, BL: T.TREE_BL, BR: T.TREE_BR };
 const isRoad = (g: Ground | undefined) => g === 'asphalt' || g === 'cobble';
+/** Road or bike lane: flush asphalt, so no curb between them. */
+const isPaved = (g: Ground | undefined) => isRoad(g) || g === 'bikelane';
 
 function buildMap(cache: Cache) {
   const { streets, features } = cache;
@@ -452,6 +456,23 @@ function buildMap(cache: Cache) {
           linesOfWay.get(m.ref)!.add(tag(el, 'ref')!);
         }
   const tramStops = els.filter((e): e is OsmNode => e.type === 'node' && tag(e, 'railway') === 'tram_stop' && !!tag(e, 'name'));
+
+  // Bike lanes: highway=cycleway ways, laid on open ground beside the roads (between road and sidewalk), never over roads
+  // or buildings. Those on a bridge also cross water.
+  let bikeLaneTiles = 0;
+  for (const w of els) {
+    if (w.type !== 'way' || tag(w, 'highway') !== 'cycleway' || tag(w, 'tunnel') || tag(w, 'area') === 'yes' || underground(w)) continue;
+    const onBridge = !!tag(w, 'bridge');
+    const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
+    strokeLine(ground, w.geometry.map(toTile), width, (c, r) => {
+      const g = ground.get(c, r);
+      if (g === 'paving' || g === 'grass' || (onBridge && g === 'water')) {
+        ground.set(c, r, 'bikelane');
+        bikeLaneTiles++;
+      }
+    });
+  }
+  console.log(`Bike lanes: ${bikeLaneTiles} tiles`);
 
   // Remove isolated road/asphalt specks: find connected components of road tiles and remove those smaller than threshold.
   // This eliminates floating asphalt blocks in cobble squares from small OSM ways (service roads, parking aisles, etc).
@@ -763,9 +784,12 @@ function buildMap(cache: Cache) {
       const g = ground.get(c, r)!;
       const i = r * cols + c;
       let id: number;
-      if (isRoad(g)) {
+      if (g === 'bikelane') {
+        const bike = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
+        id = T.BIKE_LANE + ((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0));
+      } else if (isRoad(g)) {
         // Off-map counts as road so streets run off the edge without a curb.
-        const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isRoad(ground.get(c + dc, r + dr));
+        const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
         const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
         id =
           diagRoadId(mask, g === 'asphalt', (dc, dr) => ground.get(c + dc, r + dr) === 'water') ??
@@ -1328,6 +1352,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
     }
     const s = surfaceOfTileId(id);
     if (id >= T.PLATFORM && id < T.PLATFORM + 16) return PALETTE.gold;
+    if (isBikeLaneId(id)) return PALETTE.bikeLane;
     return s === 'asphalt' ? PALETTE.asphalt : s === 'cobble' ? PALETTE.cobble : s === 'grass' ? PALETTE.grass : s === 'water' ? PALETTE.water : PALETTE.paving;
   };
   const img = new Img(m.cols, m.rows);

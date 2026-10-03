@@ -37,6 +37,12 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - 16 px tile = 2.25 m (`METRES_PER_TILE`). Road widths are set in metres (`ROAD_WIDTH_M`): 5 tiles for
   primary–tertiary roads, 4 for residential/living/pedestrian streets.
   Paint order: paving (default) → green → water → parking/squares → buildings → roads (roads win, which gives bridges).
+- Bike lanes: `highway=cycleway` ways become the `bikelane` ground kind (`BIKE_LANE_MIN_TILES` wide, or the mapped `width`), laid
+  only on paving/grass (plus water for `bridge=yes`), so roads and buildings win and a lane beside a road ends up between road and
+  sidewalk. Tiles are `T.BIKE_LANE + mask` (tileset row 14): surface `asphalt`, tinted (`PALETTE.bikeLane`), and flush with
+  roads (mask bit = road *or* bike lane, so no curb between them; road tiles count bike lanes as road too). `isBikeLaneId` in
+  `tiles.ts`; `RoadEdges` treats them as asphalt but never redraws them. `cycleway=lane` tags on roads are still just the
+  painted dashed marking (`scripts/lib/markings.ts`), not a tile.
 - Road outer corners (mask N|E, E|S, S|W, W|N) use diagonal-cut tiles, which turns staircases into 45° curbs.
   Where the two open sides and the corner between them are all water (asphalt only, i.e. bridge decks), `diagRoadId` in
   `src/game/tiles.ts` picks `ROAD_ASPHALT_WATER_DIAG` instead: water on the cut side, rail baked in. `fenceBridges` skips those tiles and

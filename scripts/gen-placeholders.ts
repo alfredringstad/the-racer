@@ -120,8 +120,15 @@ function roadBase(t: TileCtx, cobble: boolean, seed: number) {
   }
 }
 
-function road(t: TileCtx, mask: number, cobble: boolean) {
-  roadBase(t, cobble, 7 + mask);
+/** Bike lane surface: asphalt with a warm tint. */
+function bikeBase(t: TileCtx, seed: number) {
+  t.rect(0, 0, S16, S16, P.bikeLane);
+  for (let y = 0; y < S16; y++) for (let x = 0; x < S16; x++) if (hash(x, y, seed) < 0.07) t.px(x, y, P.bikeLaneDark);
+}
+
+function road(t: TileCtx, mask: number, cobble: boolean, bike = false) {
+  if (bike) bikeBase(t, 90 + mask);
+  else roadBase(t, cobble, 7 + mask);
   // Curbs on every side without a road neighbour: 2px curb + 1px gutter shadow.
   for (const side of [N, E, S, W]) {
     if (mask & side) continue;
@@ -647,6 +654,7 @@ function drawTileset(): Img {
   for (let mask = 0; mask < 16; mask++) {
     road(at(T.ROAD_ASPHALT + mask), mask, false);
     road(at(T.ROAD_COBBLE + mask), mask, true);
+    road(at(T.BIKE_LANE + mask), mask, false, true);
   }
   for (const mask of DIAG_MASKS) {
     roadDiag(at(T.ROAD_ASPHALT_DIAG + DIAG_INDEX[mask]!), mask, false);

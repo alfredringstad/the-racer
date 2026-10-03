@@ -1,4 +1,4 @@
-import { surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS } from './tiles';
+import { isBikeLaneId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS } from './tiles';
 
 /**
  * Smooths the staircase that oblique roads leave on the tile grid.
@@ -53,7 +53,7 @@ export class RoadEdges {
   private roadAt(c: number, r: number) {
     const id = this.tileAt(c, r);
     if (id === -1) return ASPHALT;
-    if ((id >= T.ROAD_ASPHALT && id < T.ROAD_COBBLE) || (id >= T.ROAD_ASPHALT_DIAG && id < T.ROAD_COBBLE_DIAG)) return ASPHALT;
+    if ((id >= T.ROAD_ASPHALT && id < T.ROAD_COBBLE) || (id >= T.ROAD_ASPHALT_DIAG && id < T.ROAD_COBBLE_DIAG) || isBikeLaneId(id)) return ASPHALT;
     if ((id >= T.ROAD_COBBLE && id < T.ROAD_COBBLE + 16) || (id >= T.ROAD_COBBLE_DIAG && id < T.ROAD_COBBLE_DIAG + 4)) return COBBLE;
     return 0;
   }
@@ -91,7 +91,7 @@ export class RoadEdges {
         for (let dr = -1; dr <= 1 && ok; dr++)
           for (let dc = -1; dc <= 1 && ok; dc++) {
             const s = surfaceOfTileId(this.tileAt(c0 + c + dc, r0 + r + dr));
-            if (s === 'water' || (dr === 0 && dc === 0 && s === 'building')) ok = false;
+            if (s === 'water' || (dr === 0 && dc === 0 && (s === 'building' || isBikeLaneId(this.tileAt(c0 + c, r0 + r))))) ok = false; // bike lanes keep their tint
           }
         if (ok) {
           affected[r * cols + c] = 1;

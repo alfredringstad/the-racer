@@ -7,6 +7,8 @@ export const PALETTE = {
 
   asphalt: 0x6b6d7a,
   asphaltDark: 0x5a5b68,
+  bikeLane: 0x7d6a74, // asphalt with a warm tint
+  bikeLaneDark: 0x6b5963,
   curb: 0xd9d2bf,
   lane: 0xf2d16b,
 

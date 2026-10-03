@@ -8,7 +8,7 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { diagRoadId, E, N, S, T, W, roadPixel, surfaceOfTileId } from '../game/tiles';
+import { diagRoadId, E, N, S, T, W, isBikeLaneId, roadPixel, surfaceOfTileId } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground';
 export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
@@ -148,7 +148,7 @@ const roadKind = (id: number) => (id >= T.ROAD_ASPHALT && id < T.ROAD_COBBLE) ||
 const isWaterId = (id: number) => id === T.WATER || id === T.WATER_SHORE;
 
 /** Ground the brush may replace: open ground, water, roads and platforms; never buildings. */
-const paintable = (id: number) => id === T.GRASS || id === T.GRASS_FLOWERS || id === T.PAVING || isWaterId(id) || !!roadKind(id) || (id >= T.PLATFORM && id < T.PLATFORM + 16);
+const paintable = (id: number) => id === T.GRASS || id === T.GRASS_FLOWERS || id === T.PAVING || isWaterId(id) || !!roadKind(id) || isBikeLaneId(id) || (id >= T.PLATFORM && id < T.PLATFORM + 16);
 
 /** Re-derives road autotile masks and shorelines for the given cells (same rules as fetch-map). */
 function retile(data: number[], width: number, cells: Iterable<[number, number]>, bridges: TiledObj[] = []) {
@@ -166,12 +166,14 @@ function retile(data: number[], width: number, cells: Iterable<[number, number]>
         done.add(r * width + c);
         const here = id(c, r);
         const kind = roadKind(here);
-        if (kind) {
-          // Off-map counts as road so streets run off the edge without a curb.
-          const road = (dc: number, dr: number) => c + dc < 0 || r + dr < 0 || c + dc >= width || r + dr >= height || !!roadKind(id(c + dc, r + dr));
+        const bike = isBikeLaneId(here);
+        if (kind || bike) {
+          // Off-map counts as road so streets run off the edge without a curb. Bike lanes are flush with the road.
+          const road = (dc: number, dr: number) => c + dc < 0 || r + dr < 0 || c + dc >= width || r + dr >= height || !!roadKind(id(c + dc, r + dr)) || isBikeLaneId(id(c + dc, r + dr));
           const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
           const water = (dc: number, dr: number) => c + dc >= 0 && r + dr >= 0 && c + dc < width && r + dr < height && isWaterId(id(c + dc, r + dr));
-          data[r * width + c] = (diagRoadId(mask, kind === 'asphalt', water) ?? (kind === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask) + 1;
+          if (bike) data[r * width + c] = T.BIKE_LANE + mask + 1;
+          else data[r * width + c] = (diagRoadId(mask, kind === 'asphalt', water) ?? (kind === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask) + 1;
         } else if (isWaterId(here)) data[r * width + c] = (r === 0 || isWaterId(id(c, r - 1)) || deck.has((r - 1) * width + c) || surfaceOfTileId(id(c, r - 1)) === 'building' ? T.WATER : T.WATER_SHORE) + 1;
       }
 }

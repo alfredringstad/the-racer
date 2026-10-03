@@ -11,12 +11,13 @@
 //   row 6 : tram/bus platforms, id = PLATFORM + mask (yellow tactile edge where the mask bit is unset)
 //   row 8 : asphalt road corners cut at 45° against water (railing baked in), id = ROAD_ASPHALT_WATER_DIAG + DIAG_INDEX[mask]
 //   row 7 : bridge railings (decor), id = BRIDGE_RAIL + mask (rail along each side whose bit is set: the side facing water)
+//   row 14 : bike lane autotiles (asphalt, tinted), id = BIKE_LANE + mask (bit set = road or bike lane continues that way; the other sides get a curb)
 //   rows 10–13 : shop fronts (decor overlays on roof edges), id = SHOP + slot * SHOP_SPAN_MAX + part (part 0 = northmost tile)
 // Road mask is a 4-bit neighbour mask: N=1, E=2, S=4, W=8 (bit set = road continues that way).
 
 export const TILE_SIZE = 16;
 export const TILESET_COLUMNS = 16;
-export const TILESET_ROWS = 14;
+export const TILESET_ROWS = 15;
 
 export const N = 1;
 export const E = 2;
@@ -49,6 +50,7 @@ export const T = {
   BRIDGE_RAIL: 112, // decor, 16 masks (mask 0 unused); not solid, the water beside it already is
   ROAD_ASPHALT_WATER_DIAG: 128, // 4 tiles: like ROAD_ASPHALT_DIAG but water (with a rail) on the cut side
   ROOF_DETAIL: 132, // 3 kinds (ridge, chimney, skylight) × one tile per building style, see roofDetailId; used on large roofs
+  BIKE_LANE: 224, // 16 masks, like ROAD_ASPHALT but flush with it: bike lanes beside roads, between road and sidewalk
   SHOP: 160, // decor: named shop fronts along Drottninggatan, SHOP_SLOTS × SHOP_SPAN_MAX tiles (see shops.ts); not solid
 } as const;
 
@@ -97,9 +99,13 @@ export type Surface = 'grass' | 'paving' | 'asphalt' | 'cobble' | 'water' | 'bui
 
 const inRange = (id: number, start: number, count: number) => id >= start && id < start + count;
 
+/** Bike lane tiles are asphalt for physics, but drawn tinted so they read as a separate lane. */
+export const isBikeLaneId = (id: number) => inRange(id, T.BIKE_LANE, 16);
+
 export function surfaceOfTileId(id: number): Surface | undefined {
   if (inRange(id, T.ROAD_ASPHALT, 16) || inRange(id, T.ROAD_ASPHALT_DIAG, 4) || inRange(id, T.ROAD_ASPHALT_WATER_DIAG, 4)) return 'asphalt';
   if (inRange(id, T.ROAD_COBBLE, 16) || inRange(id, T.ROAD_COBBLE_DIAG, 4)) return 'cobble';
+  if (isBikeLaneId(id)) return 'asphalt';
   if (inRange(id, T.ROOF, BUILDING_STYLES.length) || inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length) || inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return 'building';
   if (inRange(id, T.WALL_LOWER, FACADES.length)) return 'building';
   if (inRange(id, T.PLATFORM, 16)) return 'paving';
@@ -130,6 +136,7 @@ export function tileName(id: number): string | undefined {
   const named = Object.entries(T).find(([, v]) => v === id)?.[0];
   if (inRange(id, T.ROAD_ASPHALT, 16)) return `road-asphalt-${id - T.ROAD_ASPHALT}`;
   if (inRange(id, T.ROAD_COBBLE, 16)) return `road-cobble-${id - T.ROAD_COBBLE}`;
+  if (isBikeLaneId(id)) return `bike-lane-${id - T.BIKE_LANE}`;
   if (inRange(id, T.ROAD_ASPHALT_DIAG, 4)) return `road-asphalt-diag-${DIAG_MASKS[id - T.ROAD_ASPHALT_DIAG]}`;
   if (inRange(id, T.ROAD_COBBLE_DIAG, 4)) return `road-cobble-diag-${DIAG_MASKS[id - T.ROAD_COBBLE_DIAG]}`;
   if (inRange(id, T.ROAD_ASPHALT_WATER_DIAG, 4)) return `road-asphalt-water-diag-${DIAG_MASKS[id - T.ROAD_ASPHALT_WATER_DIAG]}`;
@@ -163,7 +170,7 @@ export function roadPixel(idAt: (c: number, r: number) => number | undefined, x:
     const ly = y - r * TILE_SIZE;
     return mask === (N | E) ? lx > ly : mask === (S | W) ? ly > lx : mask === (E | S) ? lx + ly > TILE_SIZE : lx + ly < TILE_SIZE;
   }
-  return inRange(id, T.ROAD_ASPHALT, 16) || inRange(id, T.ROAD_COBBLE, 16);
+  return inRange(id, T.ROAD_ASPHALT, 16) || inRange(id, T.ROAD_COBBLE, 16) || isBikeLaneId(id);
 }
 
 /** Whether the pixel (x, y) of a water-diagonal tile (`id`) is on its water side; false for every other tile. */
