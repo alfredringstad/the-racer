@@ -23,6 +23,7 @@ import { signFrame } from '../src/game/signs';
 import { buildTramRoutes } from './lib/tram-routes';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
 import { straightenLines } from './lib/straighten';
+import { simplifyLine } from './lib/simplify';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
 import { bikeLaneId, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
@@ -94,6 +95,19 @@ const isBikeWay = (w: OsmElement) => {
 };
 /** Separate cycleways (highway=cycleway) are laid as bike lanes at least this wide (tiles); a mapped `width` can make them wider. */
 const BIKE_LANE_MIN_TILES = 2;
+/** Bike lane centrelines are simplified by this much (tiles) before use, so OSM's wobble doesn't show as a wavy path. */
+const BIKE_LANE_SIMPLIFY_TILES = 0.5;
+/** Lane segments further than this (tan) from an axis are drawn as vector strokes (layer `lanes`), not painted as tiles. */
+const LANE_OBLIQUE_TAN = Math.tan((3 * Math.PI) / 180);
+
+/** A bike lane stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution. */
+export interface VectorLane {
+  key: string;
+  osm: string;
+  /** Centreline in map pixels. */
+  points: Vec[];
+  widthPx: number;
+}
 /** How far (metres) from a shop/restaurant node we look for a visible facade to put its storefront on. */
 const STOREFRONT_SEARCH_M = 18;
 /** A named shop's front goes on the roof edge within this many tiles of its OSM node. */
@@ -516,20 +530,46 @@ function buildMap(cache: Cache) {
 
   // Bike lanes: highway=cycleway ways, plus paths/footways signed for bicycles (bicycle=designated, segregated or not), laid on open ground beside the roads (between road and sidewalk), never over roads
   // or buildings. Those on a bridge also cross water.
+  // Axis-aligned stretches are painted as `bikelane` tiles (crisp, flush with roads). Stretches at an angle would only become a
+  // staircase of tiles, so they are emitted as polylines (layer `lanes`) and the game strokes them at pixel resolution; their
+  // cells stay open ground underneath (and are remembered in `laneVector` so trees and lamps keep off them).
   let bikeLaneTiles = 0;
-  for (const w of els) {
-    if (w.type !== 'way' || !isBikeWay(w) || tag(w, 'tunnel') || tag(w, 'area') === 'yes' || underground(w)) continue;
+  const lanes: VectorLane[] = [];
+  const laneVector = new Grid<boolean>(cols, rows, false);
+  const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
+  const bikeLines = straightenLines(bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
+  bikeWays.forEach((w, wi) => {
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
-    strokeLine(ground, w.geometry.map(toTile), width, (c, r) => {
-      const g = ground.get(c, r);
-      if (g === 'paving' || g === 'grass' || (onBridge && g === 'water')) {
-        ground.set(c, r, 'bikelane');
-        bikeLaneTiles++;
+    const line = bikeLines[wi];
+    const paintTiles = (pts: Vec[]) =>
+      strokeLine(ground, pts, width, (c, r) => {
+        const g = ground.get(c, r);
+        if (g === 'paving' || g === 'grass' || (onBridge && g === 'water')) {
+          ground.set(c, r, 'bikelane');
+          bikeLaneTiles++;
+        }
+      });
+    // Split into runs of axis-aligned and oblique segments.
+    const runs: { oblique: boolean; pts: Vec[] }[] = [];
+    for (let i = 1; i < line.length; i++) {
+      const dx = Math.abs(line[i][0] - line[i - 1][0]);
+      const dy = Math.abs(line[i][1] - line[i - 1][1]);
+      const oblique = !onBridge && Math.min(dx, dy) > LANE_OBLIQUE_TAN * Math.max(dx, dy);
+      const last = runs[runs.length - 1];
+      if (last && last.oblique === oblique) last.pts.push(line[i]);
+      else runs.push({ oblique, pts: [line[i - 1], line[i]] });
+    }
+    for (const run of runs) {
+      if (!run.oblique) {
+        paintTiles(run.pts);
+        continue;
       }
-    });
-  }
-  console.log(`Bike lanes: ${bikeLaneTiles} tiles`);
+      strokeLine(ground, run.pts, width, (c, r) => laneVector.set(c, r, true));
+      lanes.push({ key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE });
+    }
+  });
+  console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors`);
 
   // Remove isolated road/asphalt specks: find connected components of road tiles and remove those smaller than threshold.
   // This eliminates floating asphalt blocks in cobble squares from small OSM ways (service roads, parking aisles, etc).
@@ -622,7 +662,7 @@ function buildMap(cache: Cache) {
   // Big 2×2 trees where there's room, a small one otherwise.
   const open = (c: number, r: number) => {
     const g = ground.get(c, r);
-    return (g === 'grass' || g === 'paving') && !trees.get(c, r);
+    return (g === 'grass' || g === 'paving') && !trees.get(c, r) && !laneVector.get(c, r);
   };
   const plant = ([x, y]: Vec) => {
     // The 2×2 tree is centred on the tile corner nearest the point.
@@ -963,7 +1003,7 @@ function buildMap(cache: Cache) {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     const g = ground.get(c, r);
-    return (g === 'paving' || g === 'grass' || g === 'platform') && !trees.get(c, r) && extraDecor.get(c, r) === undefined;
+    return (g === 'paving' || g === 'grass' || g === 'platform') && !trees.get(c, r) && extraDecor.get(c, r) === undefined && !laneVector.get(c, r);
   };
   for (const w of roads) {
     if (w.tags?.lit === 'no') continue;
@@ -1068,7 +1108,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1141,8 +1181,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 12,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + 2,
+    nextlayerid: 13,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1431,6 +1471,38 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'tiles', type: 'int', value: lot.cells.length },
               { name: 'parking', type: 'string', value: lot.parkingTag },
               { name: 'access', type: 'string', value: lot.el.tags?.access ?? '' },
+            ],
+          };
+        }),
+      },
+      {
+        // Bike lane stretches at an angle to the tile grid, as centreline polylines; the game strokes them at pixel resolution.
+        id: 12,
+        name: 'lanes',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: true,
+        x: 0,
+        y: 0,
+        objects: m.lanes.map((lane: VectorLane, i) => {
+          const [o] = lane.points;
+          return {
+            id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + 2 + i,
+            name: '',
+            type: 'bikelane',
+            x: o[0],
+            y: o[1],
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polyline: lane.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: lane.key },
+              { name: 'rule', type: 'string', value: 'bikelane.vector' },
+              { name: 'osm', type: 'string', value: lane.osm },
+              { name: 'widthPx', type: 'float', value: lane.widthPx },
             ],
           };
         }),

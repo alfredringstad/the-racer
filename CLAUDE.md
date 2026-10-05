@@ -127,10 +127,13 @@ kind with most weight, and only changed pixels are drawn (per-chunk canvas, dept
 `fetch-map` also tidies the data: building outlines lose 1-tile spikes and gain 1-tile dents fill-ins, tiny road components are
 removed, and small asphalt patches inside cobble squares become cobble.
 
-`BikeLaneEdges` (src/game/BikeLaneEdges.ts) does this for oblique bike lanes (the 45° cut tiles alone leave steps on shallow slants): the
-"lane or road" and "lane" masks are blurred and thresholded per pixel (threshold chosen so a straight 2-tile band keeps its
-edge), so a slanted lane becomes one straight band parallel to the grass/paving beside it, with the curb following it. Only tiles near a
-`BIKE_LANE_DIAG` tile are redrawn, road tiles never, and the lane stays flush with a road. Per-chunk canvas at depth 0.27.
+`LaneOverlay` (src/game/LaneOverlay.ts) draws bike lane stretches at an angle to the grid as vectors. Tiles can only make a staircase of
+them, so fetch-map simplifies each bike way (`simplifyLine`, `BIKE_LANE_SIMPLIFY_TILES`), straightens near-axis chains, and splits it:
+axis-aligned runs are painted as `bikelane` tiles, runs more than 3° off an axis (`LANE_OBLIQUE_TAN`; never on bridges) go into the `lanes`
+object layer (polylines with `widthPx`, keys `lane:way/ID#n`, rule `bikelane.vector`) and their cells stay open ground (`laneVector` keeps
+trees/lamps off them). Each chunk strokes them per pixel (depth 0.27) over paving/grass only, with a curb along edges that don't meet a road
+or tile lane. Physics: tile surfaces under them are asphalt, `TrackMap.bikeLaneAt` also tests `LaneOverlay.contains`. This is the pattern to
+follow for other oblique features (road edges, grass/paving boundaries): emit geometry, rasterise at pixel resolution in the game.
 
 `TramNetwork` draws rails per chunk into a CanvasTexture with Bresenham lines (offset ±gauge/2 from the
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene
