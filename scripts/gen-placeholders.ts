@@ -14,6 +14,8 @@ import {
   DIAG_MASKS,
   E,
   FACADES,
+  LIB,
+  LIB_COUNT,
   LINDEN_VARIANTS,
   lindenId,
   N,
@@ -285,6 +287,79 @@ function roofDetail(t: TileCtx, style: BuildingStyle, detail: RoofDetail) {
     t.rect(3, 4, 8, 1, P.water);
     t.rect(6, 4, 1, 6, P.stone);
     t.rect(3, 7, 8, 1, P.stone);
+  }
+}
+
+/** Stadsbiblioteket parts (see LIB in tiles.ts): flat fields and 1 px lines, so the big building stays calm. */
+function libraryPart(t: TileCtx, part: number) {
+  const B = P.brutalist, BL = P.brutalistLight, BD = P.brutalistDark;
+  const glass = (x: number, y: number, w: number, h: number) => {
+    t.rect(x, y, w, h, P.window);
+    t.rect(x, y, w, 1, P.carGlass);
+    t.rect(7, y, 1, h, BD); // mullion
+  };
+  const slab = () => { // floor slab edge along the bottom of a storey
+    t.rect(0, 12, S16, 4, B);
+    t.rect(0, 12, S16, 1, BL);
+    t.rect(0, 15, S16, 1, BD);
+  };
+  const eave = () => t.rect(0, 0, S16, 2, BD);
+  const ties = (y: number) => { for (const x of [4, 11]) t.px(x, y, BD); }; // form-tie holes
+  t.rect(0, 0, S16, S16, B);
+  switch (part) {
+    case LIB.GROUND_GLASS:
+      t.rect(0, 0, S16, 1, BD); // shadow under the slab above
+      glass(2, 2, 12, 12);
+      t.rect(0, 14, S16, 2, BD); // plinth
+      break;
+    case LIB.GROUND_ENTRY:
+      t.rect(0, 0, S16, 3, BD); // deep canopy
+      t.rect(2, 3, 12, 11, P.window);
+      t.rect(7, 3, 2, 11, BD);
+      t.rect(2, 3, 12, 1, P.carGlass);
+      t.rect(0, 14, S16, 2, P.paving);
+      break;
+    case LIB.GROUND_SOLID:
+      t.rect(0, 0, S16, 1, BD);
+      t.rect(3, 6, 10, 2, P.window);
+      t.rect(0, 14, S16, 2, BD);
+      break;
+    case LIB.MID_GLASS:
+      glass(2, 1, 12, 10);
+      slab();
+      break;
+    case LIB.MID_SOLID:
+      ties(4);
+      ties(8);
+      slab();
+      break;
+    case LIB.TOP_GLASS:
+      eave();
+      glass(2, 4, 12, 7);
+      slab();
+      break;
+    case LIB.TOP_SLIT:
+      eave();
+      for (const x of [2, 9]) t.rect(x, 5, 5, 4, P.window);
+      slab();
+      break;
+    case LIB.TOP_SOLID:
+      eave();
+      ties(6);
+      ties(9);
+      slab();
+      break;
+    case LIB.TERRACE:
+      t.rect(0, 0, S16, 1, BL);
+      t.rect(0, 0, 1, S16, BL);
+      break;
+    default: { // ROOF_RIB, CREASE_BACK, CREASE_FWD: louvres; a crease is a light 45° line with a shadow beside it
+      for (let y = 0; y < S16; y++) t.rect(0, y, S16, 1, [P.ribbedRoofLight, P.ribbedRoof, P.ribbedRoof, P.ribbedRoofDark][y % 4]);
+      for (let i = 0; i < S16; i++) {
+        if (part === LIB.CREASE_BACK) { t.px(i, i, BL); t.px(i + 1, i, P.ribbedRoofDark); t.px(i + 2, i, P.ribbedRoofDark); }
+        if (part === LIB.CREASE_FWD) { t.px(S16 - 1 - i, i, BL); t.px(S16 - i, i, P.ribbedRoofDark); t.px(S16 + 1 - i, i, P.ribbedRoofDark); }
+      }
+    }
   }
 }
 
@@ -786,6 +861,7 @@ function drawTileset(): Img {
     wallUpper(at(upperWallId(s)), s);
   }
   for (const f of FACADES) wallLower(at(lowerWallId(f)), f);
+  for (let i = 0; i < LIB_COUNT; i++) libraryPart(at(T.LIBRARY + i), i);
   SHOPS.forEach((shop, slot) => shopFront(at, slot, shop));
   return img;
 }

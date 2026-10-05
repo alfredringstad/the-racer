@@ -18,7 +18,7 @@
 
 export const TILE_SIZE = 16;
 export const TILESET_COLUMNS = 16;
-export const TILESET_ROWS = 18;
+export const TILESET_ROWS = 19;
 
 export const N = 1;
 export const E = 2;
@@ -56,8 +56,21 @@ export const T = {
   BIKE_LANE_DIAG: 240, // 8 tiles: 4 outer-corner cuts with paving on the open side, then the same 4 with grass
   LINDEN: 56, // decor: lime trees along Promenaderna, LINDEN_VARIANTS big 2×2 crowns (TL TR BL BR) in 56–63 and 153–156, then LINDEN_SMALL
   LINDEN_SMALL: 157, // decor, one-tile lime tree
+  LIBRARY: 280, // LIB_COUNT tiles for Stadsbiblioteket, see LIB
   SHOP: 160, // decor: named shop fronts along Drottninggatan, SHOP_SLOTS × SHOP_SPAN_MAX tiles (see shops.ts); not solid
 } as const;
+
+/** Stadsbiblioteket is drawn from its own parts (3 storeys + roof) instead of the generic style tiles: offsets from T.LIBRARY. */
+export const LIB = {
+  GROUND_GLASS: 0, GROUND_ENTRY: 1, GROUND_SOLID: 2,
+  MID_GLASS: 3, MID_SOLID: 4,
+  TOP_GLASS: 5, TOP_SLIT: 6, TOP_SOLID: 7,
+  TERRACE: 8, ROOF_RIB: 9, CREASE_BACK: 10, CREASE_FWD: 11,
+} as const;
+export const LIB_COUNT = 12;
+export const libId = (k: keyof typeof LIB) => T.LIBRARY + LIB[k];
+/** Library tiles with lit glass: they glow at night. */
+export const LIB_GLASS = [LIB.GROUND_GLASS, LIB.GROUND_ENTRY, LIB.MID_GLASS, LIB.TOP_GLASS].map((i) => T.LIBRARY + i);
 
 /** Big linden crowns: first tile id of each variant (4 tiles: TL TR BL BR). */
 export const LINDEN_BIG = [56, 60, 153] as const;
@@ -136,6 +149,7 @@ export function surfaceOfTileId(id: number): Surface | undefined {
   if (isBikeLaneId(id)) return 'asphalt';
   if (inRange(id, T.ROOF, BUILDING_STYLES.length) || inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length) || inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return 'building';
   if (inRange(id, T.WALL_LOWER, FACADES.length)) return 'building';
+  if (inRange(id, T.LIBRARY, LIB_COUNT)) return 'building';
   if (inRange(id, T.PLATFORM, 16)) return 'paving';
   if (isLindenId(id)) return 'tree';
   switch (id) {
@@ -178,6 +192,7 @@ export function tileName(id: number): string | undefined {
   }
   if (inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return `wall-upper-${BUILDING_STYLES[id - T.WALL_UPPER]}`;
   if (inRange(id, T.WALL_LOWER, FACADES.length)) return `wall-lower-${FACADES[id - T.WALL_LOWER]}`;
+  if (inRange(id, T.LIBRARY, LIB_COUNT)) return `library-${Object.keys(LIB)[id - T.LIBRARY].toLowerCase().replace(/_/g, '-')}`;
   if (inRange(id, T.PLATFORM, 16)) return `platform-${id - T.PLATFORM}`;
   if (inRange(id, T.SHOP, SHOP_SLOTS * SHOP_SPAN_MAX)) return `shop-${Math.floor((id - T.SHOP) / SHOP_SPAN_MAX)}-${(id - T.SHOP) % SHOP_SPAN_MAX}`;
   return named?.toLowerCase().replace(/_/g, '-');

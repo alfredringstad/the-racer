@@ -63,9 +63,9 @@ export const PALETTE = {
   brutalist: 0xb3aa9b, // Stadsbiblioteket: board-marked concrete
   brutalistDark: 0x8d8478,
   brutalistLight: 0xcfc7b8,
-  ribbedRoof: 0x4a4540, // ... and its dark ribbed cladding
-  ribbedRoofDark: 0x2f2b28,
-  ribbedRoofLight: 0x6e665d,
+  ribbedRoof: 0x5d574f, // ... and its dark ribbed cladding
+  ribbedRoofDark: 0x403c37,
+  ribbedRoofLight: 0x827a6e,
   stone: 0xc4beb2,
   stoneDark: 0x948e84,
   brick: 0xa5523f,

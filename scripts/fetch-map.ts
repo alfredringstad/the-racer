@@ -27,7 +27,7 @@ import { simplifyLine } from './lib/simplify';
 import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -219,6 +219,21 @@ function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
 
 /** Named squares that get a statue in the middle (there is no OSM data for these). */
 const STATUE_SQUARES = ['Moa Martinssons Plats'];
+/**
+ * Car parks the map turns into cobbled squares (no painted stalls), each reached by short asphalt access roads from the street
+ * (lat/lon: from a point on the street to a point on the square's edge, where the road ends square). The rest of its edge stays separated from the street.
+ * Flag #3: the car park beside Nya Rådstugugatan, entered from the north and left to the south.
+ */
+const LOT_SQUARES: Record<number, { access: [{ lat: number; lon: number }, { lat: number; lon: number }][] }> = {
+  93342149: {
+    access: [
+      [{ lat: 58.5923429, lon: 16.1847803 }, { lat: 58.5923125, lon: 16.1846758 }], // entry, north
+      [{ lat: 58.5921364, lon: 16.1849296 }, { lat: 58.5921187, lon: 16.1848036 }], // exit, south
+    ],
+  },
+};
+/** Width (tiles) of those access roads. */
+const LOT_ACCESS_TILES = 3;
 
 /** OSM way of the Rådhuset (town hall); Gull-Olle stands on its roof. */
 const RADHUSET_WAY = 285809156;
@@ -490,10 +505,11 @@ function buildMap(cache: Cache) {
   ground.cells.forEach((g, i) => (wasWater.cells[i] = g === 'water'));
   for (const el of els) {
     if (underground(el)) continue;
-    const isParking = tag(el, 'amenity') === 'parking';
+    const isParking = tag(el, 'amenity') === 'parking' && !(el.id in LOT_SQUARES);
     const isSquare = tag(el, 'place') === 'square' || (tag(el, 'highway') === 'pedestrian' && tag(el, 'area') === 'yes');
     let kind: Ground | undefined;
     if (isParking) kind = 'asphalt';
+    else if (el.id in LOT_SQUARES) kind = 'cobble';
     else if (isSquare) kind = COBBLE_SURFACES.has(tag(el, 'surface') ?? 'sett') ? 'cobble' : 'asphalt';
     if (!kind) continue;
     {
@@ -665,6 +681,33 @@ function buildMap(cache: Cache) {
         vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
+
+  // Access roads of the car parks turned into squares: painted like any other street (cells into `ground`, the road itself as a vector shape).
+  for (const [id, lot] of Object.entries(LOT_SQUARES))
+    lot.access.forEach((pts, n) => {
+      const line = pts.map(toTile);
+      strokeLine(
+        ground,
+        line,
+        LOT_ACCESS_TILES,
+        (c, r) => {
+          const before = ground.get(c, r);
+          if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
+          ground.set(c, r, 'asphalt');
+          roadStroked.set(c, r, true);
+        },
+        { flatEnd: true },
+      );
+      vectorRoads.push({
+        flatEnd: true,
+        key: `road:way/${id}#access${n}`,
+        osm: `way/${id}`,
+        kind: 'asphalt',
+        highway: 'service',
+        widthPx: LOT_ACCESS_TILES * TILE_SIZE,
+        points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+      });
+    });
 
   // Splitter islands: every road that ends on a roundabout ring gets a pointed island in the middle of its arm, just outside the
   // ring. Arms of one street that reach the ring close together (the two legs of a split one-way street) share one island.
@@ -1164,6 +1207,21 @@ function buildMap(cache: Cache) {
     return undefined;
   };
 
+  /** Stadsbiblioteket: three storeys of bays in a repeating mix of glass and concrete, a concrete terrace rim, and a ribbed roof with fold lines. */
+  const libraryTileAt = (c: number, r: number) => {
+    let k = 0;
+    while (ground.get(c, r + 1 + k) === 'building') k++;
+    const bay = [0, 1, 0, 2][Math.floor(c / 4) % 4];
+    if (k === 0) return bay === 2 ? libId('GROUND_SOLID') : bay === 0 && Math.floor(c / 4) % 8 === 0 && c % 4 === 1 ? libId('GROUND_ENTRY') : libId('GROUND_GLASS');
+    if (k === 1) return bay === 1 ? libId('MID_SOLID') : libId('MID_GLASS');
+    if (k === 2) return bay === 0 ? libId('TOP_SLIT') : bay === 1 ? libId('TOP_GLASS') : libId('TOP_SOLID');
+    const edge = [[0, -1], [1, 0], [-1, 0]].some(([dc, dr]) => ground.get(c + dc, r + dr) !== 'building');
+    if (k < 5 || edge) return libId('TERRACE');
+    if (((c - r) % 10 + 10) % 10 === 0) return libId('CREASE_BACK');
+    if ((c + r) % 14 === 0) return libId('CREASE_FWD');
+    return libId('ROOF_RIB');
+  };
+
   const groundIds = new Array<number>(cols * rows);
   const decorIds = new Array<number>(cols * rows).fill(-1);
   for (let r = 0; r < rows; r++)
@@ -1189,7 +1247,8 @@ function buildMap(cache: Cache) {
       } else if (g === 'building') {
         // 3/4 view: the two southernmost rows of a building are its facade.
         const style = buildings[buildingAt.get(c, r)!]?.style ?? 'residential';
-        if (ground.get(c, r + 1) !== 'building') id = lowerWallId(facadeAt.get(c, r) ?? style);
+        if (style === 'stadsbibliotek') id = libraryTileAt(c, r);
+        else if (ground.get(c, r + 1) !== 'building') id = lowerWallId(facadeAt.get(c, r) ?? style);
         else if (ground.get(c, r + 2) !== 'building') id = upperWallId(style);
         else id = roofDetailAt(c, r, style) ?? roofId(style);
       }
