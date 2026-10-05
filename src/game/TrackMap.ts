@@ -7,7 +7,8 @@ import { SURFACES } from './surfaces';
 import { BuildingEdges } from './BuildingEdges';
 import { RoadEdges } from './RoadEdges';
 import { GroundEdges } from './GroundEdges';
-import { LaneOverlay } from './LaneOverlay';
+import { VectorOverlay } from './VectorOverlay';
+import { ShapeIndex, shapesOfMap } from './ShapeIndex';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
 /** Chunk edge in tiles. Only chunks near the camera exist as Phaser tilemaps. */
@@ -114,7 +115,9 @@ export class TrackMap {
   private readonly roadEdges: RoadEdges;
   private readonly buildingEdges: BuildingEdges;
   private readonly groundEdges: GroundEdges;
-  private readonly lanes: LaneOverlay;
+  /** Roads and bike lanes at an angle to the grid, drawn as vectors (see VectorOverlay). */
+  readonly shapes: ShapeIndex;
+  private readonly vectorOverlay: VectorOverlay;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -152,14 +155,15 @@ export class TrackMap {
     this.roadEdges = new RoadEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.groundEdges = new GroundEdges(scene, this.ground, this.firstgid, this.width, this.height);
-    this.lanes = new LaneOverlay(scene, data, this.ground, this.firstgid, this.width, this.height);
+    this.shapes = new ShapeIndex(shapesOfMap(data));
+    this.vectorOverlay = new VectorOverlay(scene, this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
     for (let i = 0; i < this.surfaces.length; i++) {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
       const d = surfaceOfGid(this.decor[i]);
       if (d && SURFACES[d].solid) s = d;
-      // Tiles under a vector bike lane (see LaneOverlay) are asphalt.
-      if (this.lanes.any && (s === 'paving' || s === 'grass') && this.lanes.contains((i % this.width) * TILE_SIZE + 8, Math.floor(i / this.width) * TILE_SIZE + 8)) s = 'asphalt';
+      // Tiles whose centre is on a vector road or lane (see VectorOverlay) are asphalt/cobble.
+      if (this.shapes.any && (s === 'paving' || s === 'grass')) s = this.vectorSurface((i % this.width) * TILE_SIZE + 8, Math.floor(i / this.width) * TILE_SIZE + 8) ?? s;
       this.surfaces[i] = SURFACE_LIST.indexOf(s);
     }
 
@@ -269,14 +273,21 @@ export class TrackMap {
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
     const gid = this.ground[r * this.width + c] - this.firstgid;
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
-    return SURFACE_LIST[this.surfaces[r * this.width + c]];
+    const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
+    return (tile === 'paving' || tile === 'grass') && this.shapes.any ? (this.vectorSurface(x, y) ?? tile) : tile;
+  }
+
+  /** Surface of a vector road or lane at the pixel, if it is on one. */
+  private vectorSurface(x: number, y: number): Surface | undefined {
+    const kind = this.shapes.kindAt(x, y);
+    return kind === 'cobble' ? 'cobble' : kind ? 'asphalt' : undefined;
   }
 
   /** Is there a bike lane tile at this pixel? */
   bikeLaneAt(x: number, y: number) {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
-    return c >= 0 && r >= 0 && c < this.width && r < this.height && (isBikeLaneId(this.ground[r * this.width + c] - this.firstgid) || this.lanes.contains(x, y));
+    return c >= 0 && r >= 0 && c < this.width && r < this.height && (isBikeLaneId(this.ground[r * this.width + c] - this.firstgid) || this.shapes.kindAt(x, y) === 'lane');
   }
 
   onRailsAt(x: number, y: number) {
@@ -368,10 +379,10 @@ export class TrackMap {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
     }
-    const laneEdges = this.lanes.drawChunk(`lane-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    const laneEdges = this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
     if (laneEdges) {
       chunk.objects.push(laneEdges);
-      chunk.textures.push(`lane-edges-${cx}-${cy}`);
+      chunk.textures.push(`vector-${cx}-${cy}`);
     }
     const bEdges = this.buildingEdges.drawChunk(`building-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
     if (bEdges) {

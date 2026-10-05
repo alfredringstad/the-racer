@@ -127,13 +127,18 @@ kind with most weight, and only changed pixels are drawn (per-chunk canvas, dept
 `fetch-map` also tidies the data: building outlines lose 1-tile spikes and gain 1-tile dents fill-ins, tiny road components are
 removed, and small asphalt patches inside cobble squares become cobble.
 
-`LaneOverlay` (src/game/LaneOverlay.ts) draws bike lane stretches at an angle to the grid as vectors. Tiles can only make a staircase of
-them, so fetch-map simplifies each bike way (`simplifyLine`, `BIKE_LANE_SIMPLIFY_TILES`), straightens near-axis chains, and splits it:
-axis-aligned runs are painted as `bikelane` tiles, runs more than 3° off an axis (`LANE_OBLIQUE_TAN`; never on bridges) go into the `lanes`
-object layer (polylines with `widthPx`, keys `lane:way/ID#n`, rule `bikelane.vector`) and their cells stay open ground (`laneVector` keeps
-trees/lamps off them). Each chunk strokes them per pixel (depth 0.27) over paving/grass only, with a curb along edges that don't meet a road
-or tile lane. Physics: tile surfaces under them are asphalt, `TrackMap.bikeLaneAt` also tests `LaneOverlay.contains`. This is the pattern to
-follow for other oblique features (road edges, grass/paving boundaries): emit geometry, rasterise at pixel resolution in the game.
+`VectorOverlay` (src/game/VectorOverlay.ts) draws roads and bike lanes that run at an angle to the grid as vectors. Tiles can only make a
+staircase of them, so fetch-map splits every road and bike way (after straightening; `splitOblique`) into axis-aligned runs, painted as
+tiles, and oblique runs (more than 3° off an axis; never on bridges; axis stretches under `MIN_AXIS_ROAD_RUN_TILES` next to an oblique run
+join it). Oblique runs are written as centreline polylines with `widthPx` to the `roadshapes` layer (`kind` asphalt/cobble; keys
+`road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` where the street continues as another surface) and the `lanes` layer
+(`lane:way/ID#n`, rule `bikelane.vector`). Their cells are still painted into `ground` (so all later generator steps see a road, trees and
+lamps stay off), but the emitted tile is the paving/grass that was underneath (`vecRoad`, `laneVector`). Each chunk strokes the shapes per
+pixel (depth 0.27) over open ground only, with a curb on edges that don't meet a road tile or another shape; asphalt wins over cobble over
+lane. Physics asks the same `ShapeIndex` (src/game/ShapeIndex.ts): `TrackMap.surfaceAt` (asphalt/cobble on a shape), `bikeLaneAt`; zebra
+clipping (`RoadMarkings`), `snapZebra` and the generator's marking clipping test it too. A cobble street never overwrites asphalt cells (it
+stops flush against the road). This is the pattern for other oblique features (grass/paving/water boundaries): emit geometry, rasterise at
+pixel resolution in the game. `RoadEdges` still smooths what is left (tile roads near 45° corner tiles).
 
 `TramNetwork` draws rails per chunk into a CanvasTexture with Bresenham lines (offset ±gauge/2 from the
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene

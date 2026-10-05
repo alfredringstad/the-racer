@@ -1,0 +1,141 @@
+import { isBikeLaneId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS } from './tiles';
+import { ShapeIndex, segmentDist } from './ShapeIndex';
+
+/**
+ * Roads and bike lanes that run at an angle to the tile grid. Tiles can only draw them as a staircase, so the generator
+ * leaves them out of the tile layer (their cells are plain paving/grass) and writes their centrelines instead (layers
+ * `roadshapes` and `lanes`, with `widthPx`). Each chunk strokes them here at pixel resolution: a straight band with a curb
+ * along both edges, over open ground (paving/grass) only. Tile roads and tile lanes beside it count as paved, so the shape
+ * stays flush with them and gets no curb there; where shapes overlap, asphalt wins over cobble over lane.
+ * Physics: `TrackMap.surfaceAt` and `bikeLaneAt` ask the same `ShapeIndex`.
+ */
+
+/** How far (px) the curb search looks into the shape. */
+const CURB_DEPTH = 3;
+
+/** What covers a pixel: 0 nothing, otherwise the index into COVER. */
+const COVER = [
+  { kind: 'lane', base: T.BIKE_LANE },
+  { kind: 'cobble', base: T.ROAD_COBBLE },
+  { kind: 'asphalt', base: T.ROAD_ASPHALT },
+] as const;
+
+export class VectorOverlay {
+  private readonly pixels: Uint8ClampedArray;
+  private readonly sheetW: number;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly shapes: ShapeIndex,
+    private readonly ground: ArrayLike<number>,
+    private readonly firstgid: number,
+    private readonly width: number,
+    private readonly height: number,
+  ) {
+    const img = scene.textures.get('tiles').getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width;
+    canvas.height = img.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(img, 0, 0);
+    this.pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    this.sheetW = canvas.width;
+  }
+
+  private tileAt(c: number, r: number) {
+    if (c < 0 || r < 0 || c >= this.width || r >= this.height) return -1;
+    return this.ground[r * this.width + c] - this.firstgid;
+  }
+
+  /** 0 open ground the shapes may cover, 1 paved (road tiles, tile-painted lanes), 2 anything else (buildings, water). Off-map is paved. */
+  private classAt(c: number, r: number) {
+    const id = this.tileAt(c, r);
+    if (id === -1) return 1;
+    if (id === T.GRASS || id === T.GRASS_FLOWERS || id === T.PAVING) return 0;
+    if (isBikeLaneId(id)) return 1;
+    const s = surfaceOfTileId(id);
+    return s === 'asphalt' || s === 'cobble' ? 1 : 2;
+  }
+
+  private texel(id: number, x: number, y: number) {
+    const col = id % TILESET_COLUMNS;
+    const row = Math.floor(id / TILESET_COLUMNS);
+    const i = ((row * TILE_SIZE + y) * this.sheetW + col * TILE_SIZE + x) * 4;
+    const p = this.pixels;
+    return (p[i + 3] << 24) | (p[i + 2] << 16) | (p[i + 1] << 8) | p[i];
+  }
+
+  /** Strokes the shapes inside the chunk; returns undefined when it has none. */
+  drawChunk(key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
+    const pm = CURB_DEPTH;
+    const pw = w + 2 * pm;
+    const ph = h + 2 * pm;
+    const ids = this.shapes.near(x0 - pm, y0 - pm, x0 + w + pm, y0 + h + pm);
+    if (!ids.size) return undefined;
+
+    // Cover per pixel (with a margin for the curb search). Lanes first, then cobble, then asphalt over them.
+    const cover = new Uint8Array(pw * ph);
+    let any = false;
+    const order = [...ids].sort((a, b) => COVER.findIndex((c) => c.kind === this.shapes.segments[a].kind) - COVER.findIndex((c) => c.kind === this.shapes.segments[b].kind));
+    for (const i of order) {
+      const s = this.shapes.segments[i];
+      const level = COVER.findIndex((c) => c.kind === s.kind) + 1;
+      if (!level) continue;
+      const px0 = Math.max(x0 - pm, Math.floor(Math.min(s.ax, s.bx) - s.half));
+      const px1 = Math.min(x0 + w + pm - 1, Math.ceil(Math.max(s.ax, s.bx) + s.half));
+      const py0 = Math.max(y0 - pm, Math.floor(Math.min(s.ay, s.by) - s.half));
+      const py1 = Math.min(y0 + h + pm - 1, Math.ceil(Math.max(s.ay, s.by) + s.half));
+      for (let py = py0; py <= py1; py++)
+        for (let px = px0; px <= px1; px++)
+          if (segmentDist(s, px + 0.5, py + 0.5) <= s.half) {
+            cover[(py - y0 + pm) * pw + px - x0 + pm] = level;
+            any = true;
+          }
+    }
+    if (!any) return undefined;
+
+    // Tile class per pixel, via a window of tiles around the chunk.
+    const tc0 = Math.floor((x0 - pm) / TILE_SIZE);
+    const tr0 = Math.floor((y0 - pm) / TILE_SIZE);
+    const tcols = Math.ceil((x0 + w + pm) / TILE_SIZE) - tc0;
+    const trows = Math.ceil((y0 + h + pm) / TILE_SIZE) - tr0;
+    const cls = new Uint8Array(tcols * trows);
+    for (let r = 0; r < trows; r++) for (let c = 0; c < tcols; c++) cls[r * tcols + c] = this.classAt(tc0 + c, tr0 + r);
+    const classOf = (wx: number, wy: number) => cls[(Math.floor(wy / TILE_SIZE) - tr0) * tcols + Math.floor(wx / TILE_SIZE) - tc0];
+
+    // Paved = covered or a road tile; the curb runs along its edge where the other side is open ground or a building, not along a road.
+    const paved = new Uint8Array(pw * ph);
+    for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) paved[py * pw + px] = cover[py * pw + px] || classOf(x0 - pm + px, y0 - pm + py) === 1 ? 1 : 0;
+
+    const profiles = COVER.map((c) => [this.texel(c.base + 14, 8, 0), this.texel(c.base + 14, 8, 1), this.texel(c.base + 14, 8, 2)]);
+    const data = new Uint32Array(w * h);
+    let drawn = 0;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y + pm) * pw + x + pm;
+        const level = cover[i];
+        if (!level || classOf(x0 + x, y0 + y) !== 0) continue;
+        let dist = CURB_DEPTH + 1;
+        for (let dy = -CURB_DEPTH; dy <= CURB_DEPTH; dy++)
+          for (let dx = -CURB_DEPTH; dx <= CURB_DEPTH; dx++) if (!paved[i + dy * pw + dx]) dist = Math.min(dist, Math.max(Math.abs(dx), Math.abs(dy)));
+        const surface = this.texel(COVER[level - 1].base + 15, (x0 + x) & 15, (y0 + y) & 15);
+        const profile = profiles[level - 1];
+        data[y * w + x] = dist > CURB_DEPTH ? surface : dist === CURB_DEPTH ? mix(profile[dist - 1], surface, 0.6) : profile[dist - 1];
+        drawn++;
+      }
+    if (!drawn) return undefined;
+
+    const tex = this.scene.textures.createCanvas(key, w, h)!;
+    const img = tex.context.createImageData(w, h);
+    new Uint32Array(img.data.buffer).set(data);
+    tex.context.putImageData(img, 0, 0);
+    tex.refresh();
+    return this.scene.add.image(x0, y0, key).setOrigin(0).setDepth(0.27);
+  }
+}
+
+/** Blend of two 0xAABBGGRR colours: `t` of `b`, the rest of `a`. */
+function mix(a: number, b: number, t: number) {
+  const ch = (shift: number) => Math.round(((a >>> shift) & 255) * (1 - t) + ((b >>> shift) & 255) * t);
+  return (255 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}

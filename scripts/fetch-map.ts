@@ -24,6 +24,7 @@ import { buildTramRoutes } from './lib/tram-routes';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
 import { straightenLines } from './lib/straighten';
 import { simplifyLine } from './lib/simplify';
+import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
 import { bikeLaneId, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
@@ -98,7 +99,56 @@ const BIKE_LANE_MIN_TILES = 2;
 /** Bike lane centrelines are simplified by this much (tiles) before use, so OSM's wobble doesn't show as a wavy path. */
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 /** Lane segments further than this (tan) from an axis are drawn as vector strokes (layer `lanes`), not painted as tiles. */
+/** Axis-aligned road stretches shorter than this (tiles) next to an oblique one are drawn as part of it. */
+const MIN_AXIS_ROAD_RUN_TILES = 6;
 const LANE_OBLIQUE_TAN = Math.tan((3 * Math.PI) / 180);
+
+/**
+ * Splits a polyline into runs of axis-aligned and oblique segments (more than 3° off an axis). Axis runs shorter than
+ * `minAxisRun` tiles that sit next to an oblique run join it, so a curve doesn't flicker between tiles and vectors.
+ * `allTiles` keeps the whole line as one axis run (bridges stay on tiles).
+ */
+function splitOblique(line: Vec[], allTiles: boolean, minAxisRun: number): { oblique: boolean; pts: Vec[] }[] {
+  if (allTiles || line.length < 2) return [{ oblique: false, pts: line }];
+  const flags: boolean[] = [];
+  for (let i = 1; i < line.length; i++) {
+    const dx = Math.abs(line[i][0] - line[i - 1][0]);
+    const dy = Math.abs(line[i][1] - line[i - 1][1]);
+    flags.push(Math.min(dx, dy) > LANE_OBLIQUE_TAN * Math.max(dx, dy));
+  }
+  if (minAxisRun > 0 && flags.some((f) => f)) {
+    for (let i = 0; i < flags.length; ) {
+      if (flags[i]) {
+        i++;
+        continue;
+      }
+      let j = i;
+      let len = 0;
+      while (j < flags.length && !flags[j]) len += Math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]), j++;
+      if (len < minAxisRun) for (let k = i; k < j; k++) flags[k] = true;
+      i = j;
+    }
+  }
+  const runs: { oblique: boolean; pts: Vec[] }[] = [];
+  flags.forEach((oblique, i) => {
+    const last = runs[runs.length - 1];
+    if (last && last.oblique === oblique) last.pts.push(line[i + 1]);
+    else runs.push({ oblique, pts: [line[i], line[i + 1]] });
+  });
+  return runs;
+}
+
+/** A road stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution (layer `roadshapes`). */
+export interface VectorRoad {
+  flatStart?: boolean;
+  flatEnd?: boolean;
+  key: string;
+  osm: string;
+  kind: 'asphalt' | 'cobble';
+  highway: string;
+  points: Vec[];
+  widthPx: number;
+}
 
 /** A bike lane stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution. */
 export interface VectorLane {
@@ -475,17 +525,46 @@ function buildMap(cache: Cache) {
     .map((w) => (isTransitStreet(w) ? { ...w, tags: { ...w.tags, highway: 'residential' } } : w))
     .sort((a, b) => ROAD_WIDTH[b.tags!.highway] - ROAD_WIDTH[a.tags!.highway]);
   const straightRoad = new Map<OsmWay, Vec[]>();
+  const vecRoad = new Grid<'paving' | 'grass' | undefined>(cols, rows, undefined);
+  const vectorRoads: VectorRoad[] = [];
   straightenLines(roads.map((w) => w.geometry.map(toTile))).forEach((line, i) => straightRoad.set(roads[i], line));
-  for (const w of roads) {
+  const roadKind = (w: OsmWay): 'asphalt' | 'cobble' => {
     const t = w.tags!;
     const surface = t.surface ?? (t.highway === 'pedestrian' || t.highway === 'living_street' ? 'sett' : 'asphalt');
-    const kind: Ground = COBBLE_SURFACES.has(surface) ? 'cobble' : 'asphalt';
+    return COBBLE_SURFACES.has(surface) ? 'cobble' : 'asphalt';
+  };
+  // Where a street continues end to end as a different surface (asphalt into cobble), both ends are cut square instead of
+  // rounded, so the surface changes along a straight line rather than in an arch.
+  const roadsAtNode = new Map<number, OsmWay[]>();
+  for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const n of [w.nodes[0], w.nodes[w.nodes.length - 1]]) roadsAtNode.set(n, [...(roadsAtNode.get(n) ?? []), w]);
+  const flatEnd = (w: OsmWay, node: number) => {
+    const others = (roadsAtNode.get(node) ?? []).filter((o) => o !== w);
+    return others.length === 1 && roadKind(others[0]) !== roadKind(w);
+  };
+  for (const w of roads) {
+    const t = w.tags!;
+    const kind = roadKind(w);
+    const wayFlatStart = !!w.nodes && flatEnd(w, w.nodes[0]);
+    const wayFlatEnd = !!w.nodes && flatEnd(w, w.nodes[w.nodes.length - 1]);
     const width = ROAD_WIDTH[t.highway];
-    strokeLine(ground, straightRoad.get(w)!, width, (c, r) => {
-      ground.set(c, r, kind);
-      roadStroked.set(c, r, true);
-      if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
-    });
+    // Axis-aligned stretches are painted as road tiles. Oblique ones are also painted into `ground` (so every later step still sees a
+    // road), but where that covers open ground the emitted tile is the paving/grass underneath (`vecRoad`), and the game strokes the road
+    // from the centreline in the `roadshapes` layer. Bridges stay on tiles.
+    const runs = splitOblique(straightRoad.get(w)!, !!t.bridge, MIN_AXIS_ROAD_RUN_TILES);
+    for (const [ri, run] of runs.entries()) {
+      const caps = { flatStart: ri === 0 && wayFlatStart, flatEnd: ri === runs.length - 1 && wayFlatEnd };
+      strokeLine(ground, run.pts, width, (c, r) => {
+        const before = ground.get(c, r);
+        if (kind === 'cobble' && before === 'asphalt') return; // a cobbled street ends flush against an asphalt road instead of poking into it
+        if (!run.oblique) vecRoad.set(c, r, undefined);
+        else if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
+        ground.set(c, r, kind);
+        roadStroked.set(c, r, true);
+        if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
+      }, caps);
+      if (run.oblique)
+        vectorRoads.push({ ...caps, key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+    }
   }
 
   // Drottninggatan always has a footway along both sides of the street and its tram tracks: buildings that
@@ -550,16 +629,7 @@ function buildMap(cache: Cache) {
           bikeLaneTiles++;
         }
       });
-    // Split into runs of axis-aligned and oblique segments.
-    const runs: { oblique: boolean; pts: Vec[] }[] = [];
-    for (let i = 1; i < line.length; i++) {
-      const dx = Math.abs(line[i][0] - line[i - 1][0]);
-      const dy = Math.abs(line[i][1] - line[i - 1][1]);
-      const oblique = !onBridge && Math.min(dx, dy) > LANE_OBLIQUE_TAN * Math.max(dx, dy);
-      const last = runs[runs.length - 1];
-      if (last && last.oblique === oblique) last.pts.push(line[i]);
-      else runs.push({ oblique, pts: [line[i - 1], line[i]] });
-    }
+    const runs = splitOblique(line, onBridge, 0);
     for (const run of runs) {
       if (!run.oblique) {
         paintTiles(run.pts);
@@ -900,6 +970,9 @@ function buildMap(cache: Cache) {
           return o === 'paving' || o === 'grass' ? o : undefined;
         };
         id = bikeLaneId((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0), open);
+      } else if (isRoad(g) && vecRoad.get(c, r)) {
+        // Under a vector road: the open ground it covers; the game strokes the road itself.
+        id = vecRoad.get(c, r) === 'grass' ? (hash(c, r, 1) < 0.08 ? T.GRASS_FLOWERS : T.GRASS) : T.PAVING;
       } else if (isRoad(g)) {
         // Off-map counts as road so streets run off the edge without a curb.
         const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
@@ -1039,8 +1112,9 @@ function buildMap(cache: Cache) {
     .filter((w) => w.nodes?.length === w.geometry.length)
     .map((w) => ({ id: w.id, nodes: w.nodes!, points: w.geometry.map((p) => px(toTile(p))), tags: w.tags!, widthPx: ROAD_WIDTH[w.tags!.highway] * TILE_SIZE }));
   // Road as drawn, pixel-exact: diagonal-cut edge tiles are road only on their road side.
+  const vectorRoadIndex = new ShapeIndex(vectorRoads.map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, points: v.points.map(([x, y]) => ({ x, y })) })));
   const roadPixel = (x: number, y: number) =>
-    tileRoadPixel((c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? undefined : groundIds[r * cols + c]), x, y);
+    tileRoadPixel((c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? undefined : groundIds[r * cols + c]), x, y) || vectorRoadIndex.contains(x, y);
   const markings = buildMarkings(markingRoads, specialNodes, METRES_PER_TILE / TILE_SIZE, roadPixel).filter((mk) =>
     mk.kind === 'arrow' ? inside(mk) : mk.points.some(inside),
   );
@@ -1108,7 +1182,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1181,8 +1255,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 13,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + 2,
+    nextlayerid: 14,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1503,6 +1577,42 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'rule', type: 'string', value: 'bikelane.vector' },
               { name: 'osm', type: 'string', value: lane.osm },
               { name: 'widthPx', type: 'float', value: lane.widthPx },
+            ],
+          };
+        }),
+      },
+      {
+        // Road stretches at an angle to the tile grid, as centreline polylines; the game strokes them at pixel resolution.
+        id: 13,
+        name: 'roadshapes',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: true,
+        x: 0,
+        y: 0,
+        objects: m.vectorRoads.map((road: VectorRoad, i) => {
+          const [o] = road.points;
+          return {
+            id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + 2 + i,
+            name: '',
+            type: 'road',
+            x: o[0],
+            y: o[1],
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polyline: road.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: road.key },
+              { name: 'rule', type: 'string', value: 'road.vector' },
+              { name: 'osm', type: 'string', value: road.osm },
+              { name: 'kind', type: 'string', value: road.kind },
+              { name: 'highway', type: 'string', value: road.highway },
+              { name: 'widthPx', type: 'float', value: road.widthPx },
+              ...(road.flatStart ? [{ name: 'flatStart', type: 'bool', value: true }] : []),
+              ...(road.flatEnd ? [{ name: 'flatEnd', type: 'bool', value: true }] : []),
             ],
           };
         }),

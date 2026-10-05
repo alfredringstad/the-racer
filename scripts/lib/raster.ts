@@ -55,10 +55,18 @@ export function fillRings<T>(grid: Grid<T>, rings: Vec[][], paint: (c: number, r
 
 /**
  * Marks every tile whose centre is closer than `width / 2` to the polyline.
- * With an integer width this yields exactly `width` tiles across an axis-aligned line.
+ * With an integer width this yields exactly `width` tiles across an axis-aligned line. Ends are round unless `caps` says flat.
  */
-export function strokeLine<T>(grid: Grid<T>, line: Vec[], width: number, paint: (c: number, r: number) => void) {
+export function strokeLine<T>(grid: Grid<T>, line: Vec[], width: number, paint: (c: number, r: number) => void, caps: { flatStart?: boolean; flatEnd?: boolean } = {}) {
   const hw = width / 2;
+  // Half-planes beyond a flat end: [x, y, nx, ny], excluded where (p - end) · n > 0 (n points away from the line).
+  const clips: [number, number, number, number][] = [];
+  const unit = (a: Vec, b: Vec): [number, number] => {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  };
+  if (caps.flatStart && line.length > 1) clips.push([line[0][0], line[0][1], ...unit(line[1], line[0])]);
+  if (caps.flatEnd && line.length > 1) clips.push([line[line.length - 1][0], line[line.length - 1][1], ...unit(line[line.length - 2], line[line.length - 1])]);
   for (let i = 1; i < line.length; i++) {
     const [ax, ay] = line[i - 1];
     const [bx, by] = line[i];
@@ -73,6 +81,8 @@ export function strokeLine<T>(grid: Grid<T>, line: Vec[], width: number, paint: 
       for (let c = c0; c <= c1; c++) {
         const px = c + 0.5 - ax;
         const py = r + 0.5 - ay;
+        // A flat cap ends the whole stroke square at its end point instead of rounding it.
+        if (clips.some(([x, y, nx, ny]) => (c + 0.5 - x) * nx + (r + 0.5 - y) * ny > 0)) continue;
         const t = Math.max(0, Math.min(1, (px * dx + py * dy) / len2));
         if (Math.hypot(px - t * dx, py - t * dy) < hw) paint(c, r);
       }

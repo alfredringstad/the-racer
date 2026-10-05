@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { PALETTE, hex } from './palette';
 import { roadPixel } from './tiles';
+import { ShapeIndex, shapesOfMap } from './ShapeIndex';
 import { prop, type TiledMap } from './TrackMap';
 import { drawDashed, drawLine, fillPolygon, thickSegment, type Plot, type Pt } from './polyline';
 
@@ -28,7 +29,8 @@ export class RoadMarkings {
   constructor(map: TiledMap) {
     const ground = map.layers.find((l) => l.name === 'ground')?.data ?? [];
     const idAt = (c: number, r: number) => (c < 0 || r < 0 || c >= map.width || r >= map.height ? undefined : ground[r * map.width + c] - 1);
-    this.onRoad = (x, y) => roadPixel(idAt, x, y);
+    const shapes = new ShapeIndex(shapesOfMap(map).filter((sh) => sh.kind !== 'lane'));
+    this.onRoad = (x, y) => roadPixel(idAt, x, y) || shapes.contains(x, y);
     for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? []) {
       const pts = (o.polyline ?? []).map((p) => ({ x: o.x + p.x, y: o.y + p.y }));
       let mark: Mark | undefined;

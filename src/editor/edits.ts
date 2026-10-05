@@ -8,6 +8,7 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
+import { ShapeIndex, shapesOfMap } from '../game/ShapeIndex';
 import { bikeLaneId, diagRoadId, E, N, S, T, W, isBikeLaneId, roadPixel, surfaceOfTileId } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground' | 'parking';
@@ -218,7 +219,7 @@ const ZEBRA_MAX_SHIFT = 16;
  * to the road's edge on both sides, so the stripes stop at the sidewalks rather than lying on them or ending
  * mid-road. Leaves the crossing alone if its middle isn't on a road.
  */
-function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = Infinity) {
+function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = Infinity, shapes?: ShapeIndex) {
   const pl = obj.polyline;
   if (!pl || pl.length !== 2) return;
   const a = { x: obj.x + pl[0].x, y: obj.y + pl[0].y };
@@ -230,7 +231,7 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const rows = Math.floor(ground.length / width);
   const idAt = (c: number, r: number) => (c < 0 || r < 0 || c >= width || r >= rows ? undefined : ground[r * width + c] - 1);
-  const onRoad = (t: number) => roadPixel(idAt, mid.x + ux * t, mid.y + uy * t);
+  const onRoad = (t: number) => roadPixel(idAt, mid.x + ux * t, mid.y + uy * t) || !!shapes?.contains(mid.x + ux * t, mid.y + uy * t);
   if (!onRoad(0)) return;
   // Where the road ends on one side; if it doesn't within `maxShift` of the current end, that end stays put.
   const reach = (dir: 1 | -1) => {
@@ -255,11 +256,12 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
 export function snapZebras(map: TiledMapLike, hand: Set<TiledObj> = new Set()): number {
   const ground = map.layers.find((l) => l.name === 'ground')?.data;
   if (!ground || !map.width) return 0;
+  const shapes = new ShapeIndex(shapesOfMap(map as Parameters<typeof shapesOfMap>[0]).filter((sh) => sh.kind !== 'lane'));
   let moved = 0;
   for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? [])
     if (o.type === 'zebra') {
       const before = JSON.stringify([o.x, o.y, o.polyline]);
-      snapZebra(o, ground, map.width, hand.has(o) ? Infinity : ZEBRA_MAX_SHIFT);
+      snapZebra(o, ground, map.width, hand.has(o) ? Infinity : ZEBRA_MAX_SHIFT, shapes);
       if (JSON.stringify([o.x, o.y, o.polyline]) !== before) moved++;
     }
   return moved;
