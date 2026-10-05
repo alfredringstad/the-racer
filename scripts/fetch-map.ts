@@ -1161,7 +1161,7 @@ function buildMap(cache: Cache) {
   console.log(`Storefronts: ${storefronts}, outdoor seating: ${tables}, steeples: ${churches}`);
 
   // A road that only clips the edge of the water (a round cap or a corner overlapping the quay) would turn one or two water tiles into a
-  // "bridge" with rails: such specks go back to water.
+  // "bridge" with rails: such specks become quay (paving), which the road shape then covers like the rest of the road.
   {
     const isDeck = (c: number, r: number) => !!wasWater.get(c, r) && ground.get(c, r) !== 'water' && ground.get(c, r) !== 'building';
     const seen = new Grid<boolean>(cols, rows, false);
@@ -1177,9 +1177,9 @@ function buildMap(cache: Cache) {
           comp.push([x, y]);
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (ground.inBounds(x + dx, y + dy) && isDeck(x + dx, y + dy) && !seen.get(x + dx, y + dy)) (seen.set(x + dx, y + dy, true), stack.push([x + dx, y + dy]));
         }
-        if (comp.length <= 3) for (const [x, y] of comp) (ground.set(x, y, 'water'), reverted++);
+        if (comp.length <= 3) for (const [x, y] of comp) (ground.set(x, y, 'paving'), wasWater.set(x, y, false), reverted++);
       }
-    console.log(`Water specks under road corners put back: ${reverted} tiles`);
+    console.log(`Water specks under road corners made quay: ${reverted} tiles`);
   }
 
   // 3. Autotile → tileset ids.
