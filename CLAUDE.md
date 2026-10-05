@@ -104,6 +104,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   panel lists them with Yes/No buttons; a decision is a `set` edit on layer `parking` with `slots: true|false`. Unlike other edits,
   `fetch-map` reads these *before* laying out stalls (`decisions` in `buildMap`), so a rebuild is needed to repaint; `applyEdits`
   only records the decision as the lot's `slots` property for the editor preview. Default: tagged `parking=surface`/untagged → yes.
+- Road markings (`scripts/lib/markings.ts`): lines, stop lines and turn arrows keep clear of a junction by what the other roads occupy of the
+  arm (`reach`: half-width / sin θ, so oblique junctions get more room than square ones; capped for forks), not by the widest road's half-width.
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 

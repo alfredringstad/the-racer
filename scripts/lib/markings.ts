@@ -66,6 +66,31 @@ export function buildMarkings(
       widest.set(n, Math.max(widest.get(n) ?? 0, r.widthPx));
     }
   const isJunction = (n: number) => (uses.get(n) ?? 0) > 1;
+  // How far the other roads at a junction reach into an arm: a road of half-width h crossing at an angle θ occupies h / sin θ of
+  // the arm (so oblique junctions are longer than square ones), capped for near-parallel forks.
+  interface Arm { id: number; half: number; dx: number; dy: number }
+  const armsAt = new Map<number, Arm[]>();
+  for (const r of roads)
+    r.nodes.forEach((n, i) => {
+      for (const j of [i - 1, i + 1]) {
+        if (j < 0 || j >= r.points.length) continue;
+        const dx = r.points[j].x - r.points[i].x;
+        const dy = r.points[j].y - r.points[i].y;
+        const l = Math.hypot(dx, dy) || 1;
+        armsAt.set(n, [...(armsAt.get(n) ?? []), { id: r.id, half: r.widthPx / 2, dx: dx / l, dy: dy / l }]);
+      }
+    });
+  /** Distance along the arm leaving node `n` in direction (dx, dy) that the other roads there occupy. */
+  const reach = (n: number, ownId: number, dx: number, dy: number) => {
+    let c = 0;
+    for (const a of armsAt.get(n) ?? []) {
+      if (a.id === ownId) continue;
+      const sin = Math.abs(dx * a.dy - dy * a.dx);
+      if (sin < 0.2 && dx * a.dx + dy * a.dy < 0) continue; // the street carrying on the other way, not a crossing road
+      c = Math.max(c, Math.min(a.half / Math.max(sin, 0.35), a.half * 2.5));
+    }
+    return c;
+  };
   const signalised = findSignalJunctions(roads, specialNodes, mPerPx);
   const isCrossing = (n: number) => specialNodes.get(n)?.highway === 'crossing';
 
@@ -111,15 +136,20 @@ export function buildMarkings(
       const cuts = [0];
       for (let i = 1; i < road.nodes.length - 1; i++) if (isJunction(road.nodes[i]) || isCrossing(road.nodes[i])) cuts.push(i);
       cuts.push(road.nodes.length - 1);
-      const clearance = (i: number) => {
+      // `towards` is the direction of the arm leaving the node: +1 along the road (start of a piece), -1 back along it (end of a piece).
+      const clearance = (i: number, towards: 1 | -1) => {
         const n = road.nodes[i];
-        if (isJunction(n)) return (widest.get(n) ?? road.widthPx) / 2 + m(1.5);
+        if (isJunction(n)) {
+          const [a, b] = [road.points[i], road.points[i + towards]];
+          const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          return reach(n, raw.id, (b.x - a.x) / l, (b.y - a.y) / l) + m(1.5);
+        }
         if (isCrossing(n)) return m(3);
         return 0;
       };
       for (let k = 1; k < cuts.length; k++) {
-        const s0 = dist[cuts[k - 1]] + clearance(cuts[k - 1]);
-        const s1 = dist[cuts[k]] - clearance(cuts[k]);
+        const s0 = dist[cuts[k - 1]] + clearance(cuts[k - 1], 1);
+        const s1 = dist[cuts[k]] - clearance(cuts[k], -1);
         if (s1 - s0 < m(4)) continue;
         const piece = slicePolyline(road.points, s0, s1);
         offsets.forEach((o, oi) =>
@@ -162,10 +192,17 @@ export function buildMarkings(
       // Which side of the road gets the line: approaching traffic. At a junction node, each approach
       // gets its own line set back from the junction.
       const lines: { s: number; from: number; to: number; travel: 1 | -1 }[] = [];
-      const back = (widest.get(n) ?? road.widthPx) / 2 + m(1);
+      const armReach = (towards: 1 | -1) => {
+        const [a, b] = [road.points[i], road.points[i + towards]];
+        if (!b) return (widest.get(n) ?? road.widthPx) / 2;
+        const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        return reach(n, raw.id, (b.x - a.x) / l, (b.y - a.y) / l);
+      };
       if (isJunction(n)) {
+        const back = armReach(-1) + m(1);
+        const ahead = armReach(1) + m(1);
         if (i > 0 && dist[i] - back > 0) lines.push({ s: dist[i] - back, from: oneway ? -half : 0, to: half, travel: 1 });
-        if (!oneway && i < road.nodes.length - 1 && dist[i] + back < total) lines.push({ s: dist[i] + back, from: -half, to: 0, travel: -1 });
+        if (!oneway && i < road.nodes.length - 1 && dist[i] + ahead < total) lines.push({ s: dist[i] + ahead, from: -half, to: 0, travel: -1 });
       } else if (dir === 'backward' && !oneway) lines.push({ s: dist[i], from: -half, to: 0, travel: -1 });
       else if (dir === 'forward' || oneway) lines.push({ s: dist[i], from: oneway ? -half : 0, to: half, travel: 1 });
       else lines.push({ s: dist[i], from: -half, to: half, travel: 1 });
@@ -205,7 +242,10 @@ export function buildMarkings(
       // Travel forward → junction at the end; backward → junction at the start.
       const endNode = travel === 1 ? road.nodes[road.nodes.length - 1] : road.nodes[0];
       if (!isJunction(endNode) || total < m(20)) return;
-      const back = (widest.get(endNode) ?? road.widthPx) / 2 + m(9);
+      const endIdx = travel === 1 ? road.nodes.length - 1 : 0;
+      const [a, b] = [road.points[endIdx], road.points[endIdx - travel]];
+      const bl = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const back = reach(endNode, raw.id, (b.x - a.x) / bl, (b.y - a.y) / bl) + m(9);
       const s = travel === 1 ? total - back : back;
       const p = pointAlong(road.points, s);
       turns.forEach((turn, k) => {
