@@ -9,6 +9,9 @@ export interface ShapeSource {
   bridge?: boolean;
   flatStart?: boolean;
   flatEnd?: boolean;
+  /** Outward normals of the flat ends where they are not square to the stroke. */
+  startNormal?: { x: number; y: number };
+  endNormal?: { x: number; y: number };
   /** Absolute map-pixel points. */
   points: { x: number; y: number }[];
 }
@@ -130,8 +133,8 @@ export class ShapeIndex {
         const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
         return { x: b.x, y: b.y, nx: (b.x - a.x) / l, ny: (b.y - a.y) / l };
       };
-      if (sh.flatStart && pts.length > 1) clips.push(out(pts[1], pts[0]));
-      if (sh.flatEnd && pts.length > 1) clips.push(out(pts[pts.length - 2], pts[pts.length - 1]));
+      if (sh.flatStart && pts.length > 1) clips.push(sh.startNormal ? { x: pts[0].x, y: pts[0].y, nx: sh.startNormal.x, ny: sh.startNormal.y } : out(pts[1], pts[0]));
+      if (sh.flatEnd && pts.length > 1) clips.push(sh.endNormal ? { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, nx: sh.endNormal.x, ny: sh.endNormal.y } : out(pts[pts.length - 2], pts[pts.length - 1]));
       for (let i = 1; i < sh.points.length; i++) {
         const seg: Segment = { ax: sh.points[i - 1].x, ay: sh.points[i - 1].y, bx: sh.points[i].x, by: sh.points[i].y, half: sh.half, kind: sh.kind };
         if (clips.length) seg.clips = clips;
@@ -246,6 +249,8 @@ export function shapesOfMap(map: { layers: { name: string; objects?: { x: number
         bridge: !!prop('bridge'),
         flatStart: !!prop('flatStart'),
         flatEnd: !!prop('flatEnd'),
+        startNormal: prop('startNx') !== undefined ? { x: prop('startNx') as number, y: prop('startNy') as number } : undefined,
+        endNormal: prop('endNx') !== undefined ? { x: prop('endNx') as number, y: prop('endNy') as number } : undefined,
       });
     }
   return out;

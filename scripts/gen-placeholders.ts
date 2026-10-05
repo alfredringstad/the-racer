@@ -240,6 +240,13 @@ function roof(t: TileCtx, style: BuildingStyle) {
         t.rect(0, y + 3, S16, 1, P.blackRoofDark);
       }
       break;
+    case 'stadsbibliotek': // dark ribbed cladding, like the library's louvred roof
+      t.rect(0, 0, S16, S16, P.ribbedRoof);
+      for (let y = 0; y < S16; y += 3) {
+        t.rect(0, y, S16, 1, P.ribbedRoofLight);
+        t.rect(0, y + 2, S16, 1, P.ribbedRoofDark);
+      }
+      break;
     case 'commercial': // flat gravel roof
       t.rect(0, 0, S16, S16, P.flat);
       for (let y = 0; y < S16; y++) for (let x = 0; x < S16; x++) if (hash(x, y, 91) < 0.12) t.px(x, y, P.flatDark);
@@ -254,7 +261,7 @@ function roofDetail(t: TileCtx, style: BuildingStyle, detail: RoofDetail) {
     const [cap, capDark] = {
       residential: [P.roofLight, P.roofDark], church: [P.copperLight, P.copperDark], civic: [P.slateLight, P.slateDark],
       industrial: [P.tinLight, P.tinDark], commercial: [P.paint, P.flatDark], strykjarnet: [P.blackRoofLight, P.blackRoofDark],
-      strykbradan: [P.blackRoofLight, P.blackRoofDark],
+      strykbradan: [P.blackRoofLight, P.blackRoofDark], stadsbibliotek: [P.brutalistLight, P.brutalistDark],
     }[style];
     t.rect(0, 6, S16, 1, cap);
     t.rect(0, 7, S16, 2, cap);
@@ -280,11 +287,11 @@ function roofDetail(t: TileCtx, style: BuildingStyle, detail: RoofDetail) {
 function wallUpper(t: TileCtx, style: BuildingStyle) {
   const eave = {
     residential: P.roofDark, church: P.copperDark, civic: P.slateDark, industrial: P.tinDark, commercial: P.flatDark,
-    strykjarnet: P.blackRoofDark, strykbradan: P.blackRoofDark,
+    strykjarnet: P.blackRoofDark, strykbradan: P.blackRoofDark, stadsbibliotek: P.brutalistDark,
   }[style];
   const body = {
     residential: P.wall, church: P.stone, civic: P.stone, industrial: P.brick, commercial: P.window,
-    strykjarnet: P.plaster, strykbradan: P.plaster,
+    strykjarnet: P.plaster, strykbradan: P.plaster, stadsbibliotek: P.ribbedRoof,
   }[style];
   t.rect(0, 0, S16, S16, body);
   if (style === 'industrial') {
@@ -310,6 +317,16 @@ function wallUpper(t: TileCtx, style: BuildingStyle) {
       t.px(wx + 1, 6, P.carGlass);
     }
     t.rect(0, 14, S16, 1, P.plasterLight); // cornice band
+  } else if (style === 'stadsbibliotek') {
+    // ribbed cladding above a projecting concrete beam, with a few shadowed slits
+    for (let y = 4; y < 12; y += 3) {
+      t.rect(0, y, S16, 1, P.ribbedRoofLight);
+      t.rect(0, y + 2, S16, 1, P.ribbedRoofDark);
+    }
+    t.rect(0, 12, S16, 4, P.brutalist);
+    t.rect(0, 12, S16, 1, P.brutalistLight);
+    t.rect(0, 15, S16, 1, P.brutalistDark);
+    for (let x = 3; x < S16; x += 8) t.rect(x, 13, 1, 2, P.brutalistDark); // board-mark joints
   } else if (style === 'commercial') {
     for (let x = 0; x < S16; x += 4) t.rect(x, 3, 1, S16 - 3, P.flatDark);
     t.rect(0, 9, S16, 1, P.flatDark);
@@ -394,6 +411,17 @@ function wallLower(t: TileCtx, facade: Facade) {
       t.rect(10, 3, 5, 7, P.uiText);
       t.rect(11, 4, 3, 5, P.window);
       t.pattern(6, 5, ['.##.', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#', '#ww#'], { '#': P.uiText, w: P.woodDark }); // arched door
+      break;
+    case 'stadsbibliotek': // concrete piers between dark glazed ribbon windows
+      t.rect(0, 0, S16, S16, P.brutalist);
+      t.rect(0, 0, S16, 1, P.brutalistDark); // shadow under the beam
+      t.rect(0, 14, S16, 2, P.brutalistDark); // plinth
+      t.rect(0, 3, S16, 9, P.window);
+      for (const x of [0, 7, 14]) t.rect(x, 2, 2, 12, P.brutalist);
+      for (const x of [1, 8, 15]) t.rect(x, 2, 1, 12, P.brutalistDark);
+      t.rect(2, 3, S16 - 2, 1, P.carGlass);
+      t.rect(0, 7, S16, 1, P.brutalistDark); // transom
+      t.rect(9, 8, 4, 6, P.ribbedRoofDark); // doorway
       break;
     case 'commercial':
       t.rect(0, 0, S16, S16, P.flatDark);
@@ -581,10 +609,10 @@ function gullOlle(t: TileCtx) {
 
 /** Raised platform: concrete slabs with a yellow tactile strip along open edges. */
 function platform(t: TileCtx, mask: number) {
-  t.rect(0, 0, S16, S16, P.concrete);
+  t.rect(0, 0, S16, S16, P.brutalist);
   for (let i = 0; i < S16; i += 8) {
-    t.rect(i, 0, 1, S16, P.concreteDark);
-    t.rect(0, i, S16, 1, P.concreteDark);
+    t.rect(i, 0, 1, S16, P.brutalistDark);
+    t.rect(0, i, S16, 1, P.brutalistDark);
   }
   const edge = (side: number, x: number, y: number, w: number, h: number) => {
     if (mask & side) return;

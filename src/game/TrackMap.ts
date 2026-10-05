@@ -174,7 +174,7 @@ export class TrackMap {
 
     // Night glows: every storefront, and some upper-floor windows.
     const shopGids = new Set(['restaurant', 'cafe', 'bar', 'shop'].map((f) => lowerWallId(f as 'shop') + this.firstgid));
-    const windowGids = new Set((['residential', 'civic', 'commercial', 'industrial', 'strykjarnet', 'strykbradan'] as const).map((st) => upperWallId(st) + this.firstgid));
+    const windowGids = new Set((['residential', 'civic', 'commercial', 'industrial', 'strykjarnet', 'strykbradan', 'stadsbibliotek'] as const).map((st) => upperWallId(st) + this.firstgid));
     const glows: Glow[] = [];
     for (let i = 0; i < this.ground.length; i++) {
       const c = i % this.width;

@@ -60,6 +60,12 @@ export const PALETTE = {
   blackRoof: 0x34333f, // ... and their black roofs
   blackRoofDark: 0x24232d,
   blackRoofLight: 0x504f60,
+  brutalist: 0xb3aa9b, // Stadsbiblioteket: board-marked concrete
+  brutalistDark: 0x8d8478,
+  brutalistLight: 0xcfc7b8,
+  ribbedRoof: 0x4a4540, // ... and its dark ribbed cladding
+  ribbedRoofDark: 0x2f2b28,
+  ribbedRoofLight: 0x6e665d,
   stone: 0xc4beb2,
   stoneDark: 0x948e84,
   brick: 0xa5523f,

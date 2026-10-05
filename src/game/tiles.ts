@@ -18,7 +18,7 @@
 
 export const TILE_SIZE = 16;
 export const TILESET_COLUMNS = 16;
-export const TILESET_ROWS = 16;
+export const TILESET_ROWS = 18;
 
 export const N = 1;
 export const E = 2;
@@ -51,7 +51,7 @@ export const T = {
   PLATFORM: 96,
   BRIDGE_RAIL: 112, // decor, 16 masks (mask 0 unused); not solid, the water beside it already is
   ROAD_ASPHALT_WATER_DIAG: 128, // 4 tiles: like ROAD_ASPHALT_DIAG but water (with a rail) on the cut side
-  ROOF_DETAIL: 132, // 3 kinds (ridge, chimney, skylight) × one tile per building style, see roofDetailId; used on large roofs
+  ROOF_DETAIL: 256, // 3 kinds (ridge, chimney, skylight) × one tile per building style, see roofDetailId; used on large roofs
   BIKE_LANE: 224, // 16 masks, like ROAD_ASPHALT but flush with it: bike lanes beside roads, between road and sidewalk
   BIKE_LANE_DIAG: 240, // 8 tiles: 4 outer-corner cuts with paving on the open side, then the same 4 with grass
   LINDEN: 56, // decor: lime trees along Promenaderna, LINDEN_VARIANTS big 2×2 crowns (TL TR BL BR) in 56–63 and 153–156, then LINDEN_SMALL
@@ -89,8 +89,8 @@ export function diagRoadId(mask: number, asphalt: boolean, isWater: (dc: number,
   return (asphalt ? T.ROAD_ASPHALT_DIAG : T.ROAD_COBBLE_DIAG) + idx;
 }
 
-/** Whole-building styles: pick the roof and upper facade. strykjarnet/strykbradan are the yellow landmark buildings in Industrilandskapet. */
-export const BUILDING_STYLES = ['residential', 'church', 'civic', 'industrial', 'commercial', 'strykjarnet', 'strykbradan'] as const;
+/** Whole-building styles: pick the roof and upper facade. strykjarnet/strykbradan are the yellow landmark buildings in Industrilandskapet, stadsbibliotek the brutalist concrete library. */
+export const BUILDING_STYLES = ['residential', 'church', 'civic', 'industrial', 'commercial', 'strykjarnet', 'strykbradan', 'stadsbibliotek'] as const;
 export type BuildingStyle = (typeof BUILDING_STYLES)[number];
 
 /** Ground-floor facades: one per building style plus storefronts placed from POIs. */

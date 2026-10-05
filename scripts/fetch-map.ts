@@ -165,6 +165,9 @@ export interface VectorRoad {
   bridge?: boolean;
   flatStart?: boolean;
   flatEnd?: boolean;
+  /** Outward normals of the flat ends when they are not square to the street. */
+  startNormal?: Vec;
+  endNormal?: Vec;
   key: string;
   osm: string;
   kind: 'asphalt' | 'cobble';
@@ -608,16 +611,28 @@ function buildMap(cache: Cache) {
   // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
   const waysAtNode = new Map<number, number>();
   for (const w of els) if (w.type === 'way' && w.tags?.highway && (w.tags.highway in ROAD_WIDTH || isBikeWay(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
-  const flatEnd = (w: OsmWay, node: number) => {
-    if ((waysAtNode.get(node) ?? 0) <= 1) return true;
+  // Ends that stop at a dead end, or where every other street there is the other surface, are cut square to the street. Where one
+  // street of the other surface ends in a fork (a cobbled street meeting two asphalt legs), the legs are cut along that street's end
+  // line instead (`normal`, pointing into the other surface), so the surface changes along one straight line.
+  const capAt = (w: OsmWay, node: number): { flat: boolean; normal?: Vec } => {
+    if ((waysAtNode.get(node) ?? 0) <= 1) return { flat: true };
     const others = (roadsAtNode.get(node) ?? []).filter((o) => o !== w);
-    return others.length === 1 && roadKind(others[0]) !== roadKind(w);
+    const diff = others.filter((o) => roadKind(o) !== roadKind(w));
+    if (others.length && diff.length === others.length) return { flat: true };
+    if (diff.length === 1 && others.length >= 2) {
+      const c = diff[0];
+      const line = straightRoad.get(c)!;
+      const [a, b] = c.nodes![0] === node ? [line[0], line[1]] : [line[line.length - 1], line[line.length - 2]];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return { flat: true, normal: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+    }
+    return { flat: false };
   };
   for (const w of roads) {
     const t = w.tags!;
     const kind = roadKind(w);
-    const wayFlatStart = !!w.nodes && flatEnd(w, w.nodes[0]);
-    const wayFlatEnd = !!w.nodes && flatEnd(w, w.nodes[w.nodes.length - 1]);
+    const capStart = w.nodes ? capAt(w, w.nodes[0]) : { flat: false };
+    const capEnd = w.nodes ? capAt(w, w.nodes[w.nodes.length - 1]) : { flat: false };
     const width = ROAD_WIDTH[t.highway];
     // Every road is also painted into `ground` (so every later step still sees a road), but where that covers open ground the emitted
     // tile is the paving/grass underneath (`vecRoad`), and the game strokes the road from the centreline in the `roadshapes` layer.
@@ -627,7 +642,14 @@ function buildMap(cache: Cache) {
     for (const [ri, run] of runs.entries()) {
       // Tile bridges end square (no chamfered corner tiles) so the approach road or lane meets the deck cleanly.
       const tileBridge = !!t.bridge && !run.oblique;
-      const caps = { flatStart: tileBridge || (ri === 0 && wayFlatStart), flatEnd: tileBridge || (ri === runs.length - 1 && wayFlatEnd) };
+      const first = ri === 0;
+      const last = ri === runs.length - 1;
+      const caps = {
+        flatStart: tileBridge || (first && capStart.flat),
+        flatEnd: tileBridge || (last && capEnd.flat),
+        ...(first && capStart.normal ? { startNormal: capStart.normal } : {}),
+        ...(last && capEnd.normal ? { endNormal: capEnd.normal } : {}),
+      };
       strokeLine(ground, run.pts, width, (c, r) => {
         const before = ground.get(c, r);
         if (kind === 'cobble' && before === 'asphalt') return; // a cobbled street ends flush against an asphalt road instead of poking into it
@@ -1310,7 +1332,7 @@ function buildMap(cache: Cache) {
     return [...groups.values()];
   })();
   const squareIndex = new ShapeIndex([], [], squareAreas);
-  const vectorRoadIndex = new ShapeIndex(vectorRoads.map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, points: v.points.map(([x, y]) => ({ x, y })) })), [], squareAreas);
+  const vectorRoadIndex = new ShapeIndex(vectorRoads.map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, startNormal: v.startNormal && { x: v.startNormal[0], y: v.startNormal[1] }, endNormal: v.endNormal && { x: v.endNormal[0], y: v.endNormal[1] }, points: v.points.map(([x, y]) => ({ x, y })) })), [], squareAreas);
   const roadPixel = (x: number, y: number) =>
     tileRoadPixel((c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? undefined : groundIds[r * cols + c]), x, y) || vectorRoadIndex.contains(x, y);
   const markings = buildMarkings(markingRoads, specialNodes, METRES_PER_TILE / TILE_SIZE, roadPixel).filter((mk) =>
@@ -1819,6 +1841,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               ...(road.bridge ? [{ name: 'bridge', type: 'bool', value: true }] : []),
               ...(road.flatStart ? [{ name: 'flatStart', type: 'bool', value: true }] : []),
               ...(road.flatEnd ? [{ name: 'flatEnd', type: 'bool', value: true }] : []),
+              ...(road.startNormal ? [{ name: 'startNx', type: 'float', value: road.startNormal[0] }, { name: 'startNy', type: 'float', value: road.startNormal[1] }] : []),
+              ...(road.endNormal ? [{ name: 'endNx', type: 'float', value: road.endNormal[0] }, { name: 'endNy', type: 'float', value: road.endNormal[1] }] : []),
             ],
           };
         }),
@@ -2001,6 +2025,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
     commercial: PALETTE.flat,
     strykjarnet: PALETTE.plaster,
     strykbradan: PALETTE.plaster,
+    stadsbibliotek: PALETTE.brutalist,
   };
   const storefront: Partial<Record<Facade, number>> = {
     restaurant: PALETTE.awningRed,
