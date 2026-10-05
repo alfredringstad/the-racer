@@ -8,7 +8,7 @@ import { BuildingEdges } from './BuildingEdges';
 import { RoadEdges } from './RoadEdges';
 import { GroundShapes } from './GroundShapes';
 import { VectorOverlay } from './VectorOverlay';
-import { ShapeIndex, islandsOfMap, shapesOfMap } from './ShapeIndex';
+import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from './ShapeIndex';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
 /** Chunk edge in tiles. Only chunks near the camera exist as Phaser tilemaps. */
@@ -155,7 +155,7 @@ export class TrackMap {
     this.roadEdges = new RoadEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.groundShapes = new GroundShapes(scene, data, this.ground, this.firstgid, this.width, this.height);
-    this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data));
+    this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
     this.vectorOverlay = new VectorOverlay(scene, this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
     for (let i = 0; i < this.surfaces.length; i++) {

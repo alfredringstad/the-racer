@@ -125,6 +125,16 @@ function splitOblique(line: Vec[], allTiles: boolean): { oblique: boolean; pts: 
   return [{ oblique: !allTiles && line.length > 1, pts: line }];
 }
 
+/** A square or car park (cobble or asphalt polygon ring); rings of one `group` are an outer boundary plus holes, filled even-odd. */
+export interface SquareShape {
+  kind: 'asphalt' | 'cobble';
+  group: string;
+  key: string;
+  parking: boolean;
+  /** Ring in map pixels, not closed. */
+  points: Vec[];
+}
+
 /** A splitter island in the middle of a roundabout approach: a pointed paving polygon carved out of the road, in map pixels. */
 export interface RoadIsland {
   key: string;
@@ -430,6 +440,10 @@ function buildMap(cache: Cache) {
   // Paint order: later passes win. The same outlines are kept (`areaShapes`) for the game, which draws the grass/paving/water
   // boundary from them at pixel resolution instead of as a staircase of tiles.
   const areaShapes: AreaShape[] = [];
+  // Squares and car parks are kept as outlines too (`squareShapes`, drawn by the game at pixel resolution); their cells are still
+  // painted into `ground` (so later steps see them), but where that covers paving or grass the emitted tile is what was underneath (`vecArea`).
+  const squareShapes: SquareShape[] = [];
+  const vecArea = new Grid<'paving' | 'grass' | undefined>(cols, rows, undefined);
   const keepShape = (el: OsmElement, kind: AreaShape['kind']) => {
     const rings = ringsOf(el);
     rings.forEach((ring, i) => {
@@ -463,7 +477,22 @@ function buildMap(cache: Cache) {
     if (isParking) kind = 'asphalt';
     else if (isSquare) kind = COBBLE_SURFACES.has(tag(el, 'surface') ?? 'sett') ? 'cobble' : 'asphalt';
     if (!kind) continue;
-    fillArea(el, kind);
+    {
+      const rings = ringsOf(el);
+      if (rings.length) {
+        fillRings(ground, rings, (c, r) => {
+          const before = ground.get(c, r);
+          if (before === 'paving' || before === 'grass') vecArea.set(c, r, before);
+          ground.set(c, r, kind);
+        });
+        rings.forEach((ring, i) => {
+          const xs = ring.map(([x]) => x);
+          const ys = ring.map(([, y]) => y);
+          if (Math.max(...xs) < 0 || Math.min(...xs) > cols || Math.max(...ys) < 0 || Math.min(...ys) > rows) return;
+          squareShapes.push({ kind: kind as 'asphalt' | 'cobble', group: `${el.type}/${el.id}`, key: `square:${el.type}/${el.id}#${i}`, parking: isParking, points: ring.slice(0, -1).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+        });
+      }
+    }
     // Every car park and every asphalt square is a lot the editor can say yes or no to for painted stalls.
     const rings = ringsOf(el);
     if (!rings.length || (!isParking && kind !== 'asphalt')) continue;
@@ -1050,9 +1079,9 @@ function buildMap(cache: Cache) {
           return o === 'paving' || o === 'grass' ? o : undefined;
         };
         id = bikeLaneId((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0), open);
-      } else if (isRoad(g) && vecRoad.get(c, r)) {
-        // Under a vector road: the open ground it covers; the game strokes the road itself.
-        id = vecRoad.get(c, r) === 'grass' ? (hash(c, r, 1) < 0.08 ? T.GRASS_FLOWERS : T.GRASS) : T.PAVING;
+      } else if (isRoad(g) && (vecRoad.get(c, r) || vecArea.get(c, r))) {
+        // Under a vector road or square: the open ground it covers; the game draws the road or square itself.
+        id = (vecRoad.get(c, r) ?? vecArea.get(c, r)) === 'grass' ? (hash(c, r, 1) < 0.08 ? T.GRASS_FLOWERS : T.GRASS) : T.PAVING;
       } else if (isRoad(g)) {
         // Off-map counts as road so streets run off the edge without a curb.
         const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
@@ -1192,7 +1221,17 @@ function buildMap(cache: Cache) {
     .filter((w) => w.nodes?.length === w.geometry.length)
     .map((w) => ({ id: w.id, nodes: w.nodes!, points: w.geometry.map((p) => px(toTile(p))), tags: w.tags!, widthPx: ROAD_WIDTH[w.tags!.highway] * TILE_SIZE }));
   // Road as drawn, pixel-exact: diagonal-cut edge tiles are road only on their road side.
-  const vectorRoadIndex = new ShapeIndex(vectorRoads.map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, points: v.points.map(([x, y]) => ({ x, y })) })));
+  const squareAreas = (() => {
+    const groups = new Map<string, { kind: string; rings: { x: number; y: number }[][] }>();
+    for (const q of squareShapes) {
+      const k = `${q.kind}:${q.group}`;
+      if (!groups.has(k)) groups.set(k, { kind: q.kind, rings: [] });
+      groups.get(k)!.rings.push(q.points.map(([x, y]) => ({ x, y })));
+    }
+    return [...groups.values()];
+  })();
+  const squareIndex = new ShapeIndex([], [], squareAreas);
+  const vectorRoadIndex = new ShapeIndex(vectorRoads.map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, points: v.points.map(([x, y]) => ({ x, y })) })), [], squareAreas);
   const roadPixel = (x: number, y: number) =>
     tileRoadPixel((c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? undefined : groundIds[r * cols + c]), x, y) || vectorRoadIndex.contains(x, y);
   const markings = buildMarkings(markingRoads, specialNodes, METRES_PER_TILE / TILE_SIZE, roadPixel).filter((mk) =>
@@ -1220,10 +1259,13 @@ function buildMap(cache: Cache) {
     }
     const cs = lot.cells.map((p) => p[0]);
     const rs = lot.cells.map((p) => p[1]);
+    // Open lot ground: plain asphalt of this lot that no road, bike lane or decor covers, and wholly inside the lot's outline
+    // (the game draws the lot from the polygon, so a tile cell may stick out over its edge).
     const free = (c: number, r: number) => {
-      if (c < 0 || r < 0 || c >= cols || r >= rows || lotAt.get(c, r) !== i || roadStroked.get(c, r)) return false;
-      const id = groundIds[r * cols + c];
-      return id >= T.ROAD_ASPHALT && id < T.ROAD_ASPHALT + 16 && decorIds[r * cols + c] < 0;
+      if (c < 0 || r < 0 || c >= cols || r >= rows || lotAt.get(c, r) !== i || roadStroked.get(c, r) || laneVector.get(c, r)) return false;
+      if (ground.get(c, r) !== 'asphalt' || decorIds[r * cols + c] >= 0) return false;
+      const [x0, y0, x1, y1] = [c * TILE_SIZE + 1, r * TILE_SIZE + 1, (c + 1) * TILE_SIZE - 1, (r + 1) * TILE_SIZE - 1];
+      return [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([x, y]) => squareIndex.kindAt(x, y) === 'asphalt');
     };
     const lay = layoutLot({
       key: `${lot.el.type}/${lot.el.id}`,
@@ -1262,7 +1304,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, squareShapes };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1335,8 +1377,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 16,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + 2,
+    nextlayerid: 17,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1757,6 +1799,37 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'key', type: 'string', value: isl.key },
               { name: 'rule', type: 'string', value: 'road.island' },
               { name: 'osm', type: 'string', value: isl.osm },
+            ],
+          };
+        }),
+      },
+      {
+        // Squares and car parks as polygons; the game draws them at pixel resolution (cobble or asphalt with a curb).
+        id: 16,
+        name: 'squareshapes',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.squareShapes.map((sq: SquareShape, i) => {
+          const [o] = sq.points;
+          return {
+            id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + 2 + i,
+            name: '',
+            type: sq.kind,
+            x: o[0],
+            y: o[1],
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polygon: sq.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: sq.key },
+              { name: 'rule', type: 'string', value: sq.parking ? 'area.parking' : 'area.square' },
+              { name: 'group', type: 'string', value: sq.group },
             ],
           };
         }),

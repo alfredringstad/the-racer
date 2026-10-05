@@ -52,12 +52,70 @@ function pointInPolygon(pts: { x: number; y: number }[], x: number, y: number) {
   return inside;
 }
 
+/** A square or car park: one or more rings (outer boundary plus holes, even-odd) of one kind, absolute map px. */
+export interface AreaSource {
+  kind: string;
+  rings: { x: number; y: number }[][];
+}
+
+export interface Area {
+  kind: string;
+  /** Flat x0, y0, x1, y1 per edge. */
+  edges: number[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Even-odd scanline fill of the area inside the window [x0, x0 + w) × [y0, y0 + h): calls `set(x, y)` (window-relative) for every pixel centre inside. */
+export function fillArea(area: Area, x0: number, y0: number, w: number, h: number, set: (x: number, y: number) => void) {
+  const rows = [Math.max(0, Math.floor(area.minY - y0)), Math.min(h - 1, Math.ceil(area.maxY - y0))];
+  const edges: number[] = [];
+  for (let i = 0; i < area.edges.length; i += 4) {
+    const lo = Math.min(area.edges[i + 1], area.edges[i + 3]);
+    const hi = Math.max(area.edges[i + 1], area.edges[i + 3]);
+    if (hi >= y0 && lo <= y0 + h) edges.push(area.edges[i], area.edges[i + 1], area.edges[i + 2], area.edges[i + 3]);
+  }
+  for (let y = rows[0]; y <= rows[1]; y++) {
+    const py = y0 + y + 0.5;
+    const xs: number[] = [];
+    for (let i = 0; i < edges.length; i += 4) {
+      const [ax, ay, bx, by] = [edges[i], edges[i + 1], edges[i + 2], edges[i + 3]];
+      if (ay > py !== by > py) xs.push(ax + ((py - ay) * (bx - ax)) / (by - ay));
+    }
+    if (xs.length < 2) continue;
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const xa = Math.max(0, Math.ceil(xs[k] - 0.5 - x0));
+      const xb = Math.min(w - 1, Math.floor(xs[k + 1] - 0.5 - x0));
+      for (let x = xa; x <= xb; x++) set(x, y);
+    }
+  }
+}
+
 export class ShapeIndex {
   readonly segments: Segment[] = [];
   readonly islands: Island[];
+  readonly areas: Area[] = [];
   private readonly buckets = new Map<string, number[]>();
+  private readonly areaBuckets = new Map<string, number[]>();
 
-  constructor(shapes: ShapeSource[], islands: { x: number; y: number }[][] = []) {
+  constructor(shapes: ShapeSource[], islands: { x: number; y: number }[][] = [], areas: AreaSource[] = []) {
+    for (const a of areas) {
+      const edges: number[] = [];
+      for (const ring of a.rings) for (let i = 0; i < ring.length; i++) edges.push(ring[i].x, ring[i].y, ring[(i + 1) % ring.length].x, ring[(i + 1) % ring.length].y);
+      const all = a.rings.flat();
+      if (!all.length) continue;
+      const area: Area = { kind: a.kind, edges, minX: Math.min(...all.map((p) => p.x)), minY: Math.min(...all.map((p) => p.y)), maxX: Math.max(...all.map((p) => p.x)), maxY: Math.max(...all.map((p) => p.y)) };
+      const id = this.areas.push(area) - 1;
+      for (let cy = Math.floor(area.minY / CELL); cy <= Math.floor(area.maxY / CELL); cy++)
+        for (let cx = Math.floor(area.minX / CELL); cx <= Math.floor(area.maxX / CELL); cx++) {
+          const k = `${cx},${cy}`;
+          if (!this.areaBuckets.has(k)) this.areaBuckets.set(k, []);
+          this.areaBuckets.get(k)!.push(id);
+        }
+    }
     this.islands = islands.map((points) => ({
       points,
       minX: Math.min(...points.map((p) => p.x)),
@@ -90,7 +148,33 @@ export class ShapeIndex {
   }
 
   get any() {
-    return this.segments.length > 0;
+    return this.segments.length > 0 || this.areas.length > 0;
+  }
+
+  /** Areas whose bounding boxes touch the rectangle. */
+  nearAreas(x0: number, y0: number, x1: number, y1: number): Area[] {
+    const out = new Set<number>();
+    for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++)
+      for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (const i of this.areaBuckets.get(`${cx},${cy}`) ?? []) out.add(i);
+    return [...out].map((i) => this.areas[i]).filter((a) => a.maxX >= x0 && a.minX <= x1 && a.maxY >= y0 && a.minY <= y1);
+  }
+
+  /** Kind of the square or car park covering the point (asphalt wins over cobble), if any. */
+  private areaKindAt(x: number, y: number): string | undefined {
+    let best: string | undefined;
+    for (const i of this.areaBuckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
+      const a = this.areas[i];
+      if (x < a.minX || x > a.maxX || y < a.minY || y > a.maxY) continue;
+      let inside = false;
+      for (let k = 0; k < a.edges.length; k += 4) {
+        const [ax, ay, bx, by] = [a.edges[k], a.edges[k + 1], a.edges[k + 2], a.edges[k + 3]];
+        if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) inside = !inside;
+      }
+      if (!inside) continue;
+      if (a.kind === 'asphalt') return a.kind;
+      best = a.kind;
+    }
+    return best;
   }
 
   /** Segments whose bucket cells touch the rectangle (a superset of those that reach it). */
@@ -116,6 +200,10 @@ export class ShapeIndex {
       if (segmentDist(s, x, y) > s.half) continue;
       if (s.kind === 'asphalt') return s.kind;
       if (!best || (best === 'lane' && s.kind === 'cobble')) best = s.kind;
+    }
+    if (this.areas.length && best !== 'asphalt') {
+      const a = this.areaKindAt(x, y);
+      if (a === 'asphalt' || (a && !best) || (a === 'cobble' && best === 'lane')) return a;
     }
     return best;
   }
@@ -157,4 +245,16 @@ export function shapesOfMap(map: { layers: { name: string; objects?: { x: number
 /** Splitter island polygons from a Tiled map's `islands` object layer. */
 export function islandsOfMap(map: { layers: { name: string; objects?: { x: number; y: number; polygon?: { x: number; y: number }[] }[] }[] }): { x: number; y: number }[][] {
   return (map.layers.find((l) => l.name === 'islands')?.objects ?? []).filter((o) => o.polygon).map((o) => o.polygon!.map((p) => ({ x: o.x + p.x, y: o.y + p.y })));
+}
+
+/** Squares and car parks from a Tiled map's `squareshapes` layer (rings of one `group` form one area). */
+export function areasOfMap(map: { layers: { name: string; objects?: { x: number; y: number; type: string; polygon?: { x: number; y: number }[]; properties?: { name: string; value: unknown }[] }[] }[] }): AreaSource[] {
+  const groups = new Map<string, AreaSource>();
+  for (const o of map.layers.find((l) => l.name === 'squareshapes')?.objects ?? []) {
+    if (!o.polygon || o.polygon.length < 3) continue;
+    const key = `${o.type}:${(o.properties?.find((p) => p.name === 'group')?.value as string | undefined) ?? o.x + ',' + o.y}`;
+    if (!groups.has(key)) groups.set(key, { kind: o.type, rings: [] });
+    groups.get(key)!.rings.push(o.polygon.map((p) => ({ x: o.x + p.x, y: o.y + p.y })));
+  }
+  return [...groups.values()];
 }

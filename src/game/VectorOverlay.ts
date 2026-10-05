@@ -1,6 +1,6 @@
 import { PALETTE } from './palette';
 import { isBikeLaneId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS } from './tiles';
-import { ShapeIndex, segmentDist } from './ShapeIndex';
+import { ShapeIndex, fillArea, segmentDist } from './ShapeIndex';
 
 /**
  * Roads and bike lanes that run at an angle to the tile grid. Tiles can only draw them as a staircase, so the generator
@@ -77,7 +77,8 @@ export class VectorOverlay {
     const pw = w + 2 * pm;
     const ph = h + 2 * pm;
     const ids = this.shapes.near(x0 - pm, y0 - pm, x0 + w + pm, y0 + h + pm);
-    if (!ids.size) return undefined;
+    const areas = this.shapes.nearAreas(x0 - pm, y0 - pm, x0 + w + pm, y0 + h + pm);
+    if (!ids.size && !areas.length) return undefined;
 
     // Cover per pixel (with a margin for the curb search). Lanes first, then cobble, then asphalt over them.
     const cover = new Uint8Array(pw * ph);
@@ -100,6 +101,15 @@ export class VectorOverlay {
             if (s.bridge) deck[ci] = 1;
             any = true;
           }
+    }
+    // Squares and car parks.
+    for (const a of areas) {
+      const level = COVER.findIndex((c) => c.kind === a.kind) + 1;
+      if (!level) continue;
+      fillArea(a, x0 - pm, y0 - pm, pw, ph, (x, y) => {
+        if (cover[y * pw + x] < level) cover[y * pw + x] = level;
+        any = true;
+      });
     }
     if (!any) return undefined;
 
