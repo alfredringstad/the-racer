@@ -122,8 +122,11 @@ at depth 0.3; where the cut exposes ground it takes the open neighbour tile's te
 `OMIT_BUILDINGS` in `scripts/fetch-map.ts` drops OSM buildings that block passages open in reality
 (the gatehouse between Strykjärnet and Strykbrädan).
 
-`GroundEdges` (src/game/GroundEdges.ts) smooths grass/water/paving staircases: each kind's tile mask is blurred, every pixel takes the
-kind with most weight, and only changed pixels are drawn (per-chunk canvas, depth 0.26; roads and buildings are left alone).
+`GroundShapes` (src/game/GroundShapes.ts) draws the grass/paving/water boundary from the OSM outlines (layer `areashapes`: one polygon per
+ring, `group` = the OSM element, even-odd) instead of the tile staircase: per chunk the polygons are scanline-rasterised, and in tiles where
+two of the three kinds meet each pixel takes the kind the polygons say (water over grass over paving), but only a kind a neighbouring tile
+has and only within `BAND` px of it, so tile-level decisions not from the polygons (carved sidewalks, bridge decks) survive. Tiles with
+water are redrawn whole, with the stone quay edge and its shadow along north-facing shores. Per-chunk canvas at depth 0.26.
 `fetch-map` also tidies the data: building outlines lose 1-tile spikes and gain 1-tile dents fill-ins, tiny road components are
 removed, and small asphalt patches inside cobble squares become cobble.
 

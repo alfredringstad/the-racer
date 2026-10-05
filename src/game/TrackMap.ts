@@ -6,7 +6,7 @@ import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signal
 import { SURFACES } from './surfaces';
 import { BuildingEdges } from './BuildingEdges';
 import { RoadEdges } from './RoadEdges';
-import { GroundEdges } from './GroundEdges';
+import { GroundShapes } from './GroundShapes';
 import { VectorOverlay } from './VectorOverlay';
 import { ShapeIndex, shapesOfMap } from './ShapeIndex';
 
@@ -114,7 +114,7 @@ export class TrackMap {
   private readonly surfaces: Uint8Array;
   private readonly roadEdges: RoadEdges;
   private readonly buildingEdges: BuildingEdges;
-  private readonly groundEdges: GroundEdges;
+  private readonly groundShapes: GroundShapes;
   /** Roads and bike lanes at an angle to the grid, drawn as vectors (see VectorOverlay). */
   readonly shapes: ShapeIndex;
   private readonly vectorOverlay: VectorOverlay;
@@ -154,7 +154,7 @@ export class TrackMap {
 
     this.roadEdges = new RoadEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
-    this.groundEdges = new GroundEdges(scene, this.ground, this.firstgid, this.width, this.height);
+    this.groundShapes = new GroundShapes(scene, data, this.ground, this.firstgid, this.width, this.height);
     this.shapes = new ShapeIndex(shapesOfMap(data));
     this.vectorOverlay = new VectorOverlay(scene, this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
@@ -374,7 +374,7 @@ export class TrackMap {
       chunk.objects.push(edges);
       chunk.textures.push(`road-edges-${cx}-${cy}`);
     }
-    const gEdges = this.groundEdges.drawChunk(`ground-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    const gEdges = this.groundShapes.drawChunk(`ground-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
     if (gEdges) {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
