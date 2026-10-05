@@ -275,7 +275,9 @@ export class TrackMap {
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
     if (!this.shapes.any) return tile;
-    if (tile === 'water') return this.shapes.bridgeAt(x, y) ? 'asphalt' : tile; // the deck of an oblique bridge
+    if (tile === 'water') return this.shapes.bridgeAt(x, y) || this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile; // the deck of an oblique bridge
+    // A bike path that squeezes past a wall or the quay stays drivable along its centreline (the tile grid is coarser than the path).
+    if (tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
     return tile === 'paving' || tile === 'grass' ? (this.vectorSurface(x, y) ?? tile) : tile;
   }
 

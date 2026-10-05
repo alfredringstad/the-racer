@@ -208,6 +208,15 @@ export class ShapeIndex {
     return best;
   }
 
+  /** Whether the point is within `core` px of a bike lane's centreline: a path that squeezes between water and a wall stays drivable. */
+  laneCoreAt(x: number, y: number, core = 10): boolean {
+    for (const i of this.buckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
+      const s = this.segments[i];
+      if (s.kind === 'lane' && segmentDist(s, x, y) <= Math.min(s.half, core)) return true;
+    }
+    return false;
+  }
+
   /** Whether the point is on the deck of an oblique bridge. */
   bridgeAt(x: number, y: number): boolean {
     if (this.islands.length && this.inIsland(x, y)) return false;

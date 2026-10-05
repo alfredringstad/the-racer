@@ -756,6 +756,7 @@ function buildMap(cache: Cache) {
   // staircase of tiles, so they are emitted as polylines (layer `lanes`) and the game strokes them at pixel resolution; their
   // cells stay open ground underneath (and are remembered in `laneVector` so trees and lamps keep off them).
   let bikeLaneTiles = 0;
+  let passageTiles = 0;
   const lanes: VectorLane[] = [];
   const laneVector = new Grid<boolean>(cols, rows, false);
   const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
@@ -786,13 +787,23 @@ function buildMap(cache: Cache) {
         continue;
       }
       strokeLine(ground, run.pts, width, (c, r) => laneVector.set(c, r, true));
+      // A bike path whose centreline runs through a building is a passage (arcade, gate): open the building tiles along it.
+      for (const [x, y] of samplePolyline(run.pts, 0.5)) {
+        if (ground.get(Math.floor(x), Math.floor(y)) !== 'building') continue;
+        strokeLine(ground, [[x, y], [x, y]], 2, (c, r) => {
+          if (ground.get(c, r) !== 'building') return;
+          ground.set(c, r, 'paving');
+          buildingAt.set(c, r, -1);
+          passageTiles++;
+        });
+      }
       // A lane that simply stops (nothing else touches its end node) ends square.
       const flatStart = !!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1;
       const flatEnd = !!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1;
       lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
     }
   });
-  console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors`);
+  console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors, ${passageTiles} building tiles opened as passages`);
 
   // Remove isolated road/asphalt specks: find connected components of road tiles and remove those smaller than threshold.
   // This eliminates floating asphalt blocks in cobble squares from small OSM ways (service roads, parking aisles, etc).

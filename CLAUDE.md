@@ -139,6 +139,9 @@ street, and mixing tile and vector runs of one way gave mismatched ends and chev
 (after straightening; bike ways also simplified, `splitOblique` = whole way) as a centreline polyline with `widthPx` to the `roadshapes` layer
 (`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` where the street continues as another surface) or
 the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Axis-aligned bridges stay tile-based (deck and tile railings), and so do cells where a road crosses water.
+Bike paths: a path whose centreline runs through a building opens the building tiles along it (passage); a path that squeezes past a
+wall or the quay stays drivable within 10 px of its centreline (`ShapeIndex.laneCoreAt`, used by `TrackMap.surfaceAt`), because the tile
+grid is coarser than the path. Dead-end streets and lanes end square (`flatStart`/`flatEnd`); tile bridges and tile lanes are square-ended too.
 Squares and car parks (`place=square`, pedestrian areas, `amenity=parking`) are vector areas too: their outlines go to the `squareshapes`
 layer (`kind` asphalt/cobble via `type`, rings of one `group` filled even-odd, rule `area.square`/`area.parking`), the cells are still
 painted into `ground` (so stalls, lots and tidying work on tiles) but emit the paving/grass under them (`vecArea`), and the overlay fills the
