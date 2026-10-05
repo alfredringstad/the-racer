@@ -32,6 +32,11 @@ const PASS_DONE = 12;
 const PASS_GIVE_UP = 6;
 /** How far from the kerb (px) cyclists ride, on the right-hand side of the road. */
 const KERB_GAP = 10;
+/** A bike lane counts as belonging to a road if it starts within this many px of the road's edge; px/s riders move sideways onto it. */
+const LANE_REACH = 14;
+const LANE_SWING = 30;
+/** Furthest (px) beyond the road's edge a lane is looked for. */
+const LANE_SEARCH = 40;
 /** Riders ease onto their line at up to this multiple of their speed, which rounds off corners. */
 const STEER = 1.4;
 /** How far ahead (px) a cyclist looks for things to brake for. */
@@ -85,6 +90,8 @@ interface Cyclist {
   passing?: Cyclist;
   passTime: number;
   shift: number;
+  /** Sideways offset (px) from the centreline, to the right: the usual kerb line, or the middle of a bike lane beside the road. */
+  lane: number;
   down: number;
   bell: number;
   pedal: number;
@@ -147,9 +154,32 @@ export class CyclistTraffic {
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const dx = (b.x - a.x) / len;
     const dy = (b.y - a.y) / len;
-    const off = Math.max(4, st.half - KERB_GAP) - c.shift;
+    const off = c.lane - c.shift;
     // Right of travel on screen (y down) is (-dy, dx).
     return { x: a.x + dx * c.t - dy * off, y: a.y + dy * c.t + dx * off, dx, dy };
+  }
+
+  /** Where a rider wants to be across the road: the middle of a bike lane just outside the road's edge if there is one, else the kerb line. */
+  private laneTarget(c: Cyclist): number {
+    const st = this.streets[c.street];
+    const kerb = Math.max(4, st.half - KERB_GAP);
+    if (!this.track || c.rebel) return kerb;
+    const a = st.pts[c.from];
+    const b = st.pts[c.to];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const dx = (b.x - a.x) / len;
+    const dy = (b.y - a.y) / len;
+    const px = a.x + dx * Math.min(c.t, len);
+    const py = a.y + dy * Math.min(c.t, len);
+    let start = -1;
+    for (let o = st.half - 4; o <= st.half + LANE_SEARCH; o += 2) {
+      const lane = this.track.bikeLaneAt(px - dy * o, py + dx * o);
+      if (lane && start < 0) {
+        if (o > st.half + LANE_REACH) return kerb;
+        start = o;
+      } else if (!lane && start >= 0) return (start + o - 2) / 2;
+    }
+    return start >= 0 ? start + 2 : kerb;
   }
 
   private segLen(c: Cyclist) {
@@ -224,6 +254,7 @@ export class CyclistTraffic {
         rebel,
         redRunner: this.rand() < RED_RUNNER_SHARE,
         shift: 0,
+        lane: Math.max(4, this.streets[s].half - KERB_GAP),
         down: 0,
         bell: 0,
         pedal: 0,
@@ -337,6 +368,7 @@ export class CyclistTraffic {
       c.bell = BELL_COOLDOWN;
       this.say(c, 'PLING!');
     }
+    c.lane += Phaser.Math.Clamp(this.laneTarget(c) - c.lane, -LANE_SWING * dt, LANE_SWING * dt);
     this.overtake(c, ahead.rider, player, dt);
     // Slow to a stop a few px short of whatever is ahead.
     const vMax = Math.min(c.cruise, Math.max(0, ahead.d - 8) * 3);

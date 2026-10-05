@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
-import { lowerWallId, surfaceOfTileId, T, TILE_SIZE, upperWallId, waterDiagWater, type Surface } from './tiles';
+import { isBikeLaneId, lowerWallId, surfaceOfTileId, T, TILE_SIZE, upperWallId, waterDiagWater, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
 import { BuildingEdges } from './BuildingEdges';
 import { RoadEdges } from './RoadEdges';
 import { GroundEdges } from './GroundEdges';
+import { BikeLaneEdges } from './BikeLaneEdges';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
 /** Chunk edge in tiles. Only chunks near the camera exist as Phaser tilemaps. */
@@ -113,6 +114,7 @@ export class TrackMap {
   private readonly roadEdges: RoadEdges;
   private readonly buildingEdges: BuildingEdges;
   private readonly groundEdges: GroundEdges;
+  private readonly bikeLaneEdges: BikeLaneEdges;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -150,6 +152,7 @@ export class TrackMap {
     this.roadEdges = new RoadEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.groundEdges = new GroundEdges(scene, this.ground, this.firstgid, this.width, this.height);
+    this.bikeLaneEdges = new BikeLaneEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
     for (let i = 0; i < this.surfaces.length; i++) {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
@@ -267,6 +270,13 @@ export class TrackMap {
     return SURFACE_LIST[this.surfaces[r * this.width + c]];
   }
 
+  /** Is there a bike lane tile at this pixel? */
+  bikeLaneAt(x: number, y: number) {
+    const c = Math.floor(x / TILE_SIZE);
+    const r = Math.floor(y / TILE_SIZE);
+    return c >= 0 && r >= 0 && c < this.width && r < this.height && isBikeLaneId(this.ground[r * this.width + c] - this.firstgid);
+  }
+
   onRailsAt(x: number, y: number) {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
@@ -355,6 +365,11 @@ export class TrackMap {
     if (gEdges) {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
+    }
+    const laneEdges = this.bikeLaneEdges.drawChunk(`lane-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    if (laneEdges) {
+      chunk.objects.push(laneEdges);
+      chunk.textures.push(`lane-edges-${cx}-${cy}`);
     }
     const bEdges = this.buildingEdges.drawChunk(`building-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
     if (bEdges) {

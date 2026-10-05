@@ -8,9 +8,9 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { diagRoadId, E, N, S, T, W, isBikeLaneId, roadPixel, surfaceOfTileId } from '../game/tiles';
+import { bikeLaneId, diagRoadId, E, N, S, T, W, isBikeLaneId, roadPixel, surfaceOfTileId } from '../game/tiles';
 
-export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground';
+export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground' | 'parking';
 export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
 
 /** Why a correction was made. This is what makes the log analysable. */
@@ -51,7 +51,7 @@ export interface Edit {
   add?: { type: string; at: LatLon; props: Record<string, PropValue>; /** further points, for polyline objects such as zebra crossings: `at` is the first point */ line?: LatLon[] };
   /** paint (layer `ground`): a stroke of ground through these points, `width` tiles wide (default 1): sidewalks, straightened roads. */
   paint?: { tile: PaintTile; points: LatLon[]; width?: number };
-  /** set: properties to change on the target. */
+  /** set: properties to change on the target. On a `parking` lot, `slots: true|false` says whether it gets painted stalls (read by fetch-map, which regenerates them). */
   set?: Record<string, PropValue>;
   reason: EditReason;
   note?: string;
@@ -172,7 +172,13 @@ function retile(data: number[], width: number, cells: Iterable<[number, number]>
           const road = (dc: number, dr: number) => c + dc < 0 || r + dr < 0 || c + dc >= width || r + dr >= height || !!roadKind(id(c + dc, r + dr)) || isBikeLaneId(id(c + dc, r + dr));
           const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
           const water = (dc: number, dr: number) => c + dc >= 0 && r + dr >= 0 && c + dc < width && r + dr < height && isWaterId(id(c + dc, r + dr));
-          if (bike) data[r * width + c] = T.BIKE_LANE + mask + 1;
+          if (bike) {
+            const open = (dc: number, dr: number) => {
+              const o = c + dc >= 0 && r + dr >= 0 && c + dc < width && r + dr < height ? id(c + dc, r + dr) : -1;
+              return o === T.PAVING ? 'paving' : o === T.GRASS || o === T.GRASS_FLOWERS ? 'grass' : undefined;
+            };
+            data[r * width + c] = bikeLaneId(mask, open) + 1;
+          }
           else data[r * width + c] = (diagRoadId(mask, kind === 'asphalt', water) ?? (kind === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask) + 1;
         } else if (isWaterId(here)) data[r * width + c] = (r === 0 || isWaterId(id(c, r - 1)) || deck.has((r - 1) * width + c) || surfaceOfTileId(id(c, r - 1)) === 'building' ? T.WATER : T.WATER_SHORE) + 1;
       }

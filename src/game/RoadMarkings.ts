@@ -2,14 +2,15 @@ import Phaser from 'phaser';
 import { PALETTE, hex } from './palette';
 import { roadPixel } from './tiles';
 import { prop, type TiledMap } from './TrackMap';
-import { drawDashed, fillPolygon, thickSegment, type Plot, type Pt } from './polyline';
+import { drawDashed, drawLine, fillPolygon, thickSegment, type Plot, type Pt } from './polyline';
 
 type Mark =
   | { kind: 'line'; points: Pt[]; dash: number; gap: number; style: string }
   | { kind: 'stop'; points: Pt[]; width: number }
   | { kind: 'giveway'; points: Pt[]; towards: Pt }
   | { kind: 'zebra'; points: Pt[]; depth: number }
-  | { kind: 'arrow'; at: Pt; angle: number; turn: string };
+  | { kind: 'arrow'; at: Pt; angle: number; turn: string }
+  | { kind: 'slots'; points: Pt[]; depth: number; pitch: number };
 
 /** Paint is slightly see-through so the road texture shows through like worn paint. */
 const PAINT_ALPHA = 0.85;
@@ -37,11 +38,13 @@ export class RoadMarkings {
       else if (o.type === 'giveway' && pts.length > 1)
         mark = { kind: 'giveway', points: pts, towards: { x: prop<number>(o.properties, 'towardsX') ?? 0, y: prop<number>(o.properties, 'towardsY') ?? -1 } };
       else if (o.type === 'zebra' && pts.length > 1) mark = { kind: 'zebra', points: pts, depth: prop<number>(o.properties, 'depth') ?? 20 };
+      else if (o.type === 'slots' && pts.length > 1)
+        mark = { kind: 'slots', points: pts, depth: prop<number>(o.properties, 'depth') ?? 21, pitch: prop<number>(o.properties, 'pitch') ?? 14 };
       else if (o.type === 'arrow')
         mark = { kind: 'arrow', at: { x: o.x, y: o.y }, angle: Phaser.Math.DegToRad((o as { rotation?: number }).rotation ?? 0), turn: prop<string>(o.properties, 'turn') ?? 'through' };
       if (!mark) continue;
       const all = mark.kind === 'arrow' ? [mark.at] : mark.points;
-      const pad = mark.kind === 'arrow' ? 20 : mark.kind === 'zebra' ? mark.depth : 6;
+      const pad = mark.kind === 'arrow' ? 20 : mark.kind === 'zebra' || mark.kind === 'slots' ? Math.abs(mark.depth) : 6;
       const xs = all.map((p) => p.x);
       const ys = all.map((p) => p.y);
       const bounds = new Phaser.Geom.Rectangle(Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad * 2, Math.max(...ys) - Math.min(...ys) + pad * 2);
@@ -128,6 +131,18 @@ function drawMark(m: Mark, plot: Plot) {
           plot,
         );
       }
+      break;
+    }
+    case 'slots': {
+      // Back line a→b, with a divider every `pitch` px (and at both ends) reaching `depth` px along the normal.
+      const [a, b] = m.points;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const ux = (b.x - a.x) / len;
+      const uy = (b.y - a.y) / len;
+      const nx = -uy * m.depth;
+      const ny = ux * m.depth;
+      drawLine(a.x, a.y, b.x, b.y, plot);
+      for (let s = 0; s <= len + 0.5; s += m.pitch) drawLine(a.x + ux * s, a.y + uy * s, a.x + ux * s + nx, a.y + uy * s + ny, plot);
       break;
     }
     case 'arrow':

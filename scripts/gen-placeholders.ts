@@ -149,7 +149,7 @@ function road(t: TileCtx, mask: number, cobble: boolean, bike = false) {
  * Outer corner cut along the diagonal: road in the triangle towards the two road
  * neighbours, sidewalk in the other. Chained, these give smooth 45° road edges.
  */
-function roadDiag(t: TileCtx, mask: number, cobble: boolean) {
+function roadDiag(t: TileCtx, mask: number, cobble: boolean, bike: 'paving' | 'grass' | false = false) {
   // Distance from the diagonal in px, > 0 on the road side.
   const side = (x: number, y: number) => {
     const cx = x + 0.5;
@@ -161,8 +161,9 @@ function roadDiag(t: TileCtx, mask: number, cobble: boolean) {
       : S16 - cx - cy; // W|N: top-left
     return d / Math.SQRT2;
   };
-  paving(t);
-  t.masked((x, y) => side(x, y) > 0, () => roadBase(t, cobble, 40 + mask));
+  if (bike === 'grass') grass(t, 60 + mask);
+  else paving(t);
+  t.masked((x, y) => side(x, y) > 0, () => (bike ? bikeBase(t, 90 + mask) : roadBase(t, cobble, 40 + mask)));
   for (let y = 0; y < S16; y++)
     for (let x = 0; x < S16; x++) {
       const d = side(x, y);
@@ -689,6 +690,8 @@ function drawTileset(): Img {
     roadDiag(at(T.ROAD_ASPHALT_DIAG + DIAG_INDEX[mask]!), mask, false);
     roadDiag(at(T.ROAD_COBBLE_DIAG + DIAG_INDEX[mask]!), mask, true);
     roadWaterDiag(at(T.ROAD_ASPHALT_WATER_DIAG + DIAG_INDEX[mask]!), mask);
+    roadDiag(at(T.BIKE_LANE_DIAG + DIAG_INDEX[mask]!), mask, false, 'paving');
+    roadDiag(at(T.BIKE_LANE_DIAG + 4 + DIAG_INDEX[mask]!), mask, false, 'grass');
   }
   for (const s of BUILDING_STYLES) {
     roof(at(roofId(s)), s);

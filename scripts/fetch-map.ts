@@ -16,6 +16,7 @@ import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResp
 import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
 import { buildMarkings, type Marking } from './lib/markings';
+import { layoutLot } from './lib/parking';
 import { buildSigns, type Sign } from './lib/signs';
 import { applyEdits, parseEditLog } from '../src/editor/edits';
 import { signFrame } from '../src/game/signs';
@@ -24,7 +25,7 @@ import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/ge
 import { straightenLines } from './lib/straighten';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { bikeLaneId, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -76,8 +77,23 @@ const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
 const MAIN_ROAD_TILES = ROAD_WIDTH.secondary;
 /** Sidewalk width (tiles) kept along each side of Drottninggatan. */
 const DROTTNING_SIDEWALK_TILES = 1;
+/** Surfaces that rule a path out as a bike lane (a track through the park, not a paved cycle path). */
+const UNPAVED = new Set(['ground', 'dirt', 'earth', 'grass', 'sand', 'mud', 'gravel', 'fine_gravel', 'compacted', 'unpaved']);
+/**
+ * Bike lanes come from cycleways, from paths/footways where bicycles are designated (segregated or shared), and from plain
+ * paths, which are shared with bikes unless tagged otherwise (no bicycle=no/dismount, no access restriction, not a
+ * foot-only path, not unpaved).
+ */
+const isBikeWay = (w: OsmElement) => {
+  const t = w.tags ?? {};
+  if (t.highway === 'cycleway') return true;
+  if (t.highway !== 'path' && t.highway !== 'footway') return false;
+  if (t.bicycle === 'designated') return true;
+  if (t.highway !== 'path' || t.bicycle || t.foot === 'designated' || t.access === 'no' || t.access === 'private' || UNPAVED.has(t.surface ?? '')) return false;
+  return true;
+};
 /** Separate cycleways (highway=cycleway) are laid as bike lanes at least this wide (tiles); a mapped `width` can make them wider. */
-const BIKE_LANE_MIN_TILES = 1.4;
+const BIKE_LANE_MIN_TILES = 2;
 /** How far (metres) from a shop/restaurant node we look for a visible facade to put its storefront on. */
 const STOREFRONT_SEARCH_M = 18;
 /** A named shop's front goes on the roof edge within this many tiles of its OSM node. */
@@ -245,6 +261,22 @@ function onewayOf(tags: Record<string, string>): number {
   return tags.junction === 'roundabout' || tags.junction === 'circular' ? 1 : 0;
 }
 const TREE_TILE: Record<TreePart, number> = { small: T.TREE_SMALL, TL: T.TREE_TL, TR: T.TREE_TR, BL: T.TREE_BL, BR: T.TREE_BR };
+interface ParkingLot {
+  el: OsmElement;
+  key: string;
+  /** amenity=parking (false: an asphalt square that might be a car park). */
+  tagged: boolean;
+  parkingTag: string;
+  ring: Vec[];
+  cells: Vec[];
+  name?: string;
+  status?: 'stalls' | 'skipped' | 'candidate';
+  why?: string;
+  stalls?: number;
+}
+
+/** amenity=parking kinds that are open-air lots; street-side, multi-storey and underground ones get no stalls. */
+const SLOT_PARKING = new Set(['surface']);
 const isRoad = (g: Ground | undefined) => g === 'asphalt' || g === 'cobble';
 /** Road or bike lane: flush asphalt, so no curb between them. */
 const isPaved = (g: Ground | undefined) => isRoad(g) || g === 'bikelane';
@@ -299,6 +331,11 @@ function buildMap(cache: Cache) {
   const trees = new Grid<TreePart | undefined>(cols, rows, undefined);
   /** Tiles stroked from a main road way (not parking lots or squares) — spawn candidates. */
   const mainRoad = new Grid<boolean>(cols, rows, false);
+  /** Every tile a road way was stroked over (aisles inside car parks included), so painted stalls keep off them. */
+  const roadStroked = new Grid<boolean>(cols, rows, false);
+  /** Car parks (amenity=parking) and asphalt squares: index into `lots` per tile, -1 elsewhere. */
+  const lotAt = new Grid<number>(cols, rows, -1);
+  const lots: ParkingLot[] = [];
 
   // Polygons of an element: closed ways, or joined multipolygon rings.
   const ringsOf = (el: OsmElement): Vec[][] => {
@@ -333,9 +370,22 @@ function buildMap(cache: Cache) {
   ground.cells.forEach((g, i) => (wasWater.cells[i] = g === 'water'));
   for (const el of els) {
     if (underground(el)) continue;
-    if (tag(el, 'amenity') === 'parking') fillArea(el, 'asphalt');
-    if (tag(el, 'place') === 'square' || (tag(el, 'highway') === 'pedestrian' && tag(el, 'area') === 'yes'))
-      fillArea(el, COBBLE_SURFACES.has(tag(el, 'surface') ?? 'sett') ? 'cobble' : 'asphalt');
+    const isParking = tag(el, 'amenity') === 'parking';
+    const isSquare = tag(el, 'place') === 'square' || (tag(el, 'highway') === 'pedestrian' && tag(el, 'area') === 'yes');
+    let kind: Ground | undefined;
+    if (isParking) kind = 'asphalt';
+    else if (isSquare) kind = COBBLE_SURFACES.has(tag(el, 'surface') ?? 'sett') ? 'cobble' : 'asphalt';
+    if (!kind) continue;
+    fillArea(el, kind);
+    // Every car park and every asphalt square is a lot the editor can say yes or no to for painted stalls.
+    const rings = ringsOf(el);
+    if (!rings.length || (!isParking && kind !== 'asphalt')) continue;
+    const lot: ParkingLot = { el, key: `lot:${el.type}/${el.id}`, tagged: isParking, parkingTag: tag(el, 'parking') ?? (isParking ? 'surface' : ''), ring: rings[0], cells: [] };
+    fillRings(ground, rings, (c, r) => {
+      lotAt.set(c, r, lots.length);
+      lot.cells.push([c, r]);
+    });
+    lots.push(lot);
   }
   // Buildings: remember which building owns each tile so styles apply per building.
   const buildingAt = new Grid<number>(cols, rows, -1);
@@ -419,6 +469,7 @@ function buildMap(cache: Cache) {
     const width = ROAD_WIDTH[t.highway];
     strokeLine(ground, straightRoad.get(w)!, width, (c, r) => {
       ground.set(c, r, kind);
+      roadStroked.set(c, r, true);
       if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
     });
   }
@@ -463,11 +514,11 @@ function buildMap(cache: Cache) {
         }
   const tramStops = els.filter((e): e is OsmNode => e.type === 'node' && tag(e, 'railway') === 'tram_stop' && !!tag(e, 'name'));
 
-  // Bike lanes: highway=cycleway ways, laid on open ground beside the roads (between road and sidewalk), never over roads
+  // Bike lanes: highway=cycleway ways, plus paths/footways signed for bicycles (bicycle=designated, segregated or not), laid on open ground beside the roads (between road and sidewalk), never over roads
   // or buildings. Those on a bridge also cross water.
   let bikeLaneTiles = 0;
   for (const w of els) {
-    if (w.type !== 'way' || tag(w, 'highway') !== 'cycleway' || tag(w, 'tunnel') || tag(w, 'area') === 'yes' || underground(w)) continue;
+    if (w.type !== 'way' || !isBikeWay(w) || tag(w, 'tunnel') || tag(w, 'area') === 'yes' || underground(w)) continue;
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
     strokeLine(ground, w.geometry.map(toTile), width, (c, r) => {
@@ -804,7 +855,11 @@ function buildMap(cache: Cache) {
       let id: number;
       if (g === 'bikelane') {
         const bike = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
-        id = T.BIKE_LANE + ((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0));
+        const open = (dc: number, dr: number) => {
+          const o = ground.get(c + dc, r + dr);
+          return o === 'paving' || o === 'grass' ? o : undefined;
+        };
+        id = bikeLaneId((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0), open);
       } else if (isRoad(g)) {
         // Off-map counts as road so streets run off the edge without a curb.
         const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
@@ -949,6 +1004,49 @@ function buildMap(cache: Cache) {
   const markings = buildMarkings(markingRoads, specialNodes, METRES_PER_TILE / TILE_SIZE, roadPixel).filter((mk) =>
     mk.kind === 'arrow' ? inside(mk) : mk.points.some(inside),
   );
+  // Parking stalls: on plain asphalt tiles of the lot that no road, bike lane or decor covers. Surface car parks get them
+  // by default; the editor's yes/no decisions (layer `parking`, op `set`, `slots`) override that for any lot or asphalt square.
+  const decisions = new Map<string, boolean>();
+  for (const e of existsSync(EDITS_FILE) ? parseEditLog(readFileSync(EDITS_FILE, 'utf8')) : [])
+    if (e.layer === 'parking' && e.op === 'set' && e.target && typeof e.set?.slots === 'boolean') decisions.set(e.target, e.set.slots);
+  let lotsWithSlots = 0;
+  for (const [i, lot] of lots.entries()) {
+    const decided = decisions.get(lot.key);
+    const want = decided ?? (lot.tagged && SLOT_PARKING.has(lot.parkingTag));
+    const name = tag(lot.el, 'name');
+    lot.name = name;
+    lot.status = lot.tagged ? 'skipped' : 'candidate';
+    if (!want) {
+      lot.why = decided === false ? 'turned off in the editor' : lot.tagged ? `parking=${lot.parkingTag}` : 'asphalt square, not tagged as parking';
+      continue;
+    }
+    if (lot.cells.length < 20) {
+      lot.why = 'too small';
+      continue;
+    }
+    const cs = lot.cells.map((p) => p[0]);
+    const rs = lot.cells.map((p) => p[1]);
+    const free = (c: number, r: number) => {
+      if (c < 0 || r < 0 || c >= cols || r >= rows || lotAt.get(c, r) !== i || roadStroked.get(c, r)) return false;
+      const id = groundIds[r * cols + c];
+      return id >= T.ROAD_ASPHALT && id < T.ROAD_ASPHALT + 16 && decorIds[r * cols + c] < 0;
+    };
+    const lay = layoutLot({
+      key: `${lot.el.type}/${lot.el.id}`,
+      bbox: { x0: Math.min(...cs) * TILE_SIZE, y0: Math.min(...rs) * TILE_SIZE, x1: (Math.max(...cs) + 1) * TILE_SIZE, y1: (Math.max(...rs) + 1) * TILE_SIZE },
+      tileFree: free,
+    });
+    if (!lay.stalls) {
+      lot.why = 'no room for stalls (too little open asphalt)';
+      continue;
+    }
+    lot.status = 'stalls';
+    lot.stalls = lay.stalls;
+    lotsWithSlots++;
+    markings.push(...lay.markings.filter((mk) => mk.points.some(inside)));
+    console.log(`  parking ${lot.el.type}/${lot.el.id}${name ? ` ${name}` : ''}: ${lay.stalls} stalls`);
+  }
+  console.log(`Parking stalls painted in ${lotsWithSlots} of ${lots.length} lots`);
   const markingCounts: Record<string, number> = {};
   for (const mk of markings) markingCounts[mk.kind] = (markingCounts[mk.kind] ?? 0) + 1;
   console.log('Road markings:', Object.entries(markingCounts).map(([k, v]) => `${k} ${v}`).join(', '));
@@ -970,7 +1068,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1043,8 +1141,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 11,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + 2,
+    nextlayerid: 12,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1299,6 +1397,44 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
           ],
         })),
       },
+      {
+        // Every car park and asphalt square as a polygon, for the map editor's yes/no review of painted stalls.
+        // `status`: stalls (painted), skipped or candidate; `why` says why not. Editor decisions arrive as the `slots` property.
+        id: 11,
+        name: 'parking',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.lots.map((lot: ParkingLot, i) => {
+          const pts = lot.ring.map(([c, r]) => ({ x: Math.round(c * TILE_SIZE * 10) / 10, y: Math.round(r * TILE_SIZE * 10) / 10 }));
+          return {
+            id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + 2 + i,
+            name: lot.name ?? '',
+            type: 'lot',
+            x: pts[0].x,
+            y: pts[0].y,
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polygon: pts.map((q) => ({ x: Math.round((q.x - pts[0].x) * 10) / 10, y: Math.round((q.y - pts[0].y) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: lot.key },
+              { name: 'rule', type: 'string', value: 'parking.lot' },
+              { name: 'osm', type: 'string', value: `${lot.el.type}/${lot.el.id}` },
+              { name: 'status', type: 'string', value: lot.status ?? 'skipped' },
+              { name: 'why', type: 'string', value: lot.why ?? '' },
+              { name: 'stalls', type: 'int', value: lot.stalls ?? 0 },
+              { name: 'tiles', type: 'int', value: lot.cells.length },
+              { name: 'parking', type: 'string', value: lot.parkingTag },
+              { name: 'access', type: 'string', value: lot.el.tags?.access ?? '' },
+            ],
+          };
+        }),
+      },
     ],
   };
 }
@@ -1327,6 +1463,11 @@ function markingObject(mk: Marking, id: number) {
         ? [{ name: 'width', type: 'float', value: mk.width }]
         : mk.kind === 'zebra'
           ? [{ name: 'depth', type: 'float', value: r(mk.depth) }]
+          : mk.kind === 'slots'
+            ? [
+                { name: 'depth', type: 'float', value: r(mk.depth) },
+                { name: 'pitch', type: 'float', value: r(mk.pitch) },
+              ]
           : [
               { name: 'towardsX', type: 'float', value: r(mk.towards.x) },
               { name: 'towardsY', type: 'float', value: r(mk.towards.y) },

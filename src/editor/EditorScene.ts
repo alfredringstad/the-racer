@@ -19,6 +19,9 @@ const ZOOMS = [0.5, 1, 2, 3, 4];
 const DEFAULT_REASON: Record<Edit['op'], EditReason> = { remove: 'not-real', move: 'wrong-position', rotate: 'wrong-position', paint: 'missing', add: 'missing', set: 'wrong-type' };
 const PICK_RADIUS = 8; // screen px
 const LAYERS: EditLayer[] = ['lights', 'signs', 'markings'];
+/** Colours of the parking-lot overlay: stalls will be painted / not painted / an untagged asphalt square. */
+const LOT_COLOURS = { yes: 0x8cc068, no: 0xe0a050, candidate: 0x6aa8e0 } as const;
+type LotFilter = 'all' | 'stalls' | 'skipped' | 'candidate' | 'changed';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /**
@@ -36,7 +39,9 @@ export class EditorScene extends Phaser.Scene {
   private track?: TrackMap;
   private highlight!: Phaser.GameObjects.Graphics;
   private selected?: Pick;
-  private visible = new Set<EditLayer>(LAYERS);
+  private visible = new Set<EditLayer>([...LAYERS, 'parking']);
+  private lotsGfx!: Phaser.GameObjects.Graphics;
+  private lotFilter: LotFilter = 'all';
   /** Reason picked explicitly in the panel for the next edit; otherwise each operation has a default. */
   private reasonOverride?: EditReason;
   /**
@@ -62,6 +67,7 @@ export class EditorScene extends Phaser.Scene {
 
   async create() {
     (window as unknown as { editor: EditorScene }).editor = this; // for poking at from the devtools console
+    this.lotsGfx = this.add.graphics().setDepth(900);
     this.highlight = this.add.graphics().setDepth(1000);
     this.setupPanel();
     this.setupInput();
@@ -128,9 +134,9 @@ export class EditorScene extends Phaser.Scene {
     return this.reasonOverride ?? DEFAULT_REASON[op];
   }
 
-  private record(edit: Omit<Edit, 'id' | 'at' | 'reason' | 'note'>) {
+  private record(edit: Omit<Edit, 'id' | 'at' | 'reason' | 'note'>, reason?: EditReason) {
     const note = ($('note') as HTMLInputElement).value.trim();
-    this.pending.push({ id: newEditId(), at: new Date().toISOString(), reason: this.reasonFor(edit.op), ...(note ? { note } : {}), ...edit });
+    this.pending.push({ id: newEditId(), at: new Date().toISOString(), reason: this.reasonOverride ?? reason ?? this.reasonFor(edit.op), ...(note ? { note } : {}), ...edit });
     this.resetReason();
     this.refresh();
   }
@@ -148,7 +154,7 @@ export class EditorScene extends Phaser.Scene {
 
   private removeSelected() {
     const p = this.selected;
-    if (!p) return;
+    if (!p || p.layer === 'parking') return;
     this.draft = undefined;
     this.selected = undefined;
     this.record({ op: 'remove', layer: p.layer, target: p.key, source: this.sourceOf(p) });
@@ -168,7 +174,7 @@ export class EditorScene extends Phaser.Scene {
   /** Nudges the selection (not logged until confirmed). */
   private moveSelected(dx: number, dy: number) {
     const p = this.selected;
-    if (!p || (!dx && !dy)) return;
+    if (!p || p.layer === 'parking' || (!dx && !dy)) return;
     const geo = mapGeo(this.view);
     const here = geo.toLatLon(p.obj.x, p.obj.y);
     this.draft ??= { layer: p.layer, key: p.key, from: here, to: here, angle: 0, source: this.sourceOf(p) };
@@ -242,6 +248,94 @@ export class EditorScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Parking lots: polygons from the `parking` layer, with a yes/no decision for painted stalls
+
+  private lots(): Obj[] {
+    return this.objects('parking');
+  }
+
+  /** Whether the lot will have stalls once the map is rebuilt: the saved/pending decision, else what was generated. */
+  private lotWantsStalls(o: Obj): boolean {
+    const decided = propOf<boolean>(o, 'slots');
+    return typeof decided === 'boolean' ? decided : propOf<string>(o, 'status') === 'stalls';
+  }
+
+  private lotChanged(o: Obj): boolean {
+    return this.lotWantsStalls(o) !== (propOf<string>(o, 'status') === 'stalls');
+  }
+
+  private lotColour(o: Obj): number {
+    if (this.lotWantsStalls(o)) return LOT_COLOURS.yes;
+    return propOf<string>(o, 'status') === 'candidate' ? LOT_COLOURS.candidate : LOT_COLOURS.no;
+  }
+
+  private lotLabel(o: Obj): string {
+    return o.name || propOf<string>(o, 'osm') || '?';
+  }
+
+  private lotPoints(o: Obj) {
+    return (o.polygon ?? []).map((q) => new Phaser.Math.Vector2(o.x + q.x, o.y + q.y));
+  }
+
+  private lotArea(o: Obj): number {
+    const pts = this.lotPoints(o);
+    let a = 0;
+    pts.forEach((q, i) => {
+      const n = pts[(i + 1) % pts.length];
+      a += q.x * n.y - n.x * q.y;
+    });
+    return Math.abs(a) / 2;
+  }
+
+  /** The smallest lot polygon containing the point. */
+  private pickLot(x: number, y: number): Pick | undefined {
+    let best: Pick | undefined;
+    let bestArea = Infinity;
+    for (const obj of this.lots()) {
+      const key = propOf<string>(obj, 'key');
+      if (!key || !pointInPolygon(x, y, this.lotPoints(obj))) continue;
+      const area = this.lotArea(obj);
+      if (area < bestArea) [best, bestArea] = [{ layer: 'parking', obj, key }, area];
+    }
+    return best;
+  }
+
+  private decideLot(p: Pick, stalls: boolean) {
+    if (this.lotWantsStalls(p.obj) === stalls) return;
+    this.record({ op: 'set', layer: 'parking', target: p.key, set: { slots: stalls }, source: this.sourceOf(p) }, stalls ? 'missing' : 'not-real');
+  }
+
+  private focusLot(o: Obj) {
+    const pts = this.lotPoints(o);
+    const xs = pts.map((q) => q.x);
+    const ys = pts.map((q) => q.y);
+    const cam = this.cameras.main;
+    const w = Math.max(...xs) - Math.min(...xs) + 64;
+    const h = Math.max(...ys) - Math.min(...ys) + 64;
+    const fit = Math.min(cam.width / w, cam.height / h);
+    this.zoomIndex = Math.max(0, ZOOMS.filter((z) => z <= fit).length - 1);
+    cam.setZoom(ZOOMS[this.zoomIndex]);
+    cam.centerOn((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+  }
+
+  private drawLots() {
+    const g = this.lotsGfx.clear();
+    if (!this.visible.has('parking')) return;
+    const z = this.cameras.main.zoom;
+    for (const o of this.lots()) {
+      const pts = this.lotPoints(o);
+      if (pts.length < 3) continue;
+      const colour = this.lotColour(o);
+      const picked = this.selected?.key === propOf<string>(o, 'key');
+      g.fillStyle(colour, picked ? 0.45 : 0.22);
+      g.fillPoints(pts, true);
+      // A white outline marks lots whose decision isn't in the map yet (rebuild to repaint their stalls).
+      g.lineStyle((this.lotChanged(o) ? 3 : 1.5) / z, this.lotChanged(o) ? 0xffffff : colour, 1);
+      g.strokePoints(pts, true);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Picking
 
   private pick(x: number, y: number): Pick | undefined {
@@ -269,7 +363,7 @@ export class EditorScene extends Phaser.Scene {
         if (d < bestD) [best, bestD] = [{ layer, obj, key }, d];
       }
     }
-    return best;
+    return best ?? (this.visible.has('parking') ? this.pickLot(x, y) : undefined);
   }
 
   private select(p: Pick | undefined) {
@@ -298,7 +392,9 @@ export class EditorScene extends Phaser.Scene {
     const dx = this.drag?.kind === 'move' ? this.drag.now.x - this.drag.start.x : 0;
     const dy = this.drag?.kind === 'move' ? this.drag.now.y - this.drag.start.y : 0;
     g.lineStyle(2 / z, 0xf2d16b, 1);
-    if (p.obj.polyline && p.obj.polyline.length > 1) {
+    if (p.layer === 'parking') {
+      g.strokePoints(this.lotPoints(p.obj), true);
+    } else if (p.obj.polyline && p.obj.polyline.length > 1) {
       g.beginPath();
       p.obj.polyline.forEach((q, i) => (i ? g.lineTo(p.obj.x + q.x + dx, p.obj.y + q.y + dy) : g.moveTo(p.obj.x + q.x + dx, p.obj.y + q.y + dy)));
       g.strokePath();
@@ -324,6 +420,11 @@ export class EditorScene extends Phaser.Scene {
       if (ptr.leftButtonDown()) {
         const hit = this.pick(world.x, world.y);
         if (this.draft && !(hit && hit.key === this.selected?.key)) {
+          this.drag = { kind: 'pan', x: ptr.x, y: ptr.y, sx: cam.scrollX, sy: cam.scrollY };
+          return;
+        }
+        if (hit?.layer === 'parking') {
+          this.select(hit);
           this.drag = { kind: 'pan', x: ptr.x, y: ptr.y, sx: cam.scrollX, sy: cam.scrollY };
           return;
         }
@@ -401,6 +502,7 @@ export class EditorScene extends Phaser.Scene {
     if (keys.up.isDown) cam.scrollY -= pan;
     if (keys.down.isDown) cam.scrollY += pan;
     this.track?.updateChunks(cam.worldView);
+    this.drawLots();
     this.drawHighlight();
   }
 
@@ -434,6 +536,10 @@ export class EditorScene extends Phaser.Scene {
       if (this.stroke) this.endStroke(true);
       else this.startStroke();
     });
+    $('lot-filter').addEventListener('change', (e) => {
+      this.lotFilter = (e.target as HTMLSelectElement).value as LotFilter;
+      this.renderPanel();
+    });
     $('undo').addEventListener('click', () => this.undo());
     $('save').addEventListener('click', () => void this.save());
     $('rebuild').addEventListener('click', () => void this.rebuild());
@@ -447,7 +553,7 @@ export class EditorScene extends Phaser.Scene {
 
   private renderPanel() {
     // Reason radios: the explicit pick, or the default for what you'd most likely do next with the selection.
-    const shown = this.reasonOverride ?? (this.selected ? DEFAULT_REASON.remove : DEFAULT_REASON.add);
+    const shown = this.reasonOverride ?? (this.selected?.layer === 'parking' ? undefined : this.selected ? DEFAULT_REASON.remove : DEFAULT_REASON.add);
     $('reasons').innerHTML =
       Object.entries(EDIT_REASONS)
         .map(([k, label]) => `<label><input type="radio" name="reason" value="${k}" ${k === shown ? 'checked' : ''}/> ${label}</label>`)
@@ -459,7 +565,25 @@ export class EditorScene extends Phaser.Scene {
     const el = $('selected');
     if (!p) {
       el.className = 'muted';
-      el.textContent = 'Click a lamp, sign or marking.';
+      el.textContent = 'Click a lamp, sign, marking or parking lot.';
+    } else if (p.layer === 'parking') {
+      el.className = '';
+      const o = p.obj;
+      const yes = this.lotWantsStalls(o);
+      el.innerHTML = `<dl class="kv">
+        <dt>Lot</dt><dd>${this.lotLabel(o)}</dd>
+        <dt>OSM</dt><dd><a href="https://www.openstreetmap.org/${propOf<string>(o, 'osm')}" target="_blank" rel="noopener">${propOf<string>(o, 'osm')}</a></dd>
+        <dt>Tags</dt><dd>${[propOf<string>(o, 'parking') && `parking=${propOf<string>(o, 'parking')}`, propOf<string>(o, 'access') && `access=${propOf<string>(o, 'access')}`].filter(Boolean).join(' ') || '<span class="muted">untagged</span>'}</dd>
+        <dt>Size</dt><dd>${propOf<number>(o, 'tiles')} tiles</dd>
+        <dt>Generated</dt><dd>${propOf<string>(o, 'status') === 'stalls' ? `${propOf<number>(o, 'stalls')} stalls` : propOf<string>(o, 'why')}</dd>
+      </dl>
+      <div class="row" style="margin-top:8px">
+        <button id="lot-yes" class="${yes ? 'primary' : ''}">Paint stalls</button>
+        <button id="lot-no" class="${yes ? '' : 'primary'}">No stalls</button>
+      </div>
+      ${this.lotChanged(o) ? '<div class="muted" style="margin-top:4px">Changed: save, then Rebuild map to repaint the stalls.</div>' : ''}`;
+      $('lot-yes').addEventListener('click', () => this.decideLot(p, true));
+      $('lot-no').addEventListener('click', () => this.decideLot(p, false));
     } else {
       el.className = '';
       const osm = (propOf<string>(p.obj, 'osm') ?? '').split(' ').filter(Boolean);
@@ -491,7 +615,8 @@ export class EditorScene extends Phaser.Scene {
         this.record({ op: 'set', layer: p.layer, target: p.key, set: { value, frame: signFrame('speed', value)! }, source: this.sourceOf(p) });
       });
     }
-    const short = (e: Edit) => `${e.target ?? e.add?.type ?? (e.paint ? `${e.paint.tile}, ${e.paint.points.length} points${e.paint.width ? `, ${e.paint.width} wide` : ''}` : '')}`.replace(/^(\w+):/, '');
+    this.renderLots();
+    const short = (e: Edit) => (e.layer === 'parking' ? `${e.target} → ${e.set?.slots ? 'stalls' : 'no stalls'}` : '') || `${e.target ?? e.add?.type ?? (e.paint ? `${e.paint.tile}, ${e.paint.points.length} points${e.paint.width ? `, ${e.paint.width} wide` : ''}` : '')}`.replace(/^(\w+):/, '');
     $('edits').innerHTML = [...this.saved.map((e) => ({ e, saved: true })), ...this.pending.map((e) => ({ e, saved: false }))]
       .reverse()
       .map(({ e, saved }) => `<li class="${saved ? 'saved' : ''}"><span class="op">${e.op}</span> ${e.layer} · ${short(e)}<br><span class="muted">${EDIT_REASONS[e.reason]}${e.note ? ` — ${e.note}` : ''}${saved ? ' · saved' : ''}</span></li>`)
@@ -499,6 +624,55 @@ export class EditorScene extends Phaser.Scene {
     ($('save') as HTMLButtonElement).disabled = !this.pending.length;
     ($('save') as HTMLButtonElement).textContent = this.pending.length ? `Save (${this.pending.length})` : 'Saved';
     ($('undo') as HTMLButtonElement).disabled = !this.pending.length;
+  }
+
+  private renderLots() {
+    const list = $('lots');
+    const lots = this.lots();
+    const status = (o: Obj) => propOf<string>(o, 'status');
+    const shown = lots.filter((o) => {
+      switch (this.lotFilter) {
+        case 'stalls': return this.lotWantsStalls(o);
+        case 'skipped': return !this.lotWantsStalls(o) && status(o) !== 'candidate';
+        case 'candidate': return status(o) === 'candidate';
+        case 'changed': return this.lotChanged(o);
+        default: return true;
+      }
+    });
+    // Needs-a-decision first (candidates, then big skipped lots), then lots that have stalls.
+    const rank = (o: Obj) => (status(o) === 'candidate' ? 0 : status(o) === 'skipped' ? 1 : 2);
+    shown.sort((a, b) => rank(a) - rank(b) || (propOf<number>(b, 'tiles') ?? 0) - (propOf<number>(a, 'tiles') ?? 0));
+    const changed = lots.filter((o) => this.lotChanged(o)).length;
+    ($('lot-filter') as HTMLSelectElement).value = this.lotFilter;
+    $('lot-summary').textContent = `${lots.filter((o) => this.lotWantsStalls(o)).length} of ${lots.length} lots get stalls${changed ? ` · ${changed} changed, rebuild to apply` : ''}`;
+    const scroll = list.scrollTop;
+    list.innerHTML = shown
+      .map((o) => {
+        const key = propOf<string>(o, 'key');
+        const yes = this.lotWantsStalls(o);
+        const detail = status(o) === 'stalls' ? `${propOf<number>(o, 'stalls')} stalls` : propOf<string>(o, 'why');
+        return `<li data-key="${key}" class="${this.selected?.key === key ? 'sel' : ''}">
+          <span class="dot" style="background:#${this.lotColour(o).toString(16).padStart(6, '0')}"></span>
+          <span class="lot-name">${this.lotLabel(o)}<br><span class="muted">${propOf<number>(o, 'tiles')} tiles · ${detail}${this.lotChanged(o) ? ' · <b>changed</b>' : ''}</span></span>
+          <button data-yes="${key}" class="${yes ? 'primary' : ''}">Yes</button><button data-no="${key}" class="${yes ? '' : 'primary'}">No</button>
+        </li>`;
+      })
+      .join('') || '<li class="muted">None.</li>';
+    list.scrollTop = scroll;
+    const byKey = (k: string | undefined): Pick | undefined => {
+      const obj = lots.find((o) => propOf<string>(o, 'key') === k);
+      return obj && k ? { layer: 'parking', obj, key: k } : undefined;
+    };
+    for (const li of list.querySelectorAll<HTMLElement>('li[data-key]'))
+      li.addEventListener('click', (ev) => {
+        const t = ev.target as HTMLElement;
+        const pick = byKey(li.dataset.key);
+        if (!pick) return;
+        if (t.dataset.yes) return this.decideLot(pick, true);
+        if (t.dataset.no) return this.decideLot(pick, false);
+        this.select(pick);
+        this.focusLot(pick.obj);
+      });
   }
 
   private undo() {
@@ -528,7 +702,7 @@ export class EditorScene extends Phaser.Scene {
     try {
       const res = await fetch('/__editor/rebuild', { method: 'POST' });
       const out = (await res.json()) as { ok: boolean; output: string };
-      $('log').textContent = out.output.split('\n').filter((l) => /Edits|Zebra|orphaned|Wrote|rror/.test(l)).join('\n') || out.output;
+      $('log').textContent = out.output.split('\n').filter((l) => /Edits|Zebra|orphaned|Wrote|rror|Parking stalls/.test(l)).join('\n') || out.output;
       if (out.ok) await this.loadMap();
     } finally {
       ($('rebuild') as HTMLButtonElement).disabled = false;
@@ -542,4 +716,11 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
   const len2 = dx * dx + dy * dy || 1e-9;
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+function pointInPolygon(x: number, y: number, pts: { x: number; y: number }[]) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++)
+    if (pts[i].y > y !== pts[j].y > y && x < ((pts[j].x - pts[i].x) * (y - pts[i].y)) / (pts[j].y - pts[i].y) + pts[i].x) inside = !inside;
+  return inside;
 }

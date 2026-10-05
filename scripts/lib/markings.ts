@@ -35,6 +35,7 @@ export type Marking = Provenance &
     | { kind: 'giveway'; points: [Pt, Pt]; towards: Pt } // teeth point towards `towards` (approaching traffic)
     | { kind: 'zebra'; points: [Pt, Pt]; depth: number } // a→b spans the road; stripes run along the road
     | { kind: 'arrow'; x: number; y: number; angle: number; turn: string }
+    | { kind: 'slots'; points: [Pt, Pt]; depth: number; pitch: number } // a→b is the back line of a row of stalls; stalls extend `depth` px along its normal (-dy, dx), one per `pitch`
   );
 
 const NO_PAINT_HIGHWAYS = new Set(['pedestrian', 'living_street', 'service', 'track']);

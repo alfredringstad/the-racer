@@ -40,6 +40,12 @@
       #edits li { padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
       #edits li .op { font-weight: 600; }
       #edits li.saved { color: var(--muted); }
+      #lots { list-style: none; padding: 0; margin: 4px 0 0; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
+      #lots li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--line); font-size: 12px; cursor: pointer; }
+      #lots li.sel { background: rgba(242, 209, 107, 0.15); }
+      #lots .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+      #lots .lot-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      #lots button { padding: 2px 7px; font-size: 11px; }
       kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
       #log { white-space: pre-wrap; font: 11px/1.35 ui-monospace, monospace; color: var(--muted); max-height: 160px; overflow-y: auto; }
     </style>
@@ -55,6 +61,7 @@
         <label><input type="checkbox" data-layer="lights" checked /> Street lamps</label>
         <label><input type="checkbox" data-layer="signs" checked /> Road signs</label>
         <label><input type="checkbox" data-layer="markings" checked /> Road markings</label>
+        <label><input type="checkbox" data-layer="parking" checked /> Parking lots</label>
 
         <h2>Reason</h2>
         <div id="reasons"></div>
@@ -62,6 +69,18 @@
 
         <h2>Selected</h2>
         <div id="selected" class="muted">Click a lamp, sign or marking.</div>
+
+        <h2>Parking lots</h2>
+        <div class="muted" style="margin-bottom:6px">Green gets painted stalls, orange doesn’t, blue is untagged asphalt that might be a car park. Yes/No for each, then save and rebuild.</div>
+        <select id="lot-filter" style="margin-bottom:4px">
+          <option value="all">All lots</option>
+          <option value="stalls">Getting stalls</option>
+          <option value="skipped">Skipped</option>
+          <option value="candidate">Untagged candidates</option>
+          <option value="changed">Changed, not rebuilt</option>
+        </select>
+        <div id="lot-summary" class="muted"></div>
+        <ul id="lots"></ul>
 
         <h2>Add</h2>
         <div class="row" style="margin-bottom: 6px">
@@ -89,7 +108,7 @@
         <h2>Keys</h2>
         <div class="muted">
           Drag empty space or <kbd>arrows</kbd> to pan · wheel to zoom<br />
-          Click to select · drag the selection to move it · <kbd>Q</kbd>/<kbd>E</kbd> rotate a marking · <kbd>Enter</kbd> confirm, <kbd>Esc</kbd> cancel<br />
+          Click to select (lots too) · drag the selection to move it · <kbd>Q</kbd>/<kbd>E</kbd> rotate a marking · <kbd>Enter</kbd> confirm, <kbd>Esc</kbd> cancel<br />
           <kbd>Del</kbd> remove · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save
         </div>
       </aside>

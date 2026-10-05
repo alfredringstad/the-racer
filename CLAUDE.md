@@ -41,12 +41,16 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   beside a junction). `straightenLines` (`scripts/lib/straighten.ts`) pulls chains of near-axis segments (connected end to end,
   across ways) onto one line before roads are stroked. A street that drifts more than a tile is straightened piece by piece
   between junctions (the one-tile jog then sits under the crossing street).
-- Bike lanes: `highway=cycleway` ways become the `bikelane` ground kind (`BIKE_LANE_MIN_TILES` wide, or the mapped `width`), laid
+- Bike lanes: `highway=cycleway` ways, `path`/`footway` with `bicycle=designated`, and plain paved `highway=path` ways (`isBikeWay` in
+  fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) become the `bikelane` ground kind (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`).
+  Outer corners use 45° cut tiles (`bikeLaneId`, `T.BIKE_LANE_DIAG`, tileset row 15; paving or grass on the cut side), so diagonal lanes have smooth edges, laid
   only on paving/grass (plus water for `bridge=yes`), so roads and buildings win and a lane beside a road ends up between road and
   sidewalk. Tiles are `T.BIKE_LANE + mask` (tileset row 14): surface `asphalt`, tinted (`PALETTE.bikeLane`), and flush with
   roads (mask bit = road *or* bike lane, so no curb between them; road tiles count bike lanes as road too). `isBikeLaneId` in
   `tiles.ts`; `RoadEdges` treats them as asphalt but never redraws them. `cycleway=lane` tags on roads are still just the
   painted dashed marking (`scripts/lib/markings.ts`), not a tile.
+  `CyclistTraffic` riders (except rebels) ease sideways onto a lane that starts within `LANE_REACH` px of the road edge (probed per frame
+  with `TrackMap.bikeLaneAt`) and back to the kerb line when it ends.
 - Road outer corners (mask N|E, E|S, S|W, W|N) use diagonal-cut tiles, which turns staircases into 45° curbs.
   Where the two open sides and the corner between them are all water (asphalt only, i.e. bridge decks), `diagRoadId` in
   `src/game/tiles.ts` picks `ROAD_ASPHALT_WATER_DIAG` instead: water on the cut side, rail baked in. `fenceBridges` skips those tiles and
@@ -85,6 +89,17 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   the same way, lie within ~28 px of each other along the road and overlap or nearly touch across it become one crossing
   spanning them all (key of the first, sorted). Near-axis crossings are made exactly axis-aligned. Ends are then snapped to the
   road edge in `applyEdits` (`snapZebras`), and the game clips stripes to road pixels.
+- Parking stalls: `amenity=parking` ways (default and `parking=surface`; not multi-storey, underground or street-side) are painted
+  asphalt, and `scripts/lib/parking.ts` (`layoutLot`) then packs each with back-to-back double rows of stalls and driving aisles,
+  trying both orientations and every offset and keeping the layout with most stalls. Only plain asphalt tiles of the lot that no
+  road stroke (`roadStroked`, so parking aisles stay open), bike lane or decor covers are used. Stalls are sized to the car's
+  hitbox (`STALL_WIDTH/DEPTH`, `AISLE`), not real bays. Each row is one `slots` marking (back line a→b, `depth`, `pitch`;
+  key `slots:way/ID#n`, rule `parking.slots`) drawn by `RoadMarkings`. Lots with fewer than 4 stalls get none.
+  Every car park and every asphalt square (`place=square`/pedestrian area that isn't cobble) is also a polygon in the `parking`
+  object layer (key `lot:way/ID`, props `status` stalls|skipped|candidate, `why`, `stalls`, `tiles`). The editor's "Parking lots"
+  panel lists them with Yes/No buttons; a decision is a `set` edit on layer `parking` with `slots: true|false`. Unlike other edits,
+  `fetch-map` reads these *before* laying out stalls (`decisions` in `buildMap`), so a rebuild is needed to repaint; `applyEdits`
+  only records the decision as the lot's `slots` property for the editor preview. Default: tagged `parking=surface`/untagged → yes.
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 
@@ -111,6 +126,11 @@ at depth 0.3; where the cut exposes ground it takes the open neighbour tile's te
 kind with most weight, and only changed pixels are drawn (per-chunk canvas, depth 0.26; roads and buildings are left alone).
 `fetch-map` also tidies the data: building outlines lose 1-tile spikes and gain 1-tile dents fill-ins, tiny road components are
 removed, and small asphalt patches inside cobble squares become cobble.
+
+`BikeLaneEdges` (src/game/BikeLaneEdges.ts) does this for oblique bike lanes (the 45° cut tiles alone leave steps on shallow slants): the
+"lane or road" and "lane" masks are blurred and thresholded per pixel (threshold chosen so a straight 2-tile band keeps its
+edge), so a slanted lane becomes one straight band parallel to the grass/paving beside it, with the curb following it. Only tiles near a
+`BIKE_LANE_DIAG` tile are redrawn, road tiles never, and the lane stays flush with a road. Per-chunk canvas at depth 0.27.
 
 `TramNetwork` draws rails per chunk into a CanvasTexture with Bresenham lines (offset ±gauge/2 from the
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene
@@ -143,6 +163,13 @@ a small circle-vs-box test in `Car.collides`.
   Added objects get key `edit:<id>`.
 - The log is for analysis as well as replay. Each edit stores `reason`, optional `note`, and a `source` snapshot
   (rule/osm/type). Don't drop those fields.
+
+## Flags (dev only)
+In `npm run dev`, F in the race drops a flag at the car and Shift+F also asks for a note and kind (bug / change here).
+`src/game/Flags.ts` POSTs it to the `/__editor/flag` middleware, which appends to `data/flags/flags.jsonl` (position px and
+lat/lon, street, surface, vehicle, heading, speed, night, `kind`, `note`, `status: open|done`) and writes a screenshot
+`data/flags/<id>.png`. Open flags show as gold pins in the world. To work through them: read the jsonl, view the
+screenshots, fix, then set `status` to `done` (add the commit).
 
 ## Gameplay conventions
 - Hand-rolled physics, no Arcade/Matter. In `Car.ts` velocity is split into forward and lateral parts, and the lateral
@@ -179,4 +206,5 @@ a small circle-vs-box test in `Car.collides`.
 
 ## Working style
 - Small steps, commit as you go.
+- Always commit after adding a new feature (once it works and typechecks), so each feature is its own commit.
 - Don't add physics engines or heavy deps without a reason.
