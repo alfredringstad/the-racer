@@ -101,6 +101,8 @@ const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 /** Lane segments further than this (tan) from an axis are drawn as vector strokes (layer `lanes`), not painted as tiles. */
 /** Axis-aligned road stretches shorter than this (tiles) next to an oblique one are drawn as part of it. */
 const MIN_AXIS_ROAD_RUN_TILES = 6;
+/** Oblique stretches shorter than this (tiles) that touch an axis-aligned run are painted as tiles (see splitOblique). */
+const MIN_OBLIQUE_RUN_TILES = 6;
 const LANE_OBLIQUE_TAN = Math.tan((3 * Math.PI) / 180);
 
 /**
@@ -129,6 +131,21 @@ function splitOblique(line: Vec[], allTiles: boolean, minAxisRun: number): { obl
       i = j;
     }
   }
+  // A short oblique stretch between axis runs is a sideways jog (OSM's offset or one made by straightenLines): painting it as
+  // tiles keeps the street one continuous band, where a vector stroke would meet the tile runs in mismatched, chevron-shaped ends.
+  if (flags.some((f) => !f)) {
+    for (let i = 0; i < flags.length; ) {
+      if (!flags[i]) {
+        i++;
+        continue;
+      }
+      let j = i;
+      let len = 0;
+      while (j < flags.length && flags[j]) len += Math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]), j++;
+      if (len < MIN_OBLIQUE_RUN_TILES) for (let k = i; k < j; k++) flags[k] = false;
+      i = j;
+    }
+  }
   const runs: { oblique: boolean; pts: Vec[] }[] = [];
   flags.forEach((oblique, i) => {
     const last = runs[runs.length - 1];
@@ -136,6 +153,15 @@ function splitOblique(line: Vec[], allTiles: boolean, minAxisRun: number): { obl
     else runs.push({ oblique, pts: [line[i], line[i + 1]] });
   });
   return runs;
+}
+
+/** An outline of grass or water (a polygon ring; rings of one `group` are an outer boundary plus holes, filled even-odd). */
+export interface AreaShape {
+  kind: 'grass' | 'water';
+  group: string;
+  key: string;
+  /** Ring in map pixels, not closed. */
+  points: Vec[];
 }
 
 /** A road stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution (layer `roadshapes`). */
@@ -421,14 +447,31 @@ function buildMap(cache: Cache) {
   const underground = (el: OsmElement) =>
     tag(el, 'location') === 'underground' || Number(tag(el, 'layer') ?? 0) < 0 || tag(el, 'parking') === 'underground';
 
-  // Paint order: later passes win.
+  // Paint order: later passes win. The same outlines are kept (`areaShapes`) for the game, which draws the grass/paving/water
+  // boundary from them at pixel resolution instead of as a staircase of tiles.
+  const areaShapes: AreaShape[] = [];
+  const keepShape = (el: OsmElement, kind: AreaShape['kind']) => {
+    const rings = ringsOf(el);
+    rings.forEach((ring, i) => {
+      const xs = ring.map(([x]) => x);
+      const ys = ring.map(([, y]) => y);
+      if (Math.max(...xs) < 0 || Math.min(...xs) > cols || Math.max(...ys) < 0 || Math.min(...ys) > rows) return;
+      areaShapes.push({ kind, group: `${el.type}/${el.id}`, key: `${kind}:${el.type}/${el.id}#${i}`, points: ring.slice(0, -1).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+    });
+  };
   for (const el of els) {
     const green =
       GREEN.leisure.has(tag(el, 'leisure') ?? '') || GREEN.landuse.has(tag(el, 'landuse') ?? '') || GREEN.natural.has(tag(el, 'natural') ?? '');
-    if (green && tag(el, 'natural') !== 'tree_row') fillArea(el, 'grass');
+    if (green && tag(el, 'natural') !== 'tree_row') {
+      fillArea(el, 'grass');
+      keepShape(el, 'grass');
+    }
   }
   for (const el of els)
-    if (tag(el, 'natural') === 'water' || tag(el, 'waterway') === 'riverbank') fillArea(el, 'water');
+    if (tag(el, 'natural') === 'water' || tag(el, 'waterway') === 'riverbank') {
+      fillArea(el, 'water');
+      keepShape(el, 'water');
+    }
   // Remember the water before roads and decks are painted over it: those spans are bridges a boat can pass under.
   const wasWater = new Grid<boolean>(cols, rows, false);
   ground.cells.forEach((g, i) => (wasWater.cells[i] = g === 'water'));
@@ -1182,7 +1225,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1255,8 +1298,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 14,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + 2,
+    nextlayerid: 15,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1613,6 +1656,37 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'widthPx', type: 'float', value: road.widthPx },
               ...(road.flatStart ? [{ name: 'flatStart', type: 'bool', value: true }] : []),
               ...(road.flatEnd ? [{ name: 'flatEnd', type: 'bool', value: true }] : []),
+            ],
+          };
+        }),
+      },
+      {
+        // Outlines of grass and water areas; the game draws the boundary between grass, paving and water from them.
+        id: 14,
+        name: 'areashapes',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.areaShapes.map((a: AreaShape, i) => {
+          const [o] = a.points;
+          return {
+            id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + 2 + i,
+            name: '',
+            type: a.kind,
+            x: o[0],
+            y: o[1],
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polygon: a.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: a.key },
+              { name: 'rule', type: 'string', value: `area.${a.kind}` },
+              { name: 'group', type: 'string', value: a.group },
             ],
           };
         }),
