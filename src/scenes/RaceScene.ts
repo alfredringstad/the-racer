@@ -246,6 +246,10 @@ export class RaceScene extends Phaser.Scene {
       const r1 = Math.ceil((o.y + (o.height ?? TILE_SIZE)) / TILE_SIZE);
       for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) if (c >= 0 && r >= 0 && c < this.track.width && r < this.track.height) mask[r * this.track.width + c] = 1;
     }
+    // Decks of oblique bridges (vector shapes over water tiles).
+    for (let r = 0; r < this.track.height; r++)
+      for (let c = 0; c < this.track.width; c++)
+        if (this.track.baseSurfaceAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8) === 'water' && this.track.shapes.bridgeAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8)) mask[r * this.track.width + c] = 1;
     return mask;
   }
 

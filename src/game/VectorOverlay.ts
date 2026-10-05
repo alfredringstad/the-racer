@@ -1,3 +1,4 @@
+import { PALETTE } from './palette';
 import { isBikeLaneId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS } from './tiles';
 import { ShapeIndex, segmentDist } from './ShapeIndex';
 
@@ -51,11 +52,12 @@ export class VectorOverlay {
     return this.ground[r * this.width + c] - this.firstgid;
   }
 
-  /** 0 open ground the shapes may cover, 1 paved (road tiles, tile-painted lanes), 2 anything else (buildings, water). Off-map is paved. */
+  /** 0 open ground the shapes may cover, 1 paved (road tiles, tile-painted lanes), 2 anything else (buildings), 3 water (only bridge decks cover it). Off-map is paved. */
   private classAt(c: number, r: number) {
     const id = this.tileAt(c, r);
     if (id === -1) return 1;
     if (id === T.GRASS || id === T.GRASS_FLOWERS || id === T.PAVING) return 0;
+    if (id === T.WATER || id === T.WATER_SHORE) return 3;
     if (isBikeLaneId(id)) return 1;
     const s = surfaceOfTileId(id);
     return s === 'asphalt' || s === 'cobble' ? 1 : 2;
@@ -79,6 +81,7 @@ export class VectorOverlay {
 
     // Cover per pixel (with a margin for the curb search). Lanes first, then cobble, then asphalt over them.
     const cover = new Uint8Array(pw * ph);
+    const deck = new Uint8Array(pw * ph); // pixels on the deck of an oblique bridge
     let any = false;
     const order = [...ids].sort((a, b) => COVER.findIndex((c) => c.kind === this.shapes.segments[a].kind) - COVER.findIndex((c) => c.kind === this.shapes.segments[b].kind));
     for (const i of order) {
@@ -94,6 +97,7 @@ export class VectorOverlay {
           if (segmentDist(s, px + 0.5, py + 0.5) <= s.half) {
             const ci = (py - y0 + pm) * pw + px - x0 + pm;
             if (cover[ci] < level) cover[ci] = level;
+            if (s.bridge) deck[ci] = 1;
             any = true;
           }
     }
@@ -141,12 +145,15 @@ export class VectorOverlay {
       for (let x = 0; x < w; x++) {
         const i = (y + pm) * pw + x + pm;
         const level = cover[i];
-        if (!level || classOf(x0 + x, y0 + y) !== 0) continue;
+        const tileClass = classOf(x0 + x, y0 + y);
+        if (!level || (tileClass !== 0 && !(tileClass === 3 && deck[i]))) continue;
         const e = edge[i];
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
         const surface = this.texel(COVER[level - 1].base + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
-        data[y * w + x] = band > CURB_DEPTH ? surface : band === CURB_DEPTH ? mix(profile[band - 1], surface, 0.6) : profile[band - 1];
+        // Over water the edge is a railing (lit top rail, dark rail, shadow on the deck), as on the tile bridges; elsewhere a curb.
+        const edgeProfile = tileClass === 3 ? RAIL : profile;
+        data[y * w + x] = band > CURB_DEPTH ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
         drawn++;
       }
     if (!drawn) return undefined;
@@ -159,6 +166,10 @@ export class VectorOverlay {
     return this.scene.add.image(x0, y0, key).setOrigin(0).setDepth(0.27);
   }
 }
+
+const abgr = (hex: number) => (255 << 24) | ((hex & 0xff) << 16) | (hex & 0xff00) | ((hex >> 16) & 0xff);
+/** Bridge railing bands, outermost first. */
+const RAIL = [abgr(PALETTE.railDark), abgr(PALETTE.ink), abgr(PALETTE.shadow)];
 
 /** Blend of two 0xAABBGGRR colours: `t` of `b`, the rest of `a`. */
 function mix(a: number, b: number, t: number) {

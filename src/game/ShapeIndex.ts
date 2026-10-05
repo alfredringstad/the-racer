@@ -6,6 +6,7 @@ export interface ShapeSource {
   kind: string;
   /** Half the stroke width, px. */
   half: number;
+  bridge?: boolean;
   flatStart?: boolean;
   flatEnd?: boolean;
   /** Absolute map-pixel points. */
@@ -19,6 +20,8 @@ export interface Segment {
   by: number;
   half: number;
   kind: string;
+  /** An oblique bridge: its deck is drawn over water. */
+  bridge?: boolean;
   /** Half-planes cutting the stroke square at a flat end: points with (p - (x, y)) · (nx, ny) > 0 are outside. */
   clips?: { x: number; y: number; nx: number; ny: number }[];
 }
@@ -74,6 +77,7 @@ export class ShapeIndex {
       for (let i = 1; i < sh.points.length; i++) {
         const seg: Segment = { ax: sh.points[i - 1].x, ay: sh.points[i - 1].y, bx: sh.points[i].x, by: sh.points[i].y, half: sh.half, kind: sh.kind };
         if (clips.length) seg.clips = clips;
+        if (sh.bridge) seg.bridge = true;
         const id = this.segments.push(seg) - 1;
         for (let cy = Math.floor((Math.min(seg.ay, seg.by) - seg.half) / CELL); cy <= Math.floor((Math.max(seg.ay, seg.by) + seg.half) / CELL); cy++)
           for (let cx = Math.floor((Math.min(seg.ax, seg.bx) - seg.half) / CELL); cx <= Math.floor((Math.max(seg.ax, seg.bx) + seg.half) / CELL); cx++) {
@@ -116,6 +120,16 @@ export class ShapeIndex {
     return best;
   }
 
+  /** Whether the point is on the deck of an oblique bridge. */
+  bridgeAt(x: number, y: number): boolean {
+    if (this.islands.length && this.inIsland(x, y)) return false;
+    for (const i of this.buckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
+      const s = this.segments[i];
+      if (s.bridge && segmentDist(s, x, y) <= s.half) return true;
+    }
+    return false;
+  }
+
   contains(x: number, y: number) {
     return this.kindAt(x, y) !== undefined;
   }
@@ -132,6 +146,7 @@ export function shapesOfMap(map: { layers: { name: string; objects?: { x: number
         kind: fixedKind ?? (prop('kind') as string | undefined) ?? 'asphalt',
         half: ((prop('widthPx') as number | undefined) ?? 32) / 2,
         points: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })),
+        bridge: !!prop('bridge'),
         flatStart: !!prop('flatStart'),
         flatEnd: !!prop('flatEnd'),
       });

@@ -39,7 +39,7 @@ export class Waterway {
 
   private waterTile(c: number, r: number) {
     if (!this.inBounds(c, r)) return false;
-    return this.bridge[r * this.track.width + c] === 1 || this.track.surfaceAt(c * TILE_SIZE + 1, r * TILE_SIZE + 1) === 'water';
+    return this.bridge[r * this.track.width + c] === 1 || this.track.baseSurfaceAt(c * TILE_SIZE + 1, r * TILE_SIZE + 1) === 'water';
   }
 
   isWater(x: number, y: number) {

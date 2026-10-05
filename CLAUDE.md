@@ -134,8 +134,11 @@ removed, and small asphalt patches inside cobble squares become cobble.
 street, and mixing tile and vector runs of one way gave mismatched ends and chevrons, so fetch-map writes every non-bridge road and bike way
 (after straightening; bike ways also simplified, `splitOblique` = whole way) as a centreline polyline with `widthPx` to the `roadshapes` layer
 (`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` where the street continues as another surface) or
-the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Only bridges stay tile-based (deck and railings), and so do car parks, squares and
-cells where a road crosses water. Road cells are still painted into `ground` (so all later generator steps see a road, trees and lamps stay off),
+the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Axis-aligned bridges stay tile-based (deck and tile railings), and so do car parks, squares and
+cells where a road crosses water. Oblique bridges (road or bike way with `bridge`) are vector too, flagged `bridge`: the water
+tiles under them stay water (`wasWater`, the `bridges` layer and `fenceBridges` don't see them), the overlay draws the deck over
+water pixels with a railing along the edge (`RAIL` bands), `ShapeIndex.bridgeAt` makes `TrackMap.surfaceAt` return asphalt there while
+`baseSurfaceAt` still says water (boats pass under: `Waterway`), and `RaceScene.bridgeMask` adds their cells for the terrain. Road cells are still painted into `ground` (so all later generator steps see a road, trees and lamps stay off),
 but where that covers paving, grass or a building the emitted tile is the paving/grass underneath (`vecRoad`, `laneVector`). Each chunk strokes the
 shapes per pixel (depth 0.27) over open ground only, closes concave gaps narrower than 2 × `CLOSE_RADIUS` px between road shapes (rounds junction
 corners, removes slivers between approach roads), and puts a curb on edges that don't meet a road tile or another shape; asphalt wins over

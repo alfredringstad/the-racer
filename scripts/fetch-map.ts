@@ -108,9 +108,19 @@ const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 
 /**
  * Roads and bike lanes are drawn by the game as vector strokes (layers `roadshapes` and `lanes`), whole ways at a time: where a way
- * was part tiles and part vector, the two met in mismatched ends. Only bridges (`allTiles`) stay on tiles, because their deck and
- * railings are tile-based. Returns the runs to paint: one oblique (= vector) run, or one tile run.
+ * was part tiles and part vector, the two met in mismatched ends. Only axis-aligned bridges (`allTiles`) stay on tiles (deck and
+ * railings are tile-based there); an oblique bridge is a vector stroke too, flagged `bridge`, and drawn over the water.
+ * Returns the runs to paint: one oblique (= vector) run, or one tile run.
  */
+/** Whether any segment of the line is more than 3° off an axis. */
+const isOblique = (line: Vec[]) =>
+  line.some((p, i) => {
+    if (!i) return false;
+    const dx = Math.abs(p[0] - line[i - 1][0]);
+    const dy = Math.abs(p[1] - line[i - 1][1]);
+    return Math.min(dx, dy) > Math.tan((3 * Math.PI) / 180) * Math.max(dx, dy);
+  });
+
 function splitOblique(line: Vec[], allTiles: boolean): { oblique: boolean; pts: Vec[] }[] {
   return [{ oblique: !allTiles && line.length > 1, pts: line }];
 }
@@ -133,6 +143,8 @@ export interface AreaShape {
 
 /** A road stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution (layer `roadshapes`). */
 export interface VectorRoad {
+  /** An oblique bridge: drawn over water with railings; the water tiles under it stay water. */
+  bridge?: boolean;
   flatStart?: boolean;
   flatEnd?: boolean;
   key: string;
@@ -145,6 +157,7 @@ export interface VectorRoad {
 
 /** A bike lane stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution. */
 export interface VectorLane {
+  bridge?: boolean;
   key: string;
   osm: string;
   /** Centreline in map pixels. */
@@ -560,12 +573,14 @@ function buildMap(cache: Cache) {
     // Every road is also painted into `ground` (so every later step still sees a road), but where that covers open ground the emitted
     // tile is the paving/grass underneath (`vecRoad`), and the game strokes the road from the centreline in the `roadshapes` layer.
     // Bridges stay on tiles.
-    const runs = splitOblique(straightRoad.get(w)!, !!t.bridge);
+    const vectorBridge = !!t.bridge && isOblique(straightRoad.get(w)!);
+    const runs = splitOblique(straightRoad.get(w)!, !!t.bridge && !vectorBridge);
     for (const [ri, run] of runs.entries()) {
       const caps = { flatStart: ri === 0 && wayFlatStart, flatEnd: ri === runs.length - 1 && wayFlatEnd };
       strokeLine(ground, run.pts, width, (c, r) => {
         const before = ground.get(c, r);
         if (kind === 'cobble' && before === 'asphalt') return; // a cobbled street ends flush against an asphalt road instead of poking into it
+        if (vectorBridge && before === 'water') return; // the deck of an oblique bridge is drawn over the water, which stays water underneath
         if (!run.oblique) vecRoad.set(c, r, undefined);
         else if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
         else if (before === 'building') vecRoad.set(c, r, 'paving'); // roads cut through buildings; the vector road is drawn over what is left
@@ -574,7 +589,7 @@ function buildMap(cache: Cache) {
         if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
       }, caps);
       if (run.oblique)
-        vectorRoads.push({ ...caps, key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+        vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
 
@@ -693,14 +708,15 @@ function buildMap(cache: Cache) {
           bikeLaneTiles++;
         }
       });
-    const runs = splitOblique(line, onBridge);
+    const vectorBridge = onBridge && isOblique(line);
+    const runs = splitOblique(line, onBridge && !vectorBridge);
     for (const run of runs) {
       if (!run.oblique) {
         paintTiles(run.pts);
         continue;
       }
       strokeLine(ground, run.pts, width, (c, r) => laneVector.set(c, r, true));
-      lanes.push({ key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE });
+      lanes.push({ key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
     }
   });
   console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors`);
@@ -1639,6 +1655,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             properties: [
               { name: 'key', type: 'string', value: lane.key },
               { name: 'rule', type: 'string', value: 'bikelane.vector' },
+              ...(lane.bridge ? [{ name: 'bridge', type: 'bool', value: true }] : []),
               { name: 'osm', type: 'string', value: lane.osm },
               { name: 'widthPx', type: 'float', value: lane.widthPx },
             ],
@@ -1675,6 +1692,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'kind', type: 'string', value: road.kind },
               { name: 'highway', type: 'string', value: road.highway },
               { name: 'widthPx', type: 'float', value: road.widthPx },
+              ...(road.bridge ? [{ name: 'bridge', type: 'bool', value: true }] : []),
               ...(road.flatStart ? [{ name: 'flatStart', type: 'bool', value: true }] : []),
               ...(road.flatEnd ? [{ name: 'flatEnd', type: 'bool', value: true }] : []),
             ],

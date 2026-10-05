@@ -274,7 +274,17 @@ export class TrackMap {
     const gid = this.ground[r * this.width + c] - this.firstgid;
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
-    return (tile === 'paving' || tile === 'grass') && this.shapes.any ? (this.vectorSurface(x, y) ?? tile) : tile;
+    if (!this.shapes.any) return tile;
+    if (tile === 'water') return this.shapes.bridgeAt(x, y) ? 'asphalt' : tile; // the deck of an oblique bridge
+    return tile === 'paving' || tile === 'grass' ? (this.vectorSurface(x, y) ?? tile) : tile;
+  }
+
+  /** Surface of the tile under a pixel, ignoring vector roads and bridge decks: water stays water under a bridge (boats). */
+  baseSurfaceAt(x: number, y: number): Surface {
+    const c = Math.floor(x / TILE_SIZE);
+    const r = Math.floor(y / TILE_SIZE);
+    if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
+    return SURFACE_LIST[this.surfaces[r * this.width + c]];
   }
 
   /** Surface of a vector road or lane at the pixel, if it is on one. */
