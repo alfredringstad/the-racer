@@ -39,7 +39,8 @@ const CACHE_FILE = resolve(ROOT, 'data/osm-cache.json');
 const MAP_FILE = resolve(ROOT, 'public/assets/maps/norrkoping.json');
 const PREVIEW_FILE = resolve(ROOT, 'data/map-preview.png');
 /** Map-editor corrections, one JSON edit per line. */
-const EDITS_FILE = resolve(ROOT, 'data/edits/log.jsonl');
+/** The edit log; `EDITS_FILE=path` builds the map with another log (e.g. to see what the edits change). */
+const EDITS_FILE = process.env.EDITS_FILE ? resolve(process.env.EDITS_FILE) : resolve(ROOT, 'data/edits/log.jsonl');
 
 /** Metres per 16px tile. The car sprite is 16px, so this also sets how big streets feel. */
 const METRES_PER_TILE = 2.25;
