@@ -219,21 +219,6 @@ function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
 
 /** Named squares that get a statue in the middle (there is no OSM data for these). */
 const STATUE_SQUARES = ['Moa Martinssons Plats'];
-/**
- * Car parks the map turns into cobbled squares (no painted stalls), each reached by short asphalt access roads from the street
- * (lat/lon: from a point on the street to a point on the square's edge, where the road ends square). The rest of its edge stays separated from the street.
- * Flag #3: the car park beside Nya Rådstugugatan, entered from the north and left to the south.
- */
-const LOT_SQUARES: Record<number, { access: [{ lat: number; lon: number }, { lat: number; lon: number }][] }> = {
-  93342149: {
-    access: [
-      [{ lat: 58.5923429, lon: 16.1847803 }, { lat: 58.5923125, lon: 16.1846758 }], // entry, north
-      [{ lat: 58.5921364, lon: 16.1849296 }, { lat: 58.5921187, lon: 16.1848036 }], // exit, south
-    ],
-  },
-};
-/** Width (tiles) of those access roads. */
-const LOT_ACCESS_TILES = 3;
 
 /** OSM way of the Rådhuset (town hall); Gull-Olle stands on its roof. */
 const RADHUSET_WAY = 285809156;
@@ -505,11 +490,10 @@ function buildMap(cache: Cache) {
   ground.cells.forEach((g, i) => (wasWater.cells[i] = g === 'water'));
   for (const el of els) {
     if (underground(el)) continue;
-    const isParking = tag(el, 'amenity') === 'parking' && !(el.id in LOT_SQUARES);
+    const isParking = tag(el, 'amenity') === 'parking';
     const isSquare = tag(el, 'place') === 'square' || (tag(el, 'highway') === 'pedestrian' && tag(el, 'area') === 'yes');
     let kind: Ground | undefined;
     if (isParking) kind = 'asphalt';
-    else if (el.id in LOT_SQUARES) kind = 'cobble';
     else if (isSquare) kind = COBBLE_SURFACES.has(tag(el, 'surface') ?? 'sett') ? 'cobble' : 'asphalt';
     if (!kind) continue;
     {
@@ -640,7 +624,13 @@ function buildMap(cache: Cache) {
       const line = straightRoad.get(c)!;
       const [a, b] = c.nodes![0] === node ? [line[0], line[1]] : [line[line.length - 1], line[line.length - 2]];
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      return { flat: true, normal: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] };
+      const normal: Vec = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+      // Only when that street really runs on from this one (it points away from where this street goes): a side street of another
+      // surface, or one on our own side, must not cut anything off.
+      const mine = straightRoad.get(w)!;
+      const [ma, mb] = w.nodes![0] === node ? [mine[0], mine[1]] : [mine[mine.length - 1], mine[mine.length - 2]];
+      const ml = Math.hypot(mb[0] - ma[0], mb[1] - ma[1]) || 1;
+      if (((mb[0] - ma[0]) / ml) * normal[0] + ((mb[1] - ma[1]) / ml) * normal[1] < -0.5) return { flat: true, normal };
     }
     return { flat: false };
   };
@@ -681,33 +671,6 @@ function buildMap(cache: Cache) {
         vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
-
-  // Access roads of the car parks turned into squares: painted like any other street (cells into `ground`, the road itself as a vector shape).
-  for (const [id, lot] of Object.entries(LOT_SQUARES))
-    lot.access.forEach((pts, n) => {
-      const line = pts.map(toTile);
-      strokeLine(
-        ground,
-        line,
-        LOT_ACCESS_TILES,
-        (c, r) => {
-          const before = ground.get(c, r);
-          if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
-          ground.set(c, r, 'asphalt');
-          roadStroked.set(c, r, true);
-        },
-        { flatEnd: true },
-      );
-      vectorRoads.push({
-        flatEnd: true,
-        key: `road:way/${id}#access${n}`,
-        osm: `way/${id}`,
-        kind: 'asphalt',
-        highway: 'service',
-        widthPx: LOT_ACCESS_TILES * TILE_SIZE,
-        points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
-      });
-    });
 
   // Splitter islands: every road that ends on a roundabout ring gets a pointed island in the middle of its arm, just outside the
   // ring. Arms of one street that reach the ring close together (the two legs of a split one-way street) share one island.
@@ -1207,12 +1170,43 @@ function buildMap(cache: Cache) {
     return undefined;
   };
 
+  /** Main entrance: the four middle tiles of the library's longest straight south facade. */
+  let doorAt: { r: number; c: number } | undefined;
+  const libraryDoor = () => {
+    if (doorAt) return doorAt;
+    const lib = buildings.find((b) => b.style === 'stadsbibliotek');
+    const south = new Map<number, number[]>();
+    for (const [c, r] of lib?.cells ?? []) if (ground.get(c, r + 1) !== 'building') south.set(r, [...(south.get(r) ?? []), c]);
+    let best = { len: 0, r: 0, c: 0 };
+    for (const [r, cs] of south) {
+      cs.sort((a, b) => a - b);
+      let start = 0;
+      for (let i = 1; i <= cs.length; i++)
+        if (i === cs.length || cs[i] !== cs[i - 1] + 1) {
+          if (i - start > best.len) best = { len: i - start, r, c: cs[start] + Math.floor((i - start - 4) / 2) };
+          start = i;
+        }
+    }
+    return (doorAt = best);
+  };
+
   /** Stadsbiblioteket: three storeys of bays in a repeating mix of glass and concrete, a concrete terrace rim, and a ribbed roof with fold lines. */
   const libraryTileAt = (c: number, r: number) => {
     let k = 0;
     while (ground.get(c, r + 1 + k) === 'building') k++;
     const bay = [0, 1, 0, 2][Math.floor(c / 4) % 4];
-    if (k === 0) return bay === 2 ? libId('GROUND_SOLID') : bay === 0 && Math.floor(c / 4) % 8 === 0 && c % 4 === 1 ? libId('GROUND_ENTRY') : libId('GROUND_GLASS');
+    if (k === 0) {
+      const door = libraryDoor();
+      if (r === door.r && c === door.c) return libId('ENTRY_L');
+      if (r === door.r && c === door.c + 3) return libId('ENTRY_R');
+      if (r === door.r && c > door.c && c < door.c + 3) return libId('ENTRY_M');
+      return c % 4 === 0 ? libId('GROUND_PIER') : libId('GROUND_GLASS');
+    }
+    // The storeys above the entrance are a solid concrete block that frames it.
+    const door = libraryDoor();
+    const aboveDoor = c >= door.c && c < door.c + 4 && r + k === door.r;
+    if (aboveDoor && k === 1) return libId('MID_SOLID');
+    if (aboveDoor && k === 2) return libId('TOP_SOLID');
     if (k === 1) return bay === 1 ? libId('MID_SOLID') : libId('MID_GLASS');
     if (k === 2) return bay === 0 ? libId('TOP_SLIT') : bay === 1 ? libId('TOP_GLASS') : libId('TOP_SOLID');
     const edge = [[0, -1], [1, 0], [-1, 0]].some(([dc, dr]) => ground.get(c + dc, r + dr) !== 'building');

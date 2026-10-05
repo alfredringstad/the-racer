@@ -62,15 +62,15 @@ export const T = {
 
 /** Stadsbiblioteket is drawn from its own parts (3 storeys + roof) instead of the generic style tiles: offsets from T.LIBRARY. */
 export const LIB = {
-  GROUND_GLASS: 0, GROUND_ENTRY: 1, GROUND_SOLID: 2,
+  GROUND_GLASS: 0, ENTRY_L: 1, GROUND_PIER: 2,
   MID_GLASS: 3, MID_SOLID: 4,
   TOP_GLASS: 5, TOP_SLIT: 6, TOP_SOLID: 7,
-  TERRACE: 8, ROOF_RIB: 9, CREASE_BACK: 10, CREASE_FWD: 11,
+  TERRACE: 8, ROOF_RIB: 9, CREASE_BACK: 10, CREASE_FWD: 11, ENTRY_R: 12, ENTRY_M: 13,
 } as const;
-export const LIB_COUNT = 12;
+export const LIB_COUNT = 14;
 export const libId = (k: keyof typeof LIB) => T.LIBRARY + LIB[k];
 /** Library tiles with lit glass: they glow at night. */
-export const LIB_GLASS = [LIB.GROUND_GLASS, LIB.GROUND_ENTRY, LIB.MID_GLASS, LIB.TOP_GLASS].map((i) => T.LIBRARY + i);
+export const LIB_GLASS = [LIB.GROUND_GLASS, LIB.ENTRY_L, LIB.ENTRY_R, LIB.ENTRY_M, LIB.MID_GLASS, LIB.TOP_GLASS].map((i) => T.LIBRARY + i);
 
 /** Big linden crowns: first tile id of each variant (4 tiles: TL TR BL BR). */
 export const LINDEN_BIG = [56, 60, 153] as const;

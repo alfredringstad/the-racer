@@ -307,23 +307,32 @@ function libraryPart(t: TileCtx, part: number) {
   const ties = (y: number) => { for (const x of [4, 11]) t.px(x, y, BD); }; // form-tie holes
   t.rect(0, 0, S16, S16, B);
   switch (part) {
-    case LIB.GROUND_GLASS:
+    case LIB.GROUND_GLASS: // one big pane, no mullions
       t.rect(0, 0, S16, 1, BD); // shadow under the slab above
-      glass(2, 2, 12, 12);
+      t.rect(0, 2, S16, 12, P.window);
+      t.rect(0, 2, S16, 1, P.carGlass);
       t.rect(0, 14, S16, 2, BD); // plinth
       break;
-    case LIB.GROUND_ENTRY:
-      t.rect(0, 0, S16, 3, BD); // deep canopy
-      t.rect(2, 3, 12, 11, P.window);
-      t.rect(7, 3, 2, 11, BD);
-      t.rect(2, 3, 12, 1, P.carGlass);
-      t.rect(0, 14, S16, 2, P.paving);
-      break;
-    case LIB.GROUND_SOLID:
+    case LIB.GROUND_PIER: // concrete pier between the big panes
       t.rect(0, 0, S16, 1, BD);
-      t.rect(3, 6, 10, 2, P.window);
+      t.rect(3, 2, 13, 12, P.window);
+      t.rect(3, 2, 13, 1, P.carGlass);
+      t.rect(2, 2, 1, 12, BD);
       t.rect(0, 14, S16, 2, BD);
       break;
+    case LIB.ENTRY_L:
+    case LIB.ENTRY_M:
+    case LIB.ENTRY_R: { // four-tile glass entrance under a deep canopy: door leaves split every tile, concrete jambs at the ends
+      t.rect(0, 0, S16, 4, BD); // canopy
+      t.rect(0, 0, S16, 1, BL);
+      t.rect(0, 4, S16, 10, P.window);
+      t.rect(0, 4, S16, 1, P.carGlass);
+      t.rect(7, 4, 2, 10, BD); // leaf split
+      if (part === LIB.ENTRY_L) t.rect(0, 4, 3, 10, B);
+      if (part === LIB.ENTRY_R) t.rect(13, 4, 3, 10, B);
+      t.rect(0, 14, S16, 2, P.paving); // threshold
+      break;
+    }
     case LIB.MID_GLASS:
       glass(2, 1, 12, 10);
       slab();
