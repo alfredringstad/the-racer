@@ -176,6 +176,8 @@ export interface VectorRoad {
 /** A bike lane stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution. */
 export interface VectorLane {
   bridge?: boolean;
+  flatStart?: boolean;
+  flatEnd?: boolean;
   key: string;
   osm: string;
   /** Centreline in map pixels. */
@@ -599,7 +601,11 @@ function buildMap(cache: Cache) {
   // rounded, so the surface changes along a straight line rather than in an arch.
   const roadsAtNode = new Map<number, OsmWay[]>();
   for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const n of [w.nodes[0], w.nodes[w.nodes.length - 1]]) roadsAtNode.set(n, [...(roadsAtNode.get(n) ?? []), w]);
+  // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
+  const waysAtNode = new Map<number, number>();
+  for (const w of els) if (w.type === 'way' && w.tags?.highway && (w.tags.highway in ROAD_WIDTH || isBikeWay(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
   const flatEnd = (w: OsmWay, node: number) => {
+    if ((waysAtNode.get(node) ?? 0) <= 1) return true;
     const others = (roadsAtNode.get(node) ?? []).filter((o) => o !== w);
     return others.length === 1 && roadKind(others[0]) !== roadKind(w);
   };
@@ -615,7 +621,9 @@ function buildMap(cache: Cache) {
     const vectorBridge = !!t.bridge && isOblique(straightRoad.get(w)!);
     const runs = splitOblique(straightRoad.get(w)!, !!t.bridge && !vectorBridge);
     for (const [ri, run] of runs.entries()) {
-      const caps = { flatStart: ri === 0 && wayFlatStart, flatEnd: ri === runs.length - 1 && wayFlatEnd };
+      // Tile bridges end square (no chamfered corner tiles) so the approach road or lane meets the deck cleanly.
+      const tileBridge = !!t.bridge && !run.oblique;
+      const caps = { flatStart: tileBridge || (ri === 0 && wayFlatStart), flatEnd: tileBridge || (ri === runs.length - 1 && wayFlatEnd) };
       strokeLine(ground, run.pts, width, (c, r) => {
         const before = ground.get(c, r);
         if (kind === 'cobble' && before === 'asphalt') return; // a cobbled street ends flush against an asphalt road instead of poking into it
@@ -753,13 +761,19 @@ function buildMap(cache: Cache) {
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
     const line = bikeLines[wi];
     const paintTiles = (pts: Vec[]) =>
-      strokeLine(ground, pts, width, (c, r) => {
-        const g = ground.get(c, r);
-        if (g === 'paving' || g === 'grass' || (onBridge && g === 'water')) {
-          ground.set(c, r, 'bikelane');
-          bikeLaneTiles++;
-        }
-      });
+      strokeLine(
+        ground,
+        pts,
+        width,
+        (c, r) => {
+          const g = ground.get(c, r);
+          if (g === 'paving' || g === 'grass' || (onBridge && g === 'water')) {
+            ground.set(c, r, 'bikelane');
+            bikeLaneTiles++;
+          }
+        },
+        onBridge ? { flatStart: true, flatEnd: true } : {}, // a bridge deck ends square
+      );
     const vectorBridge = onBridge && isOblique(line);
     const runs = splitOblique(line, onBridge && !vectorBridge);
     for (const run of runs) {
@@ -768,7 +782,10 @@ function buildMap(cache: Cache) {
         continue;
       }
       strokeLine(ground, run.pts, width, (c, r) => laneVector.set(c, r, true));
-      lanes.push({ key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
+      // A lane that simply stops (nothing else touches its end node) ends square.
+      const flatStart = !!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1;
+      const flatEnd = !!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1;
+      lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
     }
   });
   console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors`);
@@ -1097,10 +1114,8 @@ function buildMap(cache: Cache) {
       let id: number;
       if (g === 'bikelane') {
         const bike = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
-        const open = (dc: number, dr: number) => {
-          const o = ground.get(c + dc, r + dr);
-          return o === 'paving' || o === 'grass' ? o : undefined;
-        };
+        // Tile lanes are only bridge decks now (everything else is vector), and those end square: no chamfered corner tiles.
+        const open = () => undefined;
         id = bikeLaneId((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0), open);
       } else if (isRoad(g) && (vecRoad.get(c, r) || vecArea.get(c, r))) {
         // Under a vector road or square: the open ground it covers; the game draws the road or square itself.
@@ -1723,6 +1738,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'key', type: 'string', value: lane.key },
               { name: 'rule', type: 'string', value: 'bikelane.vector' },
               ...(lane.bridge ? [{ name: 'bridge', type: 'bool', value: true }] : []),
+              ...(lane.flatStart ? [{ name: 'flatStart', type: 'bool', value: true }] : []),
+              ...(lane.flatEnd ? [{ name: 'flatEnd', type: 'bool', value: true }] : []),
               { name: 'osm', type: 'string', value: lane.osm },
               { name: 'widthPx', type: 'float', value: lane.widthPx },
             ],
