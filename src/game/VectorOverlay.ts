@@ -12,6 +12,10 @@ import { ShapeIndex, segmentDist } from './ShapeIndex';
 
 /** How far (px) the curb search looks into the shape. */
 const CURB_DEPTH = 3;
+/** Concave gaps narrower than 2 × this (px) between road shapes are filled (a morphological closing), which rounds junction corners and removes slivers. */
+const CLOSE_RADIUS = 7;
+/** Pixels around a chunk that are computed too, so the closing and the curb search agree across chunk borders. */
+const MARGIN = 2 * CLOSE_RADIUS + CURB_DEPTH + 2;
 
 /** What covers a pixel: 0 nothing, otherwise the index into COVER. */
 const COVER = [
@@ -67,7 +71,7 @@ export class VectorOverlay {
 
   /** Strokes the shapes inside the chunk; returns undefined when it has none. */
   drawChunk(key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
-    const pm = CURB_DEPTH;
+    const pm = MARGIN;
     const pw = w + 2 * pm;
     const ph = h + 2 * pm;
     const ids = this.shapes.near(x0 - pm, y0 - pm, x0 + w + pm, y0 + h + pm);
@@ -88,7 +92,8 @@ export class VectorOverlay {
       for (let py = py0; py <= py1; py++)
         for (let px = px0; px <= px1; px++)
           if (segmentDist(s, px + 0.5, py + 0.5) <= s.half) {
-            cover[(py - y0 + pm) * pw + px - x0 + pm] = level;
+            const ci = (py - y0 + pm) * pw + px - x0 + pm;
+            if (cover[ci] < level) cover[ci] = level;
             any = true;
           }
     }
@@ -103,10 +108,24 @@ export class VectorOverlay {
     for (let r = 0; r < trows; r++) for (let c = 0; c < tcols; c++) cls[r * tcols + c] = this.classAt(tc0 + c, tr0 + r);
     const classOf = (wx: number, wy: number) => cls[(Math.floor(wy / TILE_SIZE) - tr0) * tcols + Math.floor(wx / TILE_SIZE) - tc0];
 
+    // Close narrow concave gaps between road shapes (not lanes), on open ground only.
+    for (const level of [2, 3]) {
+      const close = closeGaps(cover, level, pw, ph, CLOSE_RADIUS);
+      for (let py = 0; py < ph; py++)
+        for (let px = 0; px < pw; px++) {
+          const i = py * pw + px;
+          if (close[i] && cover[i] < level && classOf(x0 - pm + px, y0 - pm + py) === 0) cover[i] = level;
+        }
+    }
+
     // Paved = covered or a road tile; the curb runs along its edge where the other side is open ground or a building, not along a road.
     const paved = new Uint8Array(pw * ph);
     for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) paved[py * pw + px] = cover[py * pw + px] || classOf(x0 - pm + px, y0 - pm + py) === 1 ? 1 : 0;
 
+    // Curb band by distance to the nearest unpaved pixel (3-4 chamfer: 3 per step, 4 diagonal; ≤ 4 is 1 px, ≤ 8 is 2 px, ≤ 12 is 3 px).
+    const unpaved = new Uint8Array(pw * ph);
+    for (let i = 0; i < unpaved.length; i++) unpaved[i] = paved[i] ? 0 : 1;
+    const edge = distance(unpaved, pw, ph);
     const profiles = COVER.map((c) => [this.texel(c.base + 14, 8, 0), this.texel(c.base + 14, 8, 1), this.texel(c.base + 14, 8, 2)]);
     const data = new Uint32Array(w * h);
     let drawn = 0;
@@ -115,12 +134,11 @@ export class VectorOverlay {
         const i = (y + pm) * pw + x + pm;
         const level = cover[i];
         if (!level || classOf(x0 + x, y0 + y) !== 0) continue;
-        let dist = CURB_DEPTH + 1;
-        for (let dy = -CURB_DEPTH; dy <= CURB_DEPTH; dy++)
-          for (let dx = -CURB_DEPTH; dx <= CURB_DEPTH; dx++) if (!paved[i + dy * pw + dx]) dist = Math.min(dist, Math.max(Math.abs(dx), Math.abs(dy)));
+        const e = edge[i];
+        const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
         const surface = this.texel(COVER[level - 1].base + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
-        data[y * w + x] = dist > CURB_DEPTH ? surface : dist === CURB_DEPTH ? mix(profile[dist - 1], surface, 0.6) : profile[dist - 1];
+        data[y * w + x] = band > CURB_DEPTH ? surface : band === CURB_DEPTH ? mix(profile[band - 1], surface, 0.6) : profile[band - 1];
         drawn++;
       }
     if (!drawn) return undefined;
@@ -138,4 +156,55 @@ export class VectorOverlay {
 function mix(a: number, b: number, t: number) {
   const ch = (shift: number) => Math.round(((a >>> shift) & 255) * (1 - t) + ((b >>> shift) & 255) * t);
   return (255 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+/** Chamfer (3-4) distance transform: for every pixel, 3 × the distance to the nearest feature pixel (feature = 1). */
+function distance(feature: Uint8Array, w: number, h: number): Uint16Array {
+  const INF = 60000;
+  const d = new Uint16Array(w * h);
+  for (let i = 0; i < d.length; i++) d[i] = feature[i] ? 0 : INF;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      let v = d[i];
+      if (x > 0) v = Math.min(v, d[i - 1] + 3);
+      if (y > 0) {
+        v = Math.min(v, d[i - w] + 3);
+        if (x > 0) v = Math.min(v, d[i - w - 1] + 4);
+        if (x < w - 1) v = Math.min(v, d[i - w + 1] + 4);
+      }
+      d[i] = v;
+    }
+  for (let y = h - 1; y >= 0; y--)
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x;
+      let v = d[i];
+      if (x < w - 1) v = Math.min(v, d[i + 1] + 3);
+      if (y < h - 1) {
+        v = Math.min(v, d[i + w] + 3);
+        if (x < w - 1) v = Math.min(v, d[i + w + 1] + 4);
+        if (x > 0) v = Math.min(v, d[i + w - 1] + 4);
+      }
+      d[i] = v;
+    }
+  return d;
+}
+
+/** Morphological closing (dilate then erode by `radius` px) of the pixels covered at `level`; returns the closed mask. */
+function closeGaps(cover: Uint8Array, level: number, w: number, h: number, radius: number): Uint8Array {
+  const feature = new Uint8Array(w * h);
+  let any = false;
+  for (let i = 0; i < feature.length; i++)
+    if (cover[i] === level) {
+      feature[i] = 1;
+      any = true;
+    }
+  if (!any) return feature;
+  const near = distance(feature, w, h);
+  const outside = new Uint8Array(w * h);
+  for (let i = 0; i < outside.length; i++) outside[i] = near[i] > radius * 3 ? 1 : 0; // not within `radius` of the shape
+  const far = distance(outside, w, h);
+  const closed = new Uint8Array(w * h);
+  for (let i = 0; i < closed.length; i++) closed[i] = far[i] > radius * 3 ? 1 : 0;
+  return closed;
 }

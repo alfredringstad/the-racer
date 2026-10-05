@@ -98,61 +98,14 @@ const isBikeWay = (w: OsmElement) => {
 const BIKE_LANE_MIN_TILES = 2;
 /** Bike lane centrelines are simplified by this much (tiles) before use, so OSM's wobble doesn't show as a wavy path. */
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
-/** Lane segments further than this (tan) from an axis are drawn as vector strokes (layer `lanes`), not painted as tiles. */
-/** Axis-aligned road stretches shorter than this (tiles) next to an oblique one are drawn as part of it. */
-const MIN_AXIS_ROAD_RUN_TILES = 6;
-/** Oblique stretches shorter than this (tiles) that touch an axis-aligned run are painted as tiles (see splitOblique). */
-const MIN_OBLIQUE_RUN_TILES = 6;
-const LANE_OBLIQUE_TAN = Math.tan((3 * Math.PI) / 180);
 
 /**
- * Splits a polyline into runs of axis-aligned and oblique segments (more than 3° off an axis). Axis runs shorter than
- * `minAxisRun` tiles that sit next to an oblique run join it, so a curve doesn't flicker between tiles and vectors.
- * `allTiles` keeps the whole line as one axis run (bridges stay on tiles).
+ * Roads and bike lanes are drawn by the game as vector strokes (layers `roadshapes` and `lanes`), whole ways at a time: where a way
+ * was part tiles and part vector, the two met in mismatched ends. Only bridges (`allTiles`) stay on tiles, because their deck and
+ * railings are tile-based. Returns the runs to paint: one oblique (= vector) run, or one tile run.
  */
-function splitOblique(line: Vec[], allTiles: boolean, minAxisRun: number): { oblique: boolean; pts: Vec[] }[] {
-  if (allTiles || line.length < 2) return [{ oblique: false, pts: line }];
-  const flags: boolean[] = [];
-  for (let i = 1; i < line.length; i++) {
-    const dx = Math.abs(line[i][0] - line[i - 1][0]);
-    const dy = Math.abs(line[i][1] - line[i - 1][1]);
-    flags.push(Math.min(dx, dy) > LANE_OBLIQUE_TAN * Math.max(dx, dy));
-  }
-  if (minAxisRun > 0 && flags.some((f) => f)) {
-    for (let i = 0; i < flags.length; ) {
-      if (flags[i]) {
-        i++;
-        continue;
-      }
-      let j = i;
-      let len = 0;
-      while (j < flags.length && !flags[j]) len += Math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]), j++;
-      if (len < minAxisRun) for (let k = i; k < j; k++) flags[k] = true;
-      i = j;
-    }
-  }
-  // A short oblique stretch between axis runs is a sideways jog (OSM's offset or one made by straightenLines): painting it as
-  // tiles keeps the street one continuous band, where a vector stroke would meet the tile runs in mismatched, chevron-shaped ends.
-  if (flags.some((f) => !f)) {
-    for (let i = 0; i < flags.length; ) {
-      if (!flags[i]) {
-        i++;
-        continue;
-      }
-      let j = i;
-      let len = 0;
-      while (j < flags.length && flags[j]) len += Math.hypot(line[j + 1][0] - line[j][0], line[j + 1][1] - line[j][1]), j++;
-      if (len < MIN_OBLIQUE_RUN_TILES) for (let k = i; k < j; k++) flags[k] = false;
-      i = j;
-    }
-  }
-  const runs: { oblique: boolean; pts: Vec[] }[] = [];
-  flags.forEach((oblique, i) => {
-    const last = runs[runs.length - 1];
-    if (last && last.oblique === oblique) last.pts.push(line[i + 1]);
-    else runs.push({ oblique, pts: [line[i], line[i + 1]] });
-  });
-  return runs;
+function splitOblique(line: Vec[], allTiles: boolean): { oblique: boolean; pts: Vec[] }[] {
+  return [{ oblique: !allTiles && line.length > 1, pts: line }];
 }
 
 /** An outline of grass or water (a polygon ring; rings of one `group` are an outer boundary plus holes, filled even-odd). */
@@ -590,10 +543,10 @@ function buildMap(cache: Cache) {
     const wayFlatStart = !!w.nodes && flatEnd(w, w.nodes[0]);
     const wayFlatEnd = !!w.nodes && flatEnd(w, w.nodes[w.nodes.length - 1]);
     const width = ROAD_WIDTH[t.highway];
-    // Axis-aligned stretches are painted as road tiles. Oblique ones are also painted into `ground` (so every later step still sees a
-    // road), but where that covers open ground the emitted tile is the paving/grass underneath (`vecRoad`), and the game strokes the road
-    // from the centreline in the `roadshapes` layer. Bridges stay on tiles.
-    const runs = splitOblique(straightRoad.get(w)!, !!t.bridge, MIN_AXIS_ROAD_RUN_TILES);
+    // Every road is also painted into `ground` (so every later step still sees a road), but where that covers open ground the emitted
+    // tile is the paving/grass underneath (`vecRoad`), and the game strokes the road from the centreline in the `roadshapes` layer.
+    // Bridges stay on tiles.
+    const runs = splitOblique(straightRoad.get(w)!, !!t.bridge);
     for (const [ri, run] of runs.entries()) {
       const caps = { flatStart: ri === 0 && wayFlatStart, flatEnd: ri === runs.length - 1 && wayFlatEnd };
       strokeLine(ground, run.pts, width, (c, r) => {
@@ -601,6 +554,7 @@ function buildMap(cache: Cache) {
         if (kind === 'cobble' && before === 'asphalt') return; // a cobbled street ends flush against an asphalt road instead of poking into it
         if (!run.oblique) vecRoad.set(c, r, undefined);
         else if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
+        else if (before === 'building') vecRoad.set(c, r, 'paving'); // roads cut through buildings; the vector road is drawn over what is left
         ground.set(c, r, kind);
         roadStroked.set(c, r, true);
         if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
@@ -672,7 +626,7 @@ function buildMap(cache: Cache) {
           bikeLaneTiles++;
         }
       });
-    const runs = splitOblique(line, onBridge, 0);
+    const runs = splitOblique(line, onBridge);
     for (const run of runs) {
       if (!run.oblique) {
         paintTiles(run.pts);
