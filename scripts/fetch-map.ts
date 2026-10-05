@@ -106,6 +106,8 @@ const ISLAND_LENGTH_PX = 52;
 const ISLAND_WIDTH_PX = 16;
 /** Bike lane centrelines are simplified by this much (tiles) before use, so OSM's wobble doesn't show as a wavy path. */
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
+/** Width (tiles) of a pedestrian bridge (a footway or path with `bridge`): the sidewalks and walkways beside road bridges. */
+const WALKWAY_TILES = 2;
 
 /**
  * Roads and bike lanes are drawn by the game as vector strokes (layers `roadshapes` and `lanes`), whole ways at a time: where a way
@@ -171,7 +173,7 @@ export interface VectorRoad {
   endNormal?: Vec;
   key: string;
   osm: string;
-  kind: 'asphalt' | 'cobble';
+  kind: 'asphalt' | 'cobble' | 'walkway';
   highway: string;
   points: Vec[];
   widthPx: number;
@@ -843,6 +845,48 @@ function buildMap(cache: Cache) {
   });
   console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors, ${passageTiles} building tiles opened as passages`);
 
+  // Pedestrian bridges (footways and plain paths with `bridge`, not already drawn as bike lanes): the sidewalks beside road bridges and the
+  // footbridges. Straight ones turn the water they cross into paving deck tiles (rails come from the `bridges` layer like any tile bridge);
+  // oblique ones are vector walkway decks drawn over the water with railings.
+  {
+    const walkWays = els.filter(
+      (w): w is OsmWay => w.type === 'way' && (tag(w, 'highway') === 'footway' || tag(w, 'highway') === 'path') && !!tag(w, 'bridge') && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !isBikeWay(w) && !underground(w),
+    );
+    const walkLines = straightenLines(walkWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
+    let deckTiles = 0;
+    let walkShapes = 0;
+    walkWays.forEach((w, wi) => {
+      const line = walkLines[wi];
+      if (line.length < 2) return;
+      if (isOblique(line)) {
+        vectorRoads.push({
+          bridge: true,
+          key: `walk:way/${w.id}#${walkShapes++}`,
+          osm: `way/${w.id}`,
+          kind: 'walkway',
+          highway: tag(w, 'highway')!,
+          widthPx: WALKWAY_TILES * TILE_SIZE,
+          points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+          flatStart: true,
+          flatEnd: true,
+        });
+      } else
+        strokeLine(
+          ground,
+          line,
+          WALKWAY_TILES,
+          (c, r) => {
+            if (ground.get(c, r) === 'water') {
+              ground.set(c, r, 'paving');
+              deckTiles++;
+            }
+          },
+          { flatStart: true, flatEnd: true },
+        );
+    });
+    console.log(`Pedestrian bridges: ${walkWays.length} ways (${walkShapes} vector decks, ${deckTiles} tile deck tiles)`);
+  }
+
   // Remove isolated road/asphalt specks: find connected components of road tiles and remove those smaller than threshold.
   // This eliminates floating asphalt blocks in cobble squares from small OSM ways (service roads, parking aisles, etc).
   const MIN_ROAD_COMPONENT_SIZE = 4;
@@ -1417,7 +1461,7 @@ function buildMap(cache: Cache) {
     return [...groups.values()];
   })();
   const squareIndex = new ShapeIndex([], [], squareAreas);
-  const vectorRoadIndex = new ShapeIndex(vectorRoads.map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, startNormal: v.startNormal && { x: v.startNormal[0], y: v.startNormal[1] }, endNormal: v.endNormal && { x: v.endNormal[0], y: v.endNormal[1] }, points: v.points.map(([x, y]) => ({ x, y })) })), [], squareAreas);
+  const vectorRoadIndex = new ShapeIndex(vectorRoads.filter((v) => v.kind !== 'walkway').map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, startNormal: v.startNormal && { x: v.startNormal[0], y: v.startNormal[1] }, endNormal: v.endNormal && { x: v.endNormal[0], y: v.endNormal[1] }, points: v.points.map(([x, y]) => ({ x, y })) })), [], squareAreas);
   const roadPixel = (x: number, y: number) =>
     tileRoadPixel((c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? undefined : groundIds[r * cols + c]), x, y) || vectorRoadIndex.contains(x, y);
   const markings = buildMarkings(markingRoads, specialNodes, METRES_PER_TILE / TILE_SIZE, roadPixel).filter((mk) =>

@@ -20,6 +20,7 @@ const MARGIN = 2 * CLOSE_RADIUS + CURB_DEPTH + 2;
 
 /** What covers a pixel: 0 nothing, otherwise the index into COVER. */
 const COVER = [
+  { kind: 'walkway', base: T.PAVING - 15 }, // pedestrian bridge deck: paving texture (surface = base + 15), drawn over water only
   { kind: 'lane', base: T.BIKE_LANE },
   { kind: 'cobble', base: T.ROAD_COBBLE },
   { kind: 'asphalt', base: T.ROAD_ASPHALT },
@@ -123,7 +124,7 @@ export class VectorOverlay {
     const classOf = (wx: number, wy: number) => cls[(Math.floor(wy / TILE_SIZE) - tr0) * tcols + Math.floor(wx / TILE_SIZE) - tc0];
 
     // Close narrow concave gaps between road shapes (not lanes), on open ground only.
-    for (const level of [2, 3]) {
+    for (const level of [3, 4]) {
       const close = closeGaps(cover, level, pw, ph, CLOSE_RADIUS);
       for (let py = 0; py < ph; py++)
         for (let px = 0; px < pw; px++) {
@@ -157,6 +158,7 @@ export class VectorOverlay {
         const level = cover[i];
         const tileClass = classOf(x0 + x, y0 + y);
         if (!level || (tileClass !== 0 && !(tileClass === 3 && deck[i]))) continue;
+        if (level === 1 && tileClass !== 3) continue; // a walkway is only drawn where it spans water: on land it is the paving already there
         const e = edge[i];
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
         const surface = this.texel(COVER[level - 1].base + 15, (x0 + x) & 15, (y0 + y) & 15);

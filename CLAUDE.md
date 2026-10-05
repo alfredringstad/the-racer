@@ -143,6 +143,10 @@ street, and mixing tile and vector runs of one way gave mismatched ends and chev
 (after straightening; bike ways also simplified, `splitOblique` = whole way) as a centreline polyline with `widthPx` to the `roadshapes` layer
 (`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` on every end: no street ends in a half-circle. Dead ends and junction ends are cut square to the street, a bend or a surface change between two streets is a mitre along the bisector, and a fork's legs are cut along the other surface's end line; the cut normals are `startNx/Ny`/`endNx/Ny`) or
 the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Axis-aligned bridges stay tile-based (deck and tile railings), and so do cells where a road crosses water.
+Pedestrian bridges (footway/path with `bridge`, not bike lanes) are drawn too (`WALKWAY_TILES` wide): straight ones turn the water they cross into
+paving deck tiles (rails from the `bridges` layer), oblique ones are `walkway` vector shapes (paving texture, drawn only over water, rails at the
+edges, `TrackMap.surfaceAt` says paving on them). `EDITS_FILE=path npm run fetch-map` builds with another edit log. The four 2 Oct `paint` edits
+(hand-painted bridge sidewalks) were removed from `data/edits/log.jsonl` for this (still in git history).
 Bike paths: a path whose centreline runs through a building opens the building tiles along it (passage); a path that squeezes past a
 wall or the quay stays drivable within 10 px of its centreline (`ShapeIndex.laneCoreAt`, used by `TrackMap.surfaceAt`), because the tile
 grid is coarser than the path. Dead-end streets and lanes end square (`flatStart`/`flatEnd`); tile bridges and tile lanes are square-ended too.

@@ -30,6 +30,8 @@ export interface Segment {
 }
 
 const CELL = 128;
+/** Which kind wins where shapes overlap. */
+const RANK = (kind: string) => (kind === 'asphalt' ? 4 : kind === 'cobble' ? 3 : kind === 'lane' ? 2 : 1);
 
 export function segmentDist(s: Segment, x: number, y: number) {
   const dx = s.bx - s.ax;
@@ -194,7 +196,7 @@ export class ShapeIndex {
     return false;
   }
 
-  /** Kind of the shape covering the point, if any; where several do, asphalt wins over cobble over lane. Islands are not covered. */
+  /** Kind of the shape covering the point, if any; where several do, asphalt wins over cobble over lane over walkway. Islands are not covered. */
   kindAt(x: number, y: number): string | undefined {
     if (this.islands.length && this.inIsland(x, y)) return undefined;
     let best: string | undefined;
@@ -202,11 +204,22 @@ export class ShapeIndex {
       const s = this.segments[i];
       if (segmentDist(s, x, y) > s.half) continue;
       if (s.kind === 'asphalt') return s.kind;
-      if (!best || (best === 'lane' && s.kind === 'cobble')) best = s.kind;
+      if (!best || RANK(s.kind) > RANK(best)) best = s.kind;
     }
     if (this.areas.length && best !== 'asphalt') {
       const a = this.areaKindAt(x, y);
-      if (a === 'asphalt' || (a && !best) || (a === 'cobble' && best === 'lane')) return a;
+      if (a && (!best || RANK(a) > RANK(best))) return a;
+    }
+    return best;
+  }
+
+  /** Kind of the oblique bridge deck at the point (asphalt/cobble road, lane or walkway), if the point is on one. */
+  bridgeKindAt(x: number, y: number): string | undefined {
+    if (this.islands.length && this.inIsland(x, y)) return undefined;
+    let best: string | undefined;
+    for (const i of this.buckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
+      const s = this.segments[i];
+      if (s.bridge && segmentDist(s, x, y) <= s.half && (!best || RANK(s.kind) > RANK(best))) best = s.kind;
     }
     return best;
   }
@@ -222,12 +235,7 @@ export class ShapeIndex {
 
   /** Whether the point is on the deck of an oblique bridge. */
   bridgeAt(x: number, y: number): boolean {
-    if (this.islands.length && this.inIsland(x, y)) return false;
-    for (const i of this.buckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
-      const s = this.segments[i];
-      if (s.bridge && segmentDist(s, x, y) <= s.half) return true;
-    }
-    return false;
+    return this.bridgeKindAt(x, y) !== undefined;
   }
 
   contains(x: number, y: number) {
