@@ -83,6 +83,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   yellow before green, all-red gaps; offset per OSM node). Frames come after the other signs; heads glow at night.
   `Crowd` waits at the kerb (state `signal`) and `CyclistTraffic` brakes for red via `TrackMap.stopSignalAhead`; ~12% of
   adults and ~12% of riders (`rebel`, `redRunner`) ignore the lights. The player's vehicle is not stopped.
+- Roundabouts: closed rings (`junction=roundabout|circular`) get a `roundabout` flag on their `streets` polylines (one-way, drawn counter-clockwise; even `rebel` cyclists keep to it) and a circle in the `roundabouts` layer (`r` = clear middle in px) that `Crowd` treats as unwalkable.
 - The `streets` object layer holds named roads (polylines with `widthPx`) and squares (polygons). `StreetIndex` uses
   it for the HUD street sign.
 - Zebra crossings (one per `highway=crossing` node) are de-duplicated in `mergeZebras` (`scripts/lib/markings.ts`): ones that run

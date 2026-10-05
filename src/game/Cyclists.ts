@@ -65,6 +65,8 @@ interface Street {
   half: number;
   /** 1: one-way in drawing order, -1: one-way against it, 0: both ways (or bikes exempt). */
   oneway: number;
+  /** Part of a roundabout ring: nobody rides it against the flow. */
+  roundabout: boolean;
 }
 
 /** A point on the network: street index and vertex index. */
@@ -133,7 +135,7 @@ export class CyclistTraffic {
       if (NO_BIKES.has(prop<string>(o.properties, 'highway') ?? '')) continue;
       // Bikes allowed both ways ("utom cykel") count as two-way for cyclists.
       const oneway = prop<boolean>(o.properties, 'bikeBothWays') ? 0 : (prop<number>(o.properties, 'oneway') ?? 0);
-      this.streets.push({ pts: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })), half: (prop<number>(o.properties, 'widthPx') ?? 64) / 2, oneway });
+      this.streets.push({ pts: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })), half: (prop<number>(o.properties, 'widthPx') ?? 64) / 2, oneway, roundabout: !!prop<boolean>(o.properties, 'roundabout') });
     }
     // Junctions: streets meeting at the same vertex (OSM ways share their junction nodes).
     const at = new Map<string, Node[]>();
@@ -213,7 +215,7 @@ export class CyclistTraffic {
       return (dx * dir.dx + dy * dir.dy) / (Math.hypot(dx, dy) || 1) > -0.7;
     });
     // Most riders keep to one-way streets; a dead end that's one-way the other way forces a turn back.
-    const legal = c.rebel ? fwd : fwd.filter((o) => this.allowed(o.s, o.from, o.to));
+    const legal = fwd.filter((o) => this.allowed(o.s, o.from, o.to) || (c.rebel && !this.streets[o.s].roundabout));
     const pick = legal.length ? legal : fwd.length && c.rebel ? fwd : [{ s: c.street, from: c.to, to: c.from }];
     // Mostly carry straight on; sometimes turn.
     const straight = pick.find((o) => o.s === c.street);
@@ -238,7 +240,7 @@ export class CyclistTraffic {
       const { s, i } = near[Math.floor(this.rand() * near.length)];
       const rebel = this.rand() < REBEL_SHARE;
       const ow = this.streets[s].oneway;
-      const forward = ow === 0 || rebel ? this.rand() < 0.5 : ow > 0;
+      const forward = ow === 0 || (rebel && !this.streets[s].roundabout) ? this.rand() < 0.5 : ow > 0;
       const v = Math.floor(this.rand() * CYCLISTS.variants);
       const c: Cyclist = {
         street: s,

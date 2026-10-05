@@ -136,6 +136,14 @@ export interface SquareShape {
 }
 
 /** A splitter island in the middle of a roundabout approach: a pointed paving polygon carved out of the road, in map pixels. */
+/** The non-driveable middle of a roundabout, in map pixels. */
+export interface Roundabout {
+  key: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
 export interface RoadIsland {
   key: string;
   osm: string;
@@ -330,6 +338,8 @@ interface StreetShape {
   oneway?: number;
   /** One-way for cars, but bikes may ride both ways (oneway:bicycle=no). */
   bikeBothWays?: boolean;
+  /** Part of a roundabout ring (everyone goes round it in the drawing direction). */
+  roundabout?: boolean;
 }
 
 /** Direction of travel along an OSM way: roundabouts are one-way unless tagged otherwise. */
@@ -625,6 +635,7 @@ function buildMap(cache: Cache) {
   // Splitter islands: every road that ends on a roundabout ring gets a pointed island in the middle of its arm, just outside the
   // ring. Arms of one street that reach the ring close together (the two legs of a split one-way street) share one island.
   const islands: RoadIsland[] = [];
+  const roundabouts: Roundabout[] = [];
   {
     const isRing = (w: OsmWay) => w.tags?.junction === 'circular' || w.tags?.junction === 'roundabout';
     // Only closed rings count: `junction=circular` is also used for open slip roads and ramps, which have no islands.
@@ -639,6 +650,18 @@ function buildMap(cache: Cache) {
       ringWays.filter((w) => find(w) === root).every((w) => [w.nodes![0], w.nodes![w.nodes!.length - 1]].every((n) => (wayAtEnd.get(n) ?? []).length + (w.nodes![0] === w.nodes![w.nodes!.length - 1] ? 1 : 0) === 2));
     const ringHalfAt = new Map<number, number>(); // ring node → half the ring's width, px
     for (const w of ringWays) if (closed(find(w))) for (const n of w.nodes!) ringHalfAt.set(n, Math.max(ringHalfAt.get(n) ?? 0, (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2));
+    // Walkable-free middle of every closed ring: people don't stroll across the carriageway to the centre.
+    const roots = [...new Set(ringWays.map(find))].filter(closed);
+    for (const root of roots) {
+      const ws = ringWays.filter((w) => find(w) === root);
+      const pts = ws.flatMap((w) => w.geometry.map((g) => toTile(g)));
+      const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length;
+      const cy = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+      const half = Math.max(...ws.map((w) => (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2));
+      const inner = Math.min(...pts.map((q) => Math.hypot(q[0] - cx, q[1] - cy) * TILE_SIZE)) - half;
+      if (inner >= 3) roundabouts.push({ key: `roundabout:way/${ws[0].id}`, x: Math.round(cx * TILE_SIZE * 10) / 10, y: Math.round(cy * TILE_SIZE * 10) / 10, r: Math.round(inner * 10) / 10 });
+    }
+    console.log(`Roundabout centres: ${roundabouts.length}`);
     interface Arm { name: string; at: Vec; dir: Vec; ring: number; osm: string; half: number }
     const arms: Arm[] = [];
     for (const w of roads) {
@@ -1134,6 +1157,7 @@ function buildMap(cache: Cache) {
       points: w.geometry.map((p) => px(toTile(p))),
       oneway,
       bikeBothWays: oneway !== 0 && w.tags!['oneway:bicycle'] === 'no',
+      roundabout: w.tags!.junction === 'roundabout' || w.tags!.junction === 'circular',
     });
   }
   for (const el of els) {
@@ -1304,7 +1328,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, squareShapes };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1377,8 +1401,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 17,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + 2,
+    nextlayerid: 18,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + m.roundabouts.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1462,6 +1486,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'widthPx', type: 'float', value: st.widthPx },
               ...(st.oneway ? [{ name: 'oneway', type: 'int', value: st.oneway }] : []),
               ...(st.bikeBothWays ? [{ name: 'bikeBothWays', type: 'bool', value: true }] : []),
+              ...(st.roundabout ? [{ name: 'roundabout', type: 'bool', value: true }] : []),
             ],
           };
         }),
@@ -1802,6 +1827,32 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             ],
           };
         }),
+      },
+      {
+        // Middles of roundabouts (circles: x/y centre, `r` radius in px): people keep out.
+        id: 17,
+        name: 'roundabouts',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.roundabouts.map((rb: Roundabout, i) => ({
+          id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + 2 + i,
+          name: '',
+          type: 'roundabout',
+          x: rb.x,
+          y: rb.y,
+          width: 0,
+          height: 0,
+          rotation: 0,
+          visible: true,
+          properties: [
+            { name: 'key', type: 'string', value: rb.key },
+            { name: 'r', type: 'float', value: rb.r },
+          ],
+        })),
       },
       {
         // Squares and car parks as polygons; the game draws them at pixel resolution (cobble or asphalt with a curb).

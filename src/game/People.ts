@@ -130,6 +130,9 @@ export class Crowd {
   /** Running totals, for the curious (and tests). */
   readonly stats = { boarded: 0, alighted: 0, bumped: 0 };
 
+  /** Middles of roundabouts: nobody walks there. */
+  private readonly roundabouts: { x: number; y: number; r: number }[] = [];
+
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly track: TrackMap,
@@ -141,6 +144,7 @@ export class Crowd {
       const [p, q] = [o.polyline[0], o.polyline[o.polyline.length - 1]];
       this.zebras.push({ a: { x: o.x + p.x, y: o.y + p.y }, b: { x: o.x + q.x, y: o.y + q.y }, half: (prop<number>(o.properties, 'depth') ?? 20) / 2 });
     }
+    for (const o of map.layers.find((l) => l.name === 'roundabouts')?.objects ?? []) this.roundabouts.push({ x: o.x, y: o.y, r: prop<number>(o.properties, 'r') ?? 0 });
     for (const o of map.layers.find((l) => l.name === 'tram')?.objects ?? []) if (o.type === 'stop') this.stops.push({ x: o.x, y: o.y, refill: 0 });
     this.leashes = scene.add.graphics().setDepth(8.2);
   }
@@ -165,6 +169,7 @@ export class Crowd {
   }
 
   private walkable(x: number, y: number) {
+    if (this.roundabouts.some((r) => Math.hypot(r.x - x, r.y - y) < r.r)) return false;
     if (this.trams?.solidAt(x, y, 2)) return false;
     if (this.track.isSolidAt(x, y)) return false;
     if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return false;
