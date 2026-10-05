@@ -14,6 +14,8 @@ import {
   DIAG_MASKS,
   E,
   FACADES,
+  LINDEN_VARIANTS,
+  lindenId,
   N,
   S,
   T,
@@ -460,6 +462,53 @@ function bigTree(t: TileCtx, qx: number, qy: number) {
     }
 }
 
+/**
+ * Linden (lind): rounder, fuller crown than the generic tree, lime-green with pale leaf clusters on the lit side.
+ * Variants differ in outline lumps, size and where the clusters sit. 32×32 canopy over four tiles.
+ */
+function lindenBig(t: TileCtx, qx: number, qy: number, variant: number) {
+  const base = [13.5, 12.5, 14][variant % 3];
+  const lumps = [7, 6, 9][variant % 3];
+  const phase = variant * 1.7;
+  const cx = [15.5, 16, 15][variant % 3];
+  const cy = [14.5, 15, 14][variant % 3];
+  for (let y = 0; y < S16; y++)
+    for (let x = 0; x < S16; x++) {
+      const gx = qx * S16 + x - cx;
+      const gy = qy * S16 + y - cy;
+      const d = Math.hypot(gx, gy);
+      const r = base + Math.sin(Math.atan2(gy, gx) * lumps + phase) * 1.3;
+      if (d >= r) continue;
+      // Leaf clusters: round blobs on a jittered 6px grid, lit towards the top left.
+      const gxp = qx * S16 + x + variant * 2;
+      const gyp = qy * S16 + y + variant;
+      const cellX = Math.floor(gxp / 6);
+      const cellY = Math.floor(gyp / 6);
+      const bx = cellX * 6 + 1 + hash(cellX, cellY, 21 + variant) * 4;
+      const by = cellY * 6 + 1 + hash(cellX, cellY, 31 + variant) * 4;
+      const inBlob = Math.hypot(gxp - bx, gyp - by) < 2.6;
+      const pick = hash(cellX, cellY, 41 + variant);
+      const light = inBlob && (gx + gy < 0 ? pick < 0.7 : pick < 0.2);
+      const dark = !light && gx + gy > 2 && (inBlob || hash(x + qx * 16, y + qy * 16, 51) < 0.12);
+      let c: number = P.linden;
+      if (light) c = P.lindenLight;
+      else if (dark) c = P.lindenDark;
+      if (d > r - 1.2) c = P.lindenDark;
+      t.px(x, y, c);
+    }
+}
+
+function lindenSmall(t: TileCtx) {
+  for (let y = 0; y < S16; y++)
+    for (let x = 0; x < S16; x++) {
+      const dx = x - 7.5;
+      const dy = y - 7;
+      const d = Math.hypot(dx, dy);
+      if (d < 6.5) t.px(x, y, d > 5.6 ? P.lindenDark : dx + dy > 3 ? P.lindenDark : dx + dy < -4 ? P.lindenLight : P.linden);
+    }
+  t.rect(7, 13, 2, 2, P.trunk);
+}
+
 function cafeTables(t: TileCtx) {
   for (const [cx, cy] of [[4, 4], [11, 10]] as const) {
     for (let y = -3; y <= 3; y++)
@@ -676,6 +725,9 @@ function drawTileset(): Img {
   bigTree(at(T.TREE_TR), 1, 0);
   bigTree(at(T.TREE_BL), 0, 1);
   bigTree(at(T.TREE_BR), 1, 1);
+  for (let v = 0; v < LINDEN_VARIANTS; v++)
+    for (let part = 0; part < 4; part++) lindenBig(at(lindenId(v, part)), part % 2, part >> 1, v);
+  lindenSmall(at(T.LINDEN_SMALL));
   stopSign(at(T.STOP_SIGN));
   statue(at(T.STATUE));
   for (let mask = 0; mask < 16; mask++) platform(at(T.PLATFORM + mask), mask);

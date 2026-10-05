@@ -27,7 +27,7 @@ import { simplifyLine } from './lib/simplify';
 import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { bikeLaneId, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, ROOF_DETAILS, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -352,6 +352,8 @@ function onewayOf(tags: Record<string, string>): number {
   if (ow === 'no' || ow === 'false') return 0;
   return tags.junction === 'roundabout' || tags.junction === 'circular' ? 1 : 0;
 }
+/** Trees within this distance of a Promenaden street (the alleys along it) are lindens. */
+const LINDEN_REACH_M = 14;
 const TREE_TILE: Record<TreePart, number> = { small: T.TREE_SMALL, TL: T.TREE_TL, TR: T.TREE_TR, BL: T.TREE_BL, BR: T.TREE_BR };
 interface ParkingLot {
   el: OsmElement;
@@ -421,6 +423,8 @@ function buildMap(cache: Cache) {
 
   const ground = new Grid<Ground>(cols, rows, 'paving');
   const trees = new Grid<TreePart | undefined>(cols, rows, undefined);
+  /** Linden variant (0..LINDEN_VARIANTS-1) of the tree whose top-left (or only) tile this is; the other tiles of a big tree follow it. */
+  const lindens = new Grid<number | undefined>(cols, rows, undefined);
   /** Tiles stroked from a main road way (not parking lots or squares) — spawn candidates. */
   const mainRoad = new Grid<boolean>(cols, rows, false);
   /** Every tile a road way was stroked over (aisles inside car parks included), so painted stalls keep off them. */
@@ -883,7 +887,25 @@ function buildMap(cache: Cache) {
     const g = ground.get(c, r);
     return (g === 'grass' || g === 'paving') && !trees.get(c, r) && !laneVector.get(c, r);
   };
+  // Alleys along the Promenaden streets: polylines in tile space (main carriageways only, not the service lanes).
+  const promenadeLines = els
+    .filter((w) => w.type === 'way' && /promenaden$/i.test(tag(w, 'name') ?? '') && tag(w, 'highway') !== 'service')
+    .map((w) => (w.type === 'way' ? w.geometry.map(toTile) : []));
+  const nearPromenade = ([x, y]: Vec) => {
+    const reach = LINDEN_REACH_M / METRES_PER_TILE;
+    for (const line of promenadeLines)
+      for (let i = 0; i + 1 < line.length; i++) {
+        const [ax, ay] = line[i];
+        const [bx, by] = line[i + 1];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.hypot(x - ax - t * dx, y - ay - t * dy) <= reach) return true;
+      }
+    return false;
+  };
   const plant = ([x, y]: Vec) => {
+    const linden = nearPromenade([x, y]) ? Math.floor(hash(Math.floor(x), Math.floor(y), 17) * LINDEN_VARIANTS) : undefined;
     // The 2×2 tree is centred on the tile corner nearest the point.
     const c = Math.round(x) - 1;
     const r = Math.round(y) - 1;
@@ -892,7 +914,11 @@ function buildMap(cache: Cache) {
       trees.set(c + 1, r, 'TR');
       trees.set(c, r + 1, 'BL');
       trees.set(c + 1, r + 1, 'BR');
-    } else if (open(Math.floor(x), Math.floor(y))) trees.set(Math.floor(x), Math.floor(y), 'small');
+      for (const [dc, dr] of [[0, 0], [1, 0], [0, 1], [1, 1]]) lindens.set(c + dc, r + dr, linden);
+    } else if (open(Math.floor(x), Math.floor(y))) {
+      trees.set(Math.floor(x), Math.floor(y), 'small');
+      lindens.set(Math.floor(x), Math.floor(y), linden);
+    }
   };
   for (const el of els) {
     if (el.type === 'node' && tag(el, 'natural') === 'tree') plant(toTile(el));
@@ -1146,7 +1172,10 @@ function buildMap(cache: Cache) {
       else id = T.PAVING;
       groundIds[i] = id;
       const tree = trees.get(c, r);
-      if (tree) decorIds[i] = TREE_TILE[tree];
+      if (tree) {
+        const linden = lindens.get(c, r);
+        decorIds[i] = linden === undefined ? TREE_TILE[tree] : tree === 'small' ? T.LINDEN_SMALL : lindenId(linden, tree === 'TL' ? 0 : tree === 'TR' ? 1 : tree === 'BL' ? 2 : 3);
+      }
       else if (extraDecor.get(c, r) !== undefined) decorIds[i] = extraDecor.get(c, r)!;
     }
 

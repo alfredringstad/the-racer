@@ -67,6 +67,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   with open ground on that side (`SHOP_SEARCH_TILES`) and warns if it can't; those OSM nodes skip the generic awning. Art is in
   `shopFront` (gen-placeholders). They glow at night (`TrackMap` glows). To add one, append to `SHOPS` (max `SHOP_SLOTS`; name must fit next to the icon: ~8
   chars for span 3, ~12 for span 4; the generator throws if not), then `gen-placeholders -- --force --only=tiles` and `fetch-map`.
+- Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
+  generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
+  variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.
 - Statues: not in OSM. `STATUE_SQUARES` in `scripts/fetch-map.ts` lists named squares that get a solid `T.STATUE` decor tile on the open cobble/paving tile nearest their centre (currently Moa Martinssons Plats).
 - Trams: `railway=tram` ways go into the `tram` object layer as polylines (props `lines`, `service`, `bridge`,
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a

@@ -54,8 +54,17 @@ export const T = {
   ROOF_DETAIL: 132, // 3 kinds (ridge, chimney, skylight) × one tile per building style, see roofDetailId; used on large roofs
   BIKE_LANE: 224, // 16 masks, like ROAD_ASPHALT but flush with it: bike lanes beside roads, between road and sidewalk
   BIKE_LANE_DIAG: 240, // 8 tiles: 4 outer-corner cuts with paving on the open side, then the same 4 with grass
+  LINDEN: 56, // decor: lime trees along Promenaderna, LINDEN_VARIANTS big 2×2 crowns (TL TR BL BR) in 56–63 and 153–156, then LINDEN_SMALL
+  LINDEN_SMALL: 157, // decor, one-tile lime tree
   SHOP: 160, // decor: named shop fronts along Drottninggatan, SHOP_SLOTS × SHOP_SPAN_MAX tiles (see shops.ts); not solid
 } as const;
+
+/** Big linden crowns: first tile id of each variant (4 tiles: TL TR BL BR). */
+export const LINDEN_BIG = [56, 60, 153] as const;
+export const LINDEN_VARIANTS = LINDEN_BIG.length;
+/** `part` 0–3 = TL TR BL BR. */
+export const lindenId = (variant: number, part: number) => LINDEN_BIG[variant % LINDEN_VARIANTS] + part;
+const isLindenId = (id: number) => LINDEN_BIG.some((b) => id >= b && id < b + 4) || id === T.LINDEN_SMALL;
 
 /** Named shop fronts: each owns SHOP_SPAN_MAX consecutive tiles from T.SHOP (a front spans 3 or 4 of them, north to south). */
 export const SHOP_SPAN_MAX = 4;
@@ -128,6 +137,7 @@ export function surfaceOfTileId(id: number): Surface | undefined {
   if (inRange(id, T.ROOF, BUILDING_STYLES.length) || inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length) || inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return 'building';
   if (inRange(id, T.WALL_LOWER, FACADES.length)) return 'building';
   if (inRange(id, T.PLATFORM, 16)) return 'paving';
+  if (isLindenId(id)) return 'tree';
   switch (id) {
     case T.GRASS:
     case T.GRASS_FLOWERS:

@@ -26,6 +26,9 @@ export const PALETTE = {
   tree: 0x3f7d4a,
   treeDark: 0x2d5c3a,
   treeLight: 0x5c9e5a,
+  linden: 0x6fa24a,
+  lindenDark: 0x4a7f3c,
+  lindenLight: 0x9bc860,
   trunk: 0x7a5136,
 
   water: 0x5aa6c8,
