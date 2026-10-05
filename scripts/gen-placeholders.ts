@@ -240,12 +240,17 @@ function roof(t: TileCtx, style: BuildingStyle) {
         t.rect(0, y + 3, S16, 1, P.blackRoofDark);
       }
       break;
-    case 'stadsbibliotek': // dark ribbed cladding, like the library's louvred roof
-      t.rect(0, 0, S16, S16, P.ribbedRoof);
-      for (let y = 0; y < S16; y += 3) {
-        t.rect(0, y, S16, 1, P.ribbedRoofLight);
-        t.rect(0, y + 2, S16, 1, P.ribbedRoofDark);
+    case 'stadsbibliotek': // board-marked concrete slabs between dark ribbed louvres
+      t.rect(0, 0, S16, S16, P.brutalist);
+      t.rect(0, 0, S16, 1, P.brutalistLight);
+      t.rect(0, 1, S16, 1, P.brutalistDark);
+      for (let y = 4; y < S16; y += 6) {
+        t.rect(0, y, S16, 1, P.ribbedRoofDark);
+        t.rect(0, y + 1, S16, 2, P.ribbedRoof);
+        t.rect(0, y + 3, S16, 1, P.ribbedRoofLight);
+        t.rect(0, y + 4, S16, 1, P.brutalistLight);
       }
+      for (let x = 5; x < S16; x += 8) t.px(x, 2, P.brutalistDark); // form-tie holes
       break;
     case 'commercial': // flat gravel roof
       t.rect(0, 0, S16, S16, P.flat);
@@ -291,7 +296,7 @@ function wallUpper(t: TileCtx, style: BuildingStyle) {
   }[style];
   const body = {
     residential: P.wall, church: P.stone, civic: P.stone, industrial: P.brick, commercial: P.window,
-    strykjarnet: P.plaster, strykbradan: P.plaster, stadsbibliotek: P.ribbedRoof,
+    strykjarnet: P.plaster, strykbradan: P.plaster, stadsbibliotek: P.brutalist,
   }[style];
   t.rect(0, 0, S16, S16, body);
   if (style === 'industrial') {
@@ -318,11 +323,13 @@ function wallUpper(t: TileCtx, style: BuildingStyle) {
     }
     t.rect(0, 14, S16, 1, P.plasterLight); // cornice band
   } else if (style === 'stadsbibliotek') {
-    // ribbed cladding above a projecting concrete beam, with a few shadowed slits
-    for (let y = 4; y < 12; y += 3) {
-      t.rect(0, y, S16, 1, P.ribbedRoofLight);
-      t.rect(0, y + 2, S16, 1, P.ribbedRoofDark);
-    }
+    // first storey: concrete spandrel, deep-set ribbon window between piers, projecting slab edge below
+    t.rect(0, 0, S16, S16, P.brutalist);
+    t.rect(0, 4, S16, 7, P.window);
+    t.rect(0, 4, S16, 1, P.brutalistDark); // lintel shadow
+    t.rect(2, 5, S16 - 2, 1, P.carGlass);
+    for (const x of [0, 7, 14]) t.rect(x, 4, 2, 7, P.brutalist);
+    for (const x of [1, 8, 15]) t.rect(x, 4, 1, 7, P.brutalistDark);
     t.rect(0, 12, S16, 4, P.brutalist);
     t.rect(0, 12, S16, 1, P.brutalistLight);
     t.rect(0, 15, S16, 1, P.brutalistDark);
