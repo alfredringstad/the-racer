@@ -8,7 +8,7 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { ShapeIndex, shapesOfMap } from '../game/ShapeIndex';
+import { ShapeIndex, islandsOfMap, shapesOfMap } from '../game/ShapeIndex';
 import { bikeLaneId, diagRoadId, E, N, S, T, W, isBikeLaneId, roadPixel, surfaceOfTileId } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground' | 'parking';
@@ -256,7 +256,7 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
 export function snapZebras(map: TiledMapLike, hand: Set<TiledObj> = new Set()): number {
   const ground = map.layers.find((l) => l.name === 'ground')?.data;
   if (!ground || !map.width) return 0;
-  const shapes = new ShapeIndex(shapesOfMap(map as Parameters<typeof shapesOfMap>[0]).filter((sh) => sh.kind !== 'lane'));
+  const shapes = new ShapeIndex(shapesOfMap(map as Parameters<typeof shapesOfMap>[0]).filter((sh) => sh.kind !== 'lane'), islandsOfMap(map as Parameters<typeof islandsOfMap>[0]));
   let moved = 0;
   for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? [])
     if (o.type === 'zebra') {

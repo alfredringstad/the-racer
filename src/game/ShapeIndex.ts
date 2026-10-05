@@ -33,11 +33,35 @@ export function segmentDist(s: Segment, x: number, y: number) {
   return Math.hypot(x - s.ax - t * dx, y - s.ay - t * dy);
 }
 
+/** A splitter island: a small polygon carved out of the road shapes (map px). */
+export interface Island {
+  points: { x: number; y: number }[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function pointInPolygon(pts: { x: number; y: number }[], x: number, y: number) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++)
+    if (pts[i].y > y !== pts[j].y > y && x < ((pts[j].x - pts[i].x) * (y - pts[i].y)) / (pts[j].y - pts[i].y) + pts[i].x) inside = !inside;
+  return inside;
+}
+
 export class ShapeIndex {
   readonly segments: Segment[] = [];
+  readonly islands: Island[];
   private readonly buckets = new Map<string, number[]>();
 
-  constructor(shapes: ShapeSource[]) {
+  constructor(shapes: ShapeSource[], islands: { x: number; y: number }[][] = []) {
+    this.islands = islands.map((points) => ({
+      points,
+      minX: Math.min(...points.map((p) => p.x)),
+      minY: Math.min(...points.map((p) => p.y)),
+      maxX: Math.max(...points.map((p) => p.x)),
+      maxY: Math.max(...points.map((p) => p.y)),
+    }));
     for (const sh of shapes) {
       const pts = sh.points;
       const clips: { x: number; y: number; nx: number; ny: number }[] = [];
@@ -73,8 +97,15 @@ export class ShapeIndex {
     return ids;
   }
 
-  /** Kind of the shape covering the point, if any; where several do, asphalt wins over cobble over lane. */
+  /** Whether the point is on a splitter island (paving, not road). */
+  inIsland(x: number, y: number) {
+    for (const i of this.islands) if (x >= i.minX && x <= i.maxX && y >= i.minY && y <= i.maxY && pointInPolygon(i.points, x, y)) return true;
+    return false;
+  }
+
+  /** Kind of the shape covering the point, if any; where several do, asphalt wins over cobble over lane. Islands are not covered. */
   kindAt(x: number, y: number): string | undefined {
+    if (this.islands.length && this.inIsland(x, y)) return undefined;
     let best: string | undefined;
     for (const i of this.buckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
       const s = this.segments[i];
@@ -106,4 +137,9 @@ export function shapesOfMap(map: { layers: { name: string; objects?: { x: number
       });
     }
   return out;
+}
+
+/** Splitter island polygons from a Tiled map's `islands` object layer. */
+export function islandsOfMap(map: { layers: { name: string; objects?: { x: number; y: number; polygon?: { x: number; y: number }[] }[] }[] }): { x: number; y: number }[][] {
+  return (map.layers.find((l) => l.name === 'islands')?.objects ?? []).filter((o) => o.polygon).map((o) => o.polygon!.map((p) => ({ x: o.x + p.x, y: o.y + p.y })));
 }

@@ -96,6 +96,11 @@ const isBikeWay = (w: OsmElement) => {
 };
 /** Separate cycleways (highway=cycleway) are laid as bike lanes at least this wide (tiles); a mapped `width` can make them wider. */
 const BIKE_LANE_MIN_TILES = 2;
+/** Splitter islands in roundabout approaches (px): arms of one street within `ISLAND_MERGE_PX` of each other share an island; it starts `ISLAND_GAP_PX` outside the ring's edge. */
+const ISLAND_MERGE_PX = 100;
+const ISLAND_GAP_PX = 2;
+const ISLAND_LENGTH_PX = 52;
+const ISLAND_WIDTH_PX = 16;
 /** Bike lane centrelines are simplified by this much (tiles) before use, so OSM's wobble doesn't show as a wavy path. */
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 
@@ -106,6 +111,13 @@ const BIKE_LANE_SIMPLIFY_TILES = 0.5;
  */
 function splitOblique(line: Vec[], allTiles: boolean): { oblique: boolean; pts: Vec[] }[] {
   return [{ oblique: !allTiles && line.length > 1, pts: line }];
+}
+
+/** A splitter island in the middle of a roundabout approach: a pointed paving polygon carved out of the road, in map pixels. */
+export interface RoadIsland {
+  key: string;
+  osm: string;
+  points: Vec[];
 }
 
 /** An outline of grass or water (a polygon ring; rings of one `group` are an outer boundary plus holes, filled even-odd). */
@@ -562,6 +574,59 @@ function buildMap(cache: Cache) {
       if (run.oblique)
         vectorRoads.push({ ...caps, key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
+  }
+
+  // Splitter islands: every road that ends on a roundabout ring gets a pointed island in the middle of its arm, just outside the
+  // ring. Arms of one street that reach the ring close together (the two legs of a split one-way street) share one island.
+  const islands: RoadIsland[] = [];
+  {
+    const isRing = (w: OsmWay) => w.tags?.junction === 'circular' || w.tags?.junction === 'roundabout';
+    // Only closed rings count: `junction=circular` is also used for open slip roads and ramps, which have no islands.
+    const ringWays = roads.filter((w) => isRing(w) && w.nodes?.length === w.geometry.length);
+    const parent = new Map<OsmWay, OsmWay>();
+    const find = (w: OsmWay): OsmWay => (parent.get(w) === w || !parent.has(w) ? w : find(parent.get(w)!));
+    ringWays.forEach((w) => parent.set(w, w));
+    const wayAtEnd = new Map<number, OsmWay[]>();
+    for (const w of ringWays) for (const n of [w.nodes![0], w.nodes![w.nodes!.length - 1]]) wayAtEnd.set(n, [...(wayAtEnd.get(n) ?? []), w]);
+    for (const ws of wayAtEnd.values()) for (const w of ws) parent.set(find(w), find(ws[0]));
+    const closed = (root: OsmWay) =>
+      ringWays.filter((w) => find(w) === root).every((w) => [w.nodes![0], w.nodes![w.nodes!.length - 1]].every((n) => (wayAtEnd.get(n) ?? []).length + (w.nodes![0] === w.nodes![w.nodes!.length - 1] ? 1 : 0) === 2));
+    const ringHalfAt = new Map<number, number>(); // ring node → half the ring's width, px
+    for (const w of ringWays) if (closed(find(w))) for (const n of w.nodes!) ringHalfAt.set(n, Math.max(ringHalfAt.get(n) ?? 0, (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2));
+    interface Arm { name: string; at: Vec; dir: Vec; ring: number; osm: string; half: number }
+    const arms: Arm[] = [];
+    for (const w of roads) {
+      if (isRing(w) || !w.nodes || w.nodes.length !== w.geometry.length || w.tags!.bridge) continue;
+      const line = straightRoad.get(w)!;
+      for (const [node, a, b] of [[w.nodes[0], line[0], line[1]], [w.nodes[w.nodes.length - 1], line[line.length - 1], line[line.length - 2]]] as [number, Vec, Vec][]) {
+        const ring = ringHalfAt.get(node);
+        if (ring === undefined || !b) continue;
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        arms.push({ name: w.tags!.name ?? '', at: [a[0] * TILE_SIZE, a[1] * TILE_SIZE], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], ring, osm: `way/${w.id}`, half: (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2 });
+      }
+    }
+    const used = new Set<Arm>();
+    for (const arm of arms) {
+      if (used.has(arm)) continue;
+      const group = arms.filter((o) => !used.has(o) && o.name === arm.name && Math.hypot(o.at[0] - arm.at[0], o.at[1] - arm.at[1]) < ISLAND_MERGE_PX && o.dir[0] * arm.dir[0] + o.dir[1] * arm.dir[1] > 0.5);
+      group.forEach((o) => used.add(o));
+      const n = group.length;
+      const at: Vec = [group.reduce((a, o) => a + o.at[0], 0) / n, group.reduce((a, o) => a + o.at[1], 0) / n];
+      let dx = group.reduce((a, o) => a + o.dir[0], 0);
+      let dy = group.reduce((a, o) => a + o.dir[1], 0);
+      const dl = Math.hypot(dx, dy) || 1;
+      [dx, dy] = [dx / dl, dy / dl];
+      const start = Math.max(...group.map((o) => o.ring)) + ISLAND_GAP_PX; // just outside the ring carriageway
+      const half = ISLAND_WIDTH_PX / 2;
+      // Teardrop: flat base facing the ring, widest near it, pointed tip away from it.
+      const local: Vec[] = [[0, -half], [ISLAND_LENGTH_PX * 0.2, -half], [ISLAND_LENGTH_PX, 0], [ISLAND_LENGTH_PX * 0.2, half], [0, half]];
+      islands.push({
+        key: `island:${arm.osm}#${islands.length}`,
+        osm: group.map((o) => o.osm).join(' '),
+        points: local.map(([u, v]) => [Math.round((at[0] + dx * (start + u) - dy * v) * 10) / 10, Math.round((at[1] + dy * (start + u) + dx * v) * 10) / 10] as Vec),
+      });
+    }
+    console.log(`Splitter islands: ${islands.length}`);
   }
 
   // Drottninggatan always has a footway along both sides of the street and its tram tracks: buildings that
@@ -1179,7 +1244,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1252,8 +1317,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 15,
-    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + 2,
+    nextlayerid: 16,
+    nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
       { name: 'osmTimestamp', type: 'string', value: cache.features.osm3s?.timestamp_osm_base ?? cache.fetchedAt },
@@ -1641,6 +1706,37 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'key', type: 'string', value: a.key },
               { name: 'rule', type: 'string', value: `area.${a.kind}` },
               { name: 'group', type: 'string', value: a.group },
+            ],
+          };
+        }),
+      },
+      {
+        // Splitter islands in roundabout approaches: paving polygons carved out of the road shapes.
+        id: 15,
+        name: 'islands',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: true,
+        x: 0,
+        y: 0,
+        objects: m.islands.map((isl: RoadIsland, i) => {
+          const [o] = isl.points;
+          return {
+            id: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + 2 + i,
+            name: '',
+            type: 'island',
+            x: o[0],
+            y: o[1],
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polygon: isl.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: isl.key },
+              { name: 'rule', type: 'string', value: 'road.island' },
+              { name: 'osm', type: 'string', value: isl.osm },
             ],
           };
         }),

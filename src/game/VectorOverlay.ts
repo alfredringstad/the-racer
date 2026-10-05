@@ -118,6 +118,14 @@ export class VectorOverlay {
         }
     }
 
+    // Splitter islands are carved out of the roads (after the closing, so it doesn't fill them back in); the paving underneath shows.
+    for (const isl of this.shapes.islands) {
+      if (isl.maxX < x0 - pm || isl.minX > x0 + w + pm || isl.maxY < y0 - pm || isl.minY > y0 + h + pm) continue;
+      for (let py = Math.max(y0 - pm, Math.floor(isl.minY)); py <= Math.min(y0 + h + pm - 1, Math.ceil(isl.maxY)); py++)
+        for (let px = Math.max(x0 - pm, Math.floor(isl.minX)); px <= Math.min(x0 + w + pm - 1, Math.ceil(isl.maxX)); px++)
+          if (this.shapes.inIsland(px + 0.5, py + 0.5)) cover[(py - y0 + pm) * pw + px - x0 + pm] = 0;
+    }
+
     // Paved = covered or a road tile; the curb runs along its edge where the other side is open ground or a building, not along a road.
     const paved = new Uint8Array(pw * ph);
     for (let py = 0; py < ph; py++) for (let px = 0; px < pw; px++) paved[py * pw + px] = cover[py * pw + px] || classOf(x0 - pm + px, y0 - pm + py) === 1 ? 1 : 0;

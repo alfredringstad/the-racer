@@ -142,7 +142,11 @@ corners, removes slivers between approach roads), and puts a curb on edges that 
 cobble over lane. Physics asks the same `ShapeIndex` (src/game/ShapeIndex.ts): `TrackMap.surfaceAt` (asphalt/cobble on a shape), `bikeLaneAt`;
 zebra clipping (`RoadMarkings`), `snapZebra` and the generator's marking clipping test it too. A cobble street never overwrites asphalt cells
 (it stops flush against the road). This is the pattern for other oblique features: emit geometry, rasterise at pixel resolution in the game.
-`RoadEdges` still smooths the tile roads that are left (near 45° corner tiles).
+Splitter islands (layer `islands`, rule `road.island`, keys `island:way/ID#n`): every road that ends on a *closed* roundabout ring
+(`junction=circular|roundabout` ways forming a loop) gets a pointed paving polygon in the middle of its arm just outside the ring
+(`ISLAND_*` constants in fetch-map; arms of one street within `ISLAND_MERGE_PX`, e.g. the two legs of a split one-way street, share one).
+The overlay carves them out of the road coverage after the gap closing (so the curb runs along them), `ShapeIndex.inIsland` makes them
+paving for physics, and markings are not painted on them. `RoadEdges` still smooths the tile roads that are left (near 45° corner tiles).
 
 `GroundShapes` (src/game/GroundShapes.ts) draws the grass/paving/water boundary from the OSM outlines (layer `areashapes`: one polygon per
 ring, `group` = the OSM element, even-odd) instead of the tile staircase: per chunk the polygons are scanline-rasterised, and in tiles where
