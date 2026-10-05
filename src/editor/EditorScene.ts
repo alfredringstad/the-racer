@@ -103,7 +103,7 @@ export class EditorScene extends Phaser.Scene {
     const terrain = this.height && this.height.width === this.track.width ? new Terrain(this.height) : undefined;
     if (terrain)
       this.track.chunkDecorators.push((key, x, y, w, h) => {
-        const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py));
+        const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py), (px, py) => this.track!.baseSurfaceAt(px, py));
         return img && { objects: [img], textures: [key] };
       });
     this.track.chunkDecorators.push((key, x, y, w, h) => {

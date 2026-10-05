@@ -141,7 +141,7 @@ removed, and small asphalt patches inside cobble squares become cobble.
 `VectorOverlay` (src/game/VectorOverlay.ts) draws roads and bike lanes as vectors. Tiles can only make a staircase of an oblique
 street, and mixing tile and vector runs of one way gave mismatched ends and chevrons, so fetch-map writes every non-bridge road and bike way
 (after straightening; bike ways also simplified, `splitOblique` = whole way) as a centreline polyline with `widthPx` to the `roadshapes` layer
-(`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` where the street continues as another surface, with `startNx/Ny`/`endNx/Ny` when a fork's legs are cut along the other street's end line) or
+(`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` on every end: no street ends in a half-circle. Dead ends and junction ends are cut square to the street, a bend or a surface change between two streets is a mitre along the bisector, and a fork's legs are cut along the other surface's end line; the cut normals are `startNx/Ny`/`endNx/Ny`) or
 the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Axis-aligned bridges stay tile-based (deck and tile railings), and so do cells where a road crosses water.
 Bike paths: a path whose centreline runs through a building opens the building tiles along it (passage); a path that squeezes past a
 wall or the quay stays drivable within 10 px of its centreline (`ShapeIndex.laneCoreAt`, used by `TrackMap.surfaceAt`), because the tile

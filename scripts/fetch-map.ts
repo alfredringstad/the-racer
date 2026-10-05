@@ -617,22 +617,31 @@ function buildMap(cache: Cache) {
   const capAt = (w: OsmWay, node: number): { flat: boolean; normal?: Vec } => {
     if ((waysAtNode.get(node) ?? 0) <= 1) return { flat: true };
     const others = (roadsAtNode.get(node) ?? []).filter((o) => o !== w);
-    const diff = others.filter((o) => roadKind(o) !== roadKind(w));
-    if (others.length && diff.length === others.length) return { flat: true };
-    if (diff.length === 1 && others.length >= 2) {
-      const c = diff[0];
-      const line = straightRoad.get(c)!;
-      const [a, b] = c.nodes![0] === node ? [line[0], line[1]] : [line[line.length - 1], line[line.length - 2]];
+    // Unit vector leaving `node` along a street.
+    const away = (road: OsmWay): Vec => {
+      const line = straightRoad.get(road)!;
+      const [a, b] = road.nodes![0] === node ? [line[0], line[1]] : [line[line.length - 1], line[line.length - 2]];
       const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const normal: Vec = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-      // Only when that street really runs on from this one (it points away from where this street goes): a side street of another
-      // surface, or one on our own side, must not cut anything off.
-      const mine = straightRoad.get(w)!;
-      const [ma, mb] = w.nodes![0] === node ? [mine[0], mine[1]] : [mine[mine.length - 1], mine[mine.length - 2]];
-      const ml = Math.hypot(mb[0] - ma[0], mb[1] - ma[1]) || 1;
-      if (((mb[0] - ma[0]) / ml) * normal[0] + ((mb[1] - ma[1]) / ml) * normal[1] < -0.5) return { flat: true, normal };
+      return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+    };
+    const mine = away(w);
+    // Two streets end to end (a bend, or a change of surface): both are cut along the line that bisects the bend, so the joint is a
+    // clean mitre (square across when the street just carries on).
+    if (others.length === 1) {
+      const o = away(others[0]);
+      const [nx, ny] = [o[0] - mine[0], o[1] - mine[1]];
+      const l = Math.hypot(nx, ny);
+      return l > 0.3 ? { flat: true, normal: [nx / l, ny / l] } : { flat: true };
     }
-    return { flat: false };
+    // A junction of three or more: where one street of the other surface ends in a fork (a cobbled street meeting two asphalt legs),
+    // the legs are cut along that street's end line, but only when it really runs on from this one (a side street must not cut anything off).
+    const diff = others.filter((o) => roadKind(o) !== roadKind(w));
+    if (diff.length === 1 && others.length >= 2) {
+      const normal = away(diff[0]);
+      if (mine[0] * normal[0] + mine[1] * normal[1] < -0.5) return { flat: true, normal };
+    }
+    // Otherwise square across: no street ends in a half-circle.
+    return { flat: true };
   };
   for (const w of roads) {
     const t = w.tags!;

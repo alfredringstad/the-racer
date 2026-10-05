@@ -103,7 +103,7 @@ export class RaceScene extends Phaser.Scene {
         : undefined;
     if (terrain)
       this.track.chunkDecorators.push((key, x, y, w, h) => {
-        const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py));
+        const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py), (px, py) => this.track.baseSurfaceAt(px, py));
         return shade && { objects: [shade], textures: [key] };
       });
     const markings = new RoadMarkings(mapData);

@@ -100,20 +100,36 @@ export class Terrain {
   }
 
   /** Hillshade for a chunk: a canvas with dark (shadowed) and light (lit) pixels, or nothing on flat ground. */
-  drawChunk(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, surfaceAt: (x: number, y: number) => Surface) {
+  drawChunk(
+    scene: Phaser.Scene,
+    key: string,
+    x0: number,
+    y0: number,
+    w: number,
+    h: number,
+    surfaceAt: (x: number, y: number) => Surface,
+    /** The tile's own surface, ignoring vector shapes: water tiles that a vector bridge deck covers part of are then shaded per pixel, deck only. */
+    tileSurfaceAt: (x: number, y: number) => Surface = surfaceAt,
+  ) {
     const tex = scene.textures.createCanvas(key, w, h)!;
     const ctx = tex.context;
     const img = ctx.createImageData(w, h);
     let any = false;
     // Surface per tile, so the per-pixel loop only needs a lookup.
     const tilesW = Math.ceil(w / TILE_SIZE);
-    const shaded = new Uint8Array(tilesW * Math.ceil(h / TILE_SIZE));
+    const shaded = new Uint8Array(tilesW * Math.ceil(h / TILE_SIZE)); // 0 none, 1 whole tile, 2 per pixel
     for (let ty = 0; ty < Math.ceil(h / TILE_SIZE); ty++)
-      for (let tx = 0; tx < tilesW; tx++)
-        shaded[ty * tilesW + tx] = UNSHADED.has(surfaceAt(x0 + tx * TILE_SIZE + 8, y0 + ty * TILE_SIZE + 8)) ? 0 : 1;
+      for (let tx = 0; tx < tilesW; tx++) {
+        const cx = x0 + tx * TILE_SIZE;
+        const cy = y0 + ty * TILE_SIZE;
+        if (!UNSHADED.has(tileSurfaceAt(cx + 8, cy + 8))) shaded[ty * tilesW + tx] = 1;
+        else if (tileSurfaceAt(cx + 8, cy + 8) === 'water' && [[8, 8], [1, 1], [14, 1], [1, 14], [14, 14]].some(([dx, dy]) => !UNSHADED.has(surfaceAt(cx + dx, cy + dy))))
+          shaded[ty * tilesW + tx] = 2; // water with a bridge deck over part of it
+      }
     for (let py = 0; py < h; py++)
       for (let px = 0; px < w; px++) {
-        if (!shaded[Math.floor(py / TILE_SIZE) * tilesW + Math.floor(px / TILE_SIZE)]) continue;
+        const mode = shaded[Math.floor(py / TILE_SIZE) * tilesW + Math.floor(px / TILE_SIZE)];
+        if (!mode || (mode === 2 && UNSHADED.has(surfaceAt(x0 + px + 0.5, y0 + py + 0.5)))) continue;
         const g = this.gradientAt(x0 + px + 0.5, y0 + py + 0.5);
         // Ground rising away from the light faces it: lit. Rising towards the light: in shadow.
         const s = -(g.x * LIGHT.x + g.y * LIGHT.y) * SHADE_GAIN;
