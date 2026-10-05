@@ -35,7 +35,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   parameters are stored as map properties (`originLat/Lon`, `gridRotationDeg`, `frameMinU/MaxV`, `metresPerTile`),
   so lat/lon → tile conversions can be reproduced later (see `scripts/lib/geo.ts`).
 - 16 px tile = 2.25 m (`METRES_PER_TILE`). Road widths are set in metres (`ROAD_WIDTH_M`): 5 tiles for
-  primary–tertiary roads, 4 for residential/living/pedestrian streets.
+  primary–tertiary roads, 4 for residential/living/pedestrian streets. A one-way street with a single lane (not a
+  roundabout ring) is `ONE_LANE_TILES` (3) wide (`roadWidth`), so the cycle paths and footways mapped beside it aren't buried.
   Paint order: paving (default) → green → water → parking/squares → buildings → roads (roads win, which gives bridges).
 - Straight streets: OSM centrelines wobble by a few decimetres, which made a carriageway step one tile sideways (diagonal kerb
   beside a junction). `straightenLines` (`scripts/lib/straighten.ts`) pulls chains of near-axis segments (connected end to end,
@@ -143,8 +144,7 @@ street, and mixing tile and vector runs of one way gave mismatched ends and chev
 (after straightening; bike ways also simplified, `splitOblique` = whole way) as a centreline polyline with `widthPx` to the `roadshapes` layer
 (`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` on every end: no street ends in a half-circle. Dead ends and junction ends are cut square to the street, a bend or a surface change between two streets is a mitre along the bisector, and a fork's legs are cut along the other surface's end line; the cut normals are `startNx/Ny`/`endNx/Ny`) or
 the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Axis-aligned bridges stay tile-based (deck and tile railings), and so do cells where a road crosses water.
-Pedestrian bridges (footway/path with `bridge`, not bike lanes) are drawn too (`WALKWAY_TILES` wide): straight ones turn the water they cross into
-paving deck tiles (rails from the `bridges` layer), oblique ones are `walkway` vector shapes (paving texture, drawn only over water, rails at the
+Pedestrian bridges (footway/path with `bridge`, not bike lanes) are drawn too (`WALKWAY_TILES` wide) as `walkway` vector shapes (paving texture, drawn only over water, rails at the
 edges, `TrackMap.surfaceAt` says paving on them). `EDITS_FILE=path npm run fetch-map` builds with another edit log. The four 2 Oct `paint` edits
 (hand-painted bridge sidewalks) were removed from `data/edits/log.jsonl` for this (still in git history).
 Bike paths: a path whose centreline runs through a building opens the building tiles along it (passage); a path that squeezes past a

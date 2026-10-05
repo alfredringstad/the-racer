@@ -76,6 +76,16 @@ const ROAD_WIDTH_M: Record<string, number> = {
 const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
   Object.entries(ROAD_WIDTH_M).map(([k, m]) => [k, Math.max(2, Math.round(m / METRES_PER_TILE))]),
 );
+/**
+ * Width (tiles) of a road: the width of its class, but a one-way street with a single lane (not a roundabout ring) is only that lane
+ * wide, so the cycle paths and footways mapped beside it are not buried under the carriageway.
+ */
+const ONE_LANE_TILES = 3;
+const roadWidth = (tags: Record<string, string>): number => {
+  const base = ROAD_WIDTH[tags.highway];
+  const oneway = tags.oneway === 'yes' || tags.oneway === '1' || tags.oneway === 'true';
+  return oneway && tags.lanes === '1' && !tags.junction && base > ONE_LANE_TILES ? ONE_LANE_TILES : base;
+};
 /** Main roads (spawn candidates) are at least this many tiles wide. */
 const MAIN_ROAD_TILES = ROAD_WIDTH.secondary;
 /** Sidewalk width (tiles) kept along each side of Drottninggatan. */
@@ -111,19 +121,9 @@ const WALKWAY_TILES = 2;
 
 /**
  * Roads and bike lanes are drawn by the game as vector strokes (layers `roadshapes` and `lanes`), whole ways at a time: where a way
- * was part tiles and part vector, the two met in mismatched ends. Only axis-aligned bridges (`allTiles`) stay on tiles (deck and
- * railings are tile-based there); an oblique bridge is a vector stroke too, flagged `bridge`, and drawn over the water.
+ * was part tiles and part vector, the two met in mismatched ends. Bridges are vector strokes too, flagged `bridge` and drawn over the water.
  * Returns the runs to paint: one oblique (= vector) run, or one tile run.
  */
-/** Whether any segment of the line is more than 3° off an axis. */
-const isOblique = (line: Vec[]) =>
-  line.some((p, i) => {
-    if (!i) return false;
-    const dx = Math.abs(p[0] - line[i - 1][0]);
-    const dy = Math.abs(p[1] - line[i - 1][1]);
-    return Math.min(dx, dy) > Math.tan((3 * Math.PI) / 180) * Math.max(dx, dy);
-  });
-
 function splitOblique(line: Vec[], allTiles: boolean): { oblique: boolean; pts: Vec[] }[] {
   return [{ oblique: !allTiles && line.length > 1, pts: line }];
 }
@@ -597,7 +597,7 @@ function buildMap(cache: Cache) {
       return !!hw && hw in ROAD_WIDTH && w.tags?.area !== 'yes' && !w.tags?.tunnel && w.tags?.covered !== 'yes';
     })
     .map((w) => (isTransitStreet(w) ? { ...w, tags: { ...w.tags, highway: 'residential' } } : w))
-    .sort((a, b) => ROAD_WIDTH[b.tags!.highway] - ROAD_WIDTH[a.tags!.highway]);
+    .sort((a, b) => roadWidth(b.tags!) - roadWidth(a.tags!));
   const straightRoad = new Map<OsmWay, Vec[]>();
   const vecRoad = new Grid<'paving' | 'grass' | undefined>(cols, rows, undefined);
   const vectorRoads: VectorRoad[] = [];
@@ -651,12 +651,13 @@ function buildMap(cache: Cache) {
     const kind = roadKind(w);
     const capStart = w.nodes ? capAt(w, w.nodes[0]) : { flat: false };
     const capEnd = w.nodes ? capAt(w, w.nodes[w.nodes.length - 1]) : { flat: false };
-    const width = ROAD_WIDTH[t.highway];
+    const width = roadWidth(t);
     // Every road is also painted into `ground` (so every later step still sees a road), but where that covers open ground the emitted
     // tile is the paving/grass underneath (`vecRoad`), and the game strokes the road from the centreline in the `roadshapes` layer.
     // Bridges stay on tiles.
-    const vectorBridge = !!t.bridge && isOblique(straightRoad.get(w)!);
-    const runs = splitOblique(straightRoad.get(w)!, !!t.bridge && !vectorBridge);
+    // Bridges too are vector decks (over water, with railings), whatever their direction: a tile deck met the vector road at each end in a seam.
+    const vectorBridge = !!t.bridge;
+    const runs = splitOblique(straightRoad.get(w)!, false);
     for (const [ri, run] of runs.entries()) {
       // Tile bridges end square (no chamfered corner tiles) so the approach road or lane meets the deck cleanly.
       const tileBridge = !!t.bridge && !run.oblique;
@@ -701,7 +702,7 @@ function buildMap(cache: Cache) {
     const closed = (root: OsmWay) =>
       ringWays.filter((w) => find(w) === root).every((w) => [w.nodes![0], w.nodes![w.nodes!.length - 1]].every((n) => (wayAtEnd.get(n) ?? []).length + (w.nodes![0] === w.nodes![w.nodes!.length - 1] ? 1 : 0) === 2));
     const ringHalfAt = new Map<number, number>(); // ring node → half the ring's width, px
-    for (const w of ringWays) if (closed(find(w))) for (const n of w.nodes!) ringHalfAt.set(n, Math.max(ringHalfAt.get(n) ?? 0, (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2));
+    for (const w of ringWays) if (closed(find(w))) for (const n of w.nodes!) ringHalfAt.set(n, Math.max(ringHalfAt.get(n) ?? 0, (roadWidth(w.tags!) * TILE_SIZE) / 2));
     // Walkable-free middle of every closed ring: people don't stroll across the carriageway to the centre.
     const roots = [...new Set(ringWays.map(find))].filter(closed);
     for (const root of roots) {
@@ -709,7 +710,7 @@ function buildMap(cache: Cache) {
       const pts = ws.flatMap((w) => w.geometry.map((g) => toTile(g)));
       const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length;
       const cy = pts.reduce((a, q) => a + q[1], 0) / pts.length;
-      const half = Math.max(...ws.map((w) => (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2));
+      const half = Math.max(...ws.map((w) => (roadWidth(w.tags!) * TILE_SIZE) / 2));
       const inner = Math.min(...pts.map((q) => Math.hypot(q[0] - cx, q[1] - cy) * TILE_SIZE)) - half;
       if (inner >= 3) roundabouts.push({ key: `roundabout:way/${ws[0].id}`, x: Math.round(cx * TILE_SIZE * 10) / 10, y: Math.round(cy * TILE_SIZE * 10) / 10, r: Math.round(inner * 10) / 10 });
     }
@@ -723,7 +724,7 @@ function buildMap(cache: Cache) {
         const ring = ringHalfAt.get(node);
         if (ring === undefined || !b) continue;
         const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        arms.push({ name: w.tags!.name ?? '', at: [a[0] * TILE_SIZE, a[1] * TILE_SIZE], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], ring, osm: `way/${w.id}`, half: (ROAD_WIDTH[w.tags!.highway] * TILE_SIZE) / 2 });
+        arms.push({ name: w.tags!.name ?? '', at: [a[0] * TILE_SIZE, a[1] * TILE_SIZE], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], ring, osm: `way/${w.id}`, half: (roadWidth(w.tags!) * TILE_SIZE) / 2 });
       }
     }
     const used = new Set<Arm>();
@@ -755,7 +756,7 @@ function buildMap(cache: Cache) {
   let sidewalkTiles = 0;
   for (const w of roads) {
     if (w.tags!.name !== 'Drottninggatan') continue;
-    strokeLine(ground, straightRoad.get(w)!, ROAD_WIDTH[w.tags!.highway] + 2 * DROTTNING_SIDEWALK_TILES, (c, r) => {
+    strokeLine(ground, straightRoad.get(w)!, roadWidth(w.tags!) + 2 * DROTTNING_SIDEWALK_TILES, (c, r) => {
       const g = ground.get(c, r);
       if (g !== 'building' && g !== 'grass') return;
       ground.set(c, r, 'paving');
@@ -767,10 +768,19 @@ function buildMap(cache: Cache) {
 
   // Trams: tracks (drawn by the game from the 'tram' object layer), bridge decks, platforms.
   const tramTracks = els.filter((e): e is OsmWay => e.type === 'way' && tag(e, 'railway') === 'tram' && !tag(e, 'tunnel'));
+  // Tram bridges get a vector deck like the road bridges (a tile deck would put tile railings across the road deck beside it).
   for (const w of tramTracks)
     if (tag(w, 'bridge'))
-      strokeLine(ground, w.geometry.map(toTile), Math.round(TRAM_BRIDGE_M / METRES_PER_TILE), (c, r) => {
-        if (ground.get(c, r) === 'water') ground.set(c, r, 'paving');
+      vectorRoads.push({
+        bridge: true,
+        key: `tramdeck:way/${w.id}#${vectorRoads.length}`,
+        osm: `way/${w.id}`,
+        kind: 'asphalt',
+        highway: 'tram',
+        widthPx: Math.round(TRAM_BRIDGE_M / METRES_PER_TILE) * TILE_SIZE,
+        points: w.geometry.map(toTile).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+        flatStart: true,
+        flatEnd: true,
       });
   for (const el of els) {
     const isPlatform = tag(el, 'railway') === 'platform' || tag(el, 'highway') === 'platform' || tag(el, 'public_transport') === 'platform';
@@ -819,8 +829,8 @@ function buildMap(cache: Cache) {
         },
         onBridge ? { flatStart: true, flatEnd: true } : {}, // a bridge deck ends square
       );
-    const vectorBridge = onBridge && isOblique(line);
-    const runs = splitOblique(line, onBridge && !vectorBridge);
+    const vectorBridge = onBridge;
+    const runs = splitOblique(line, false);
     for (const run of runs) {
       if (!run.oblique) {
         paintTiles(run.pts);
@@ -841,50 +851,71 @@ function buildMap(cache: Cache) {
       const flatStart = !!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1;
       const flatEnd = !!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1;
       lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
+      // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
+      // side away from the carriageway, as a walkway deck.
+      if (vectorBridge && tag(w, 'foot') === 'designated' && tag(w, 'segregated') === 'yes') {
+        const pts = run.pts.map(([x, y]) => [x * TILE_SIZE, y * TILE_SIZE] as Vec);
+        const mid = pts[Math.floor(pts.length / 2)];
+        let nearest: Vec | undefined;
+        let best = Infinity;
+        for (const road of vectorRoads)
+          if (road.kind !== 'walkway' && road.highway !== 'tram')
+            for (let i = 1; i < road.points.length; i++) {
+              const [ax, ay] = road.points[i - 1];
+              const [bx, by] = road.points[i];
+              const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1e-9;
+              const t = Math.max(0, Math.min(1, ((mid[0] - ax) * (bx - ax) + (mid[1] - ay) * (by - ay)) / l2));
+              const q: Vec = [ax + t * (bx - ax), ay + t * (by - ay)];
+              const d = Math.hypot(mid[0] - q[0], mid[1] - q[1]);
+              if (d < best) [best, nearest] = [d, q];
+            }
+        if (nearest && best < 200) {
+          const [a0, a1] = [pts[0], pts[pts.length - 1]];
+          const l = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]) || 1;
+          let [nx, ny] = [-(a1[1] - a0[1]) / l, (a1[0] - a0[0]) / l];
+          if (nx * (mid[0] - nearest[0]) + ny * (mid[1] - nearest[1]) < 0) [nx, ny] = [-nx, -ny];
+          const off = (width * TILE_SIZE) / 2 + (WALKWAY_TILES * TILE_SIZE) / 4;
+          vectorRoads.push({
+            bridge: true,
+            key: `walk:way/${w.id}#beside${vectorRoads.length}`,
+            osm: `way/${w.id}`,
+            kind: 'walkway',
+            highway: 'footway',
+            widthPx: (WALKWAY_TILES * TILE_SIZE) / 2,
+            points: pts.map(([x, y]) => [Math.round((x + nx * off) * 10) / 10, Math.round((y + ny * off) * 10) / 10] as Vec),
+            flatStart: true,
+            flatEnd: true,
+          });
+        }
+      }
     }
   });
   console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors, ${passageTiles} building tiles opened as passages`);
 
   // Pedestrian bridges (footways and plain paths with `bridge`, not already drawn as bike lanes): the sidewalks beside road bridges and the
-  // footbridges. Straight ones turn the water they cross into paving deck tiles (rails come from the `bridges` layer like any tile bridge);
-  // oblique ones are vector walkway decks drawn over the water with railings.
+  // footbridges, as vector walkway decks drawn over the water with railings.
   {
     const walkWays = els.filter(
       (w): w is OsmWay => w.type === 'way' && (tag(w, 'highway') === 'footway' || tag(w, 'highway') === 'path') && !!tag(w, 'bridge') && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !isBikeWay(w) && !underground(w),
     );
     const walkLines = straightenLines(walkWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
-    let deckTiles = 0;
     let walkShapes = 0;
     walkWays.forEach((w, wi) => {
       const line = walkLines[wi];
       if (line.length < 2) return;
-      if (isOblique(line)) {
-        vectorRoads.push({
-          bridge: true,
-          key: `walk:way/${w.id}#${walkShapes++}`,
-          osm: `way/${w.id}`,
-          kind: 'walkway',
-          highway: tag(w, 'highway')!,
-          widthPx: WALKWAY_TILES * TILE_SIZE,
-          points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
-          flatStart: true,
-          flatEnd: true,
-        });
-      } else
-        strokeLine(
-          ground,
-          line,
-          WALKWAY_TILES,
-          (c, r) => {
-            if (ground.get(c, r) === 'water') {
-              ground.set(c, r, 'paving');
-              deckTiles++;
-            }
-          },
-          { flatStart: true, flatEnd: true },
-        );
+      vectorRoads.push({
+        bridge: true,
+        key: `walk:way/${w.id}#${walkShapes++}`,
+        osm: `way/${w.id}`,
+        kind: 'walkway',
+        highway: tag(w, 'highway')!,
+        widthPx: WALKWAY_TILES * TILE_SIZE,
+        points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+        flatStart: true,
+        flatEnd: true,
+      });
     });
-    console.log(`Pedestrian bridges: ${walkWays.length} ways (${walkShapes} vector decks, ${deckTiles} tile deck tiles)`);
+    console.log(`Pedestrian bridges: ${walkWays.length} ways drawn as vector decks`);
   }
 
   // Remove isolated road/asphalt specks: find connected components of road tiles and remove those smaller than threshold.
@@ -1359,7 +1390,7 @@ function buildMap(cache: Cache) {
       name,
       kind: 'street',
       highway: w.tags!.highway,
-      widthPx: ROAD_WIDTH[w.tags!.highway] * TILE_SIZE,
+      widthPx: roadWidth(w.tags!) * TILE_SIZE,
       points: w.geometry.map((p) => px(toTile(p))),
       oneway,
       bikeBothWays: oneway !== 0 && w.tags!['oneway:bicycle'] === 'no',
@@ -1420,7 +1451,7 @@ function buildMap(cache: Cache) {
   for (const w of roads) {
     if (w.tags?.lit === 'no') continue;
     const line = w.geometry.map(toTile);
-    const halfPx = (ROAD_WIDTH[w.tags!.highway] / 2) * TILE_SIZE + (LAMP_CURB_OFFSET_M / METRES_PER_TILE) * TILE_SIZE;
+    const halfPx = (roadWidth(w.tags!) / 2) * TILE_SIZE + (LAMP_CURB_OFFSET_M / METRES_PER_TILE) * TILE_SIZE;
     const step = LAMP_SPACING_M / METRES_PER_TILE / 2; // half spacing: lamps alternate sides
     samplePolylineWithDir(line, step).forEach(([x, y, dx, dy], i) => {
       if (i === 0) return; // skip the very start (usually a junction)
@@ -1449,7 +1480,7 @@ function buildMap(cache: Cache) {
   for (const el of els) if (el.type === 'node' && el.tags?.highway) specialNodes.set(el.id, el.tags);
   const markingRoads = roads
     .filter((w) => w.nodes?.length === w.geometry.length)
-    .map((w) => ({ id: w.id, nodes: w.nodes!, points: w.geometry.map((p) => px(toTile(p))), tags: w.tags!, widthPx: ROAD_WIDTH[w.tags!.highway] * TILE_SIZE }));
+    .map((w) => ({ id: w.id, nodes: w.nodes!, points: w.geometry.map((p) => px(toTile(p))), tags: w.tags!, widthPx: roadWidth(w.tags!) * TILE_SIZE }));
   // Road as drawn, pixel-exact: diagonal-cut edge tiles are road only on their road side.
   const squareAreas = (() => {
     const groups = new Map<string, { kind: string; rings: { x: number; y: number }[][] }>();
