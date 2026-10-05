@@ -106,6 +106,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   only records the decision as the lot's `slots` property for the editor preview. Default: tagged `parking=surface`/untagged → yes.
 - Road markings (`scripts/lib/markings.ts`): lines, stop lines and turn arrows keep clear of a junction by what the other roads occupy of the
   arm (`reach`: half-width / sin θ, so oblique junctions get more room than square ones; capped for forks), not by the widest road's half-width.
+  Dashed lines are then also clipped against every crossing road's carriageway (`clipAtCrossings`, keys of later pieces get `#n`), and a stop
+  line is dropped when it would fall inside the box of the junction at the other end of a short stretch.
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 

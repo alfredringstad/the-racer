@@ -201,8 +201,21 @@ export function buildMarkings(
       if (isJunction(n)) {
         const back = armReach(-1) + m(1);
         const ahead = armReach(1) + m(1);
-        if (i > 0 && dist[i] - back > 0) lines.push({ s: dist[i] - back, from: oneway ? -half : 0, to: half, travel: 1 });
-        if (!oneway && i < road.nodes.length - 1 && dist[i] + ahead < total) lines.push({ s: dist[i] + ahead, from: -half, to: 0, travel: -1 });
+        // The stop line must lie on clear road: not inside the box of the junction at the other end of a short stretch.
+        const reachOf = (idx: number, towards: 1 | -1) => {
+          const [a, b] = [road.points[idx], road.points[idx + towards]];
+          if (!b) return 0;
+          const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          return reach(road.nodes[idx], raw.id, (b.x - a.x) / l, (b.y - a.y) / l);
+        };
+        let prev = i - 1;
+        while (prev > 0 && !isJunction(road.nodes[prev])) prev--;
+        let next = i + 1;
+        while (next < road.nodes.length - 1 && !isJunction(road.nodes[next])) next++;
+        const clearBehind = i === 0 || !isJunction(road.nodes[prev]) || dist[i] - back > dist[prev] + reachOf(prev, 1) + m(1);
+        const clearAhead = i === road.nodes.length - 1 || !isJunction(road.nodes[next]) || dist[i] + ahead < dist[next] - reachOf(next, -1) - m(1);
+        if (i > 0 && dist[i] - back > 0 && clearBehind) lines.push({ s: dist[i] - back, from: oneway ? -half : 0, to: half, travel: 1 });
+        if (!oneway && i < road.nodes.length - 1 && dist[i] + ahead < total && clearAhead) lines.push({ s: dist[i] + ahead, from: -half, to: 0, travel: -1 });
       } else if (dir === 'backward' && !oneway) lines.push({ s: dist[i], from: -half, to: 0, travel: -1 });
       else if (dir === 'forward' || oneway) lines.push({ s: dist[i], from: oneway ? -half : 0, to: half, travel: 1 });
       else lines.push({ s: dist[i], from: -half, to: half, travel: 1 });
@@ -270,7 +283,79 @@ export function buildMarkings(
       arrows(t['turn:lanes:backward'], -1, Array.from({ length: bwdLanes }, (_, k) => -((k + 0.5) * half) / bwdLanes));
     }
   }
-  return mergeZebras(out);
+  return mergeZebras(clipAtCrossings(out, roads, m));
+}
+
+/**
+ * Dashed lines never run through the body of a road that crosses them, whatever the junction nodes say (oblique and offset
+ * junctions have their crossing point away from the node): each line is cut wherever it lies within another road's carriageway,
+ * unless that road runs the same way (a fork or a parallel carriageway). Pieces under 4 m are dropped. The first piece keeps the
+ * line's key, later ones get a `#n` suffix.
+ */
+function clipAtCrossings(marks: Marking[], roads: MarkingRoad[], m: (metres: number) => number): Marking[] {
+  const margin = m(1);
+  const bbox = roads.map((r) => ({
+    x0: Math.min(...r.points.map((p) => p.x)) - r.widthPx / 2 - margin,
+    y0: Math.min(...r.points.map((p) => p.y)) - r.widthPx / 2 - margin,
+    x1: Math.max(...r.points.map((p) => p.x)) + r.widthPx / 2 + margin,
+    y1: Math.max(...r.points.map((p) => p.y)) + r.widthPx / 2 + margin,
+  }));
+  const out: Marking[] = [];
+  for (const mk of marks) {
+    if (mk.kind !== 'line') {
+      out.push(mk);
+      continue;
+    }
+    const ownId = Number(/^way\/(\d+)/.exec(mk.osm[0] ?? '')?.[1]);
+    const lx0 = Math.min(...mk.points.map((p) => p.x));
+    const ly0 = Math.min(...mk.points.map((p) => p.y));
+    const lx1 = Math.max(...mk.points.map((p) => p.x));
+    const ly1 = Math.max(...mk.points.map((p) => p.y));
+    const others = roads.filter((r, i) => r.id !== ownId && bbox[i].x1 >= lx0 && bbox[i].x0 <= lx1 && bbox[i].y1 >= ly0 && bbox[i].y0 <= ly1);
+    if (!others.length) {
+      out.push(mk);
+      continue;
+    }
+    // Is this point of the line inside a crossing road's body?
+    const blocked = (p: Pt, dx: number, dy: number) =>
+      others.some((r) => {
+        for (let i = 1; i < r.points.length; i++) {
+          const a = r.points[i - 1];
+          const b = r.points[i];
+          const ex = b.x - a.x;
+          const ey = b.y - a.y;
+          const len2 = ex * ex + ey * ey || 1e-9;
+          const t = Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / len2));
+          if (Math.hypot(p.x - a.x - t * ex, p.y - a.y - t * ey) > r.widthPx / 2 + margin) continue;
+          const l = Math.sqrt(len2);
+          if (Math.abs(dx * (ey / l) - dy * (ex / l)) > 0.3) return true; // crosses at more than ~17°
+        }
+        return false;
+      });
+    // Walk the line in 2 px steps and keep the stretches outside every crossing road.
+    const pieces: Pt[][] = [];
+    let cur: Pt[] = [];
+    const flush = () => {
+      if (cur.length > 1 && Math.hypot(cur[cur.length - 1].x - cur[0].x, cur[cur.length - 1].y - cur[0].y) >= m(4)) pieces.push(cur);
+      cur = [];
+    };
+    for (let i = 1; i < mk.points.length; i++) {
+      const a = mk.points[i - 1];
+      const b = mk.points[i];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const dx = (b.x - a.x) / (len || 1);
+      const dy = (b.y - a.y) / (len || 1);
+      const steps = Math.max(1, Math.ceil(len / 2));
+      for (let k = i === 1 ? 0 : 1; k <= steps; k++) {
+        const p = { x: a.x + (dx * len * k) / steps, y: a.y + (dy * len * k) / steps };
+        if (blocked(p, dx, dy)) flush();
+        else cur.push(p);
+      }
+    }
+    flush();
+    pieces.forEach((pts, n) => out.push({ ...mk, points: pts, key: n ? `${mk.key}#${n}` : mk.key }));
+  }
+  return out;
 }
 
 // Zebra crossings come from `highway=crossing` nodes, one per mapped way. Where several ways share a crossing
