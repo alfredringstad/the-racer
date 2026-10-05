@@ -143,7 +143,7 @@ removed, and small asphalt patches inside cobble squares become cobble.
 street, and mixing tile and vector runs of one way gave mismatched ends and chevrons, so fetch-map writes every non-bridge road and bike way
 (after straightening; bike ways also simplified, `splitOblique` = whole way) as a centreline polyline with `widthPx` to the `roadshapes` layer
 (`kind` asphalt/cobble; keys `road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` on every end: no street ends in a half-circle. Dead ends and junction ends are cut square to the street, a bend or a surface change between two streets is a mitre along the bisector, and a fork's legs are cut along the other surface's end line; the cut normals are `startNx/Ny`/`endNx/Ny`) or
-the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Axis-aligned bridges stay tile-based (deck and tile railings), and so do cells where a road crosses water.
+the `lanes` layer (`lane:way/ID#n`, rule `bikelane.vector`). Cells where a road crosses water without a `bridge` tag stay tile roads.
 Pedestrian bridges (footway/path with `bridge`, not bike lanes) are drawn too (`WALKWAY_TILES` wide) as `walkway` vector shapes (paving texture, drawn only over water, rails at the
 edges, `TrackMap.surfaceAt` says paving on them). `EDITS_FILE=path npm run fetch-map` builds with another edit log. The four 2 Oct `paint` edits
 (hand-painted bridge sidewalks) were removed from `data/edits/log.jsonl` for this (still in git history).
@@ -154,7 +154,7 @@ Squares and car parks (`place=square`, pedestrian areas, `amenity=parking`) are 
 layer (`kind` asphalt/cobble via `type`, rings of one `group` filled even-odd, rule `area.square`/`area.parking`), the cells are still
 painted into `ground` (so stalls, lots and tidying work on tiles) but emit the paving/grass under them (`vecArea`), and the overlay fills the
 polygons per pixel into the same coverage as the roads (same curb, flush with roads; `ShapeIndex` areas answer `kindAt`). Parking stalls only
-use cells whose corners are inside the lot polygon (`free` in fetch-map). Oblique bridges (road or bike way with `bridge`) are vector too, flagged `bridge`: the water
+use cells whose corners are inside the lot polygon (`free` in fetch-map). Every bridge (road, bike way, footway, tram deck: anything with `bridge`) is a vector deck flagged `bridge` (a tile deck met the vector road at each end in a seam), and a segregated shared path on a bridge also gets a walkway deck beside its lane, on the side away from the carriageway: the water
 tiles under them stay water (`wasWater`, the `bridges` layer and `fenceBridges` don't see them), the overlay draws the deck over
 water pixels with a railing along the edge (`RAIL` bands), `ShapeIndex.bridgeAt` makes `TrackMap.surfaceAt` return asphalt there while
 `baseSurfaceAt` still says water (boats pass under: `Waterway`), and `RaceScene.bridgeMask` adds their cells for the terrain. Road cells are still painted into `ground` (so all later generator steps see a road, trees and lamps stay off),
