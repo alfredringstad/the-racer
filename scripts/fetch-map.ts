@@ -96,6 +96,8 @@ const isBikeWay = (w: OsmElement) => {
 };
 /** Separate cycleways (highway=cycleway) are laid as bike lanes at least this wide (tiles); a mapped `width` can make them wider. */
 const BIKE_LANE_MIN_TILES = 2;
+/** Splitter islands are parked (duplicates where arms of one junction sit close together); flip to bring them back. */
+const SPLITTER_ISLANDS_ENABLED = false;
 /** Splitter islands in roundabout approaches (px): arms of one street within `ISLAND_MERGE_PX` of each other share an island; it starts `ISLAND_GAP_PX` outside the ring's edge. */
 const ISLAND_MERGE_PX = 100;
 const ISLAND_GAP_PX = 2;
@@ -606,7 +608,7 @@ function buildMap(cache: Cache) {
       }
     }
     const used = new Set<Arm>();
-    for (const arm of arms) {
+    for (const arm of SPLITTER_ISLANDS_ENABLED ? arms : []) {
       if (used.has(arm)) continue;
       const group = arms.filter((o) => !used.has(o) && o.name === arm.name && Math.hypot(o.at[0] - arm.at[0], o.at[1] - arm.at[1]) < ISLAND_MERGE_PX && o.dir[0] * arm.dir[0] + o.dir[1] * arm.dir[1] > 0.5);
       group.forEach((o) => used.add(o));
