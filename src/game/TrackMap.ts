@@ -411,6 +411,8 @@ export class TrackMap {
     }
     const outlines = this.groundShapes.compute(x0, y0, w * TILE_SIZE, h * TILE_SIZE);
     chunk.field = this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, outlines);
+    // Registered now (not at the end): the chunk decorators (terrain shading) ask `surfaceAt`, which reads this field.
+    this.chunks.set(`${cx},${cy}`, chunk);
     const gEdges = outlines && this.groundShapes.paint(`ground-edges-${cx}-${cy}`, outlines);
     if (gEdges) {
       chunk.objects.push(gEdges);
@@ -433,7 +435,6 @@ export class TrackMap {
         chunk.textures.push(...(extras.textures ?? []));
       }
     });
-    this.chunks.set(`${cx},${cy}`, chunk);
   }
 }
 
