@@ -98,6 +98,11 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   (N/E/W), a canopy with a lamp on the roof edge; `main` ones are wider. Each door has a warm night glow (`entrances.glows()` joins `TrackMap.glows`). South doors keep their door tile art (see above).
 - Bus stops: `highway=bus_stop` nodes are street furniture of kind `busstop` (blue sign with a bus on a pole, solid post, `name` property for later). OSM puts them on the carriageway, so a node not on open
   ground looks `BUS_STOP_SNAP_PX` for the nearest kerb; ones outside the map are dropped.
+- Artwork and memorials: `tourism=artwork` (statue/bust → `statue`, fountain → `fountain`, monument/obelisk → `monument`, else `sculpture`), `historic=memorial` (statue/bust → `statue`, else `stele`) and
+  `historic=monument` are furniture kinds too (solid, drawn in `Furniture`: bronze statue on a plinth, three forms of abstract sculpture picked by position hash, stele with plaque, brick tower). They carry
+  `name` and `artist` (first artist of `artist_name`). A statue within 3 tiles of a `T.STATUE` tile (Moa Martinson) is `labelOnly`: not drawn or solid, it only supplies the label.
+- HUD sign for stops and sights: `Furniture.labelNear` (40 px) gives the top-right sign its text when no tram stop is near: bus stops show their name on an orange sign (`bus`), works of art
+  `TITLE - ARTIST` (or the kind in Swedish and the artist when untitled) on a brown one (`art`, like Swedish sight signs). `SignKind`/`SIGN_STYLE` in RaceScene; priority tram stop > label > street.
 - House-number plates: entrances with `addr:housenumber` + `addr:street` get a plate above their door (key `plate:node/ID`, `ax` = where across the tile it is centred); buildings without a plated
   entrance get one from their own `addr:*` tags on the street-level facade tile nearest the named street (`PLATE_REACH_TILES`; not at a corner, not on a storefront,
   not churches or landmarks; key `plate:way/ID`). Layer `plates`, point at the top-left of the facade tile, props `text`, `street`, `ax`, rule `plate.housenumber`. Street geometry comes from all `streetShapes`, including ones just off the map.

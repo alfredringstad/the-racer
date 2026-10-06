@@ -1822,6 +1822,11 @@ function buildMap(cache: Cache) {
       const road = count((g) => isRoad(g));
       return road.ns >= road.ew; // a street to the north or south runs east-west
     };
+    const hasStatueTileNear = (x: number, y: number) => {
+      const [c0, r0] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+      for (let r = r0 - 3; r <= r0 + 3; r++) for (let c = c0 - 3; c <= c0 + 3; c++) if (extraDecor.get(c, r) === T.STATUE) return true;
+      return false;
+    };
     const counts: Record<string, number> = {};
     let dropped = 0;
     for (const e of cache.extras?.elements ?? []) {
@@ -1865,7 +1870,10 @@ function buildMap(cache: Cache) {
         horizontal: horizontal ?? horizontalAt(x, y),
         length,
         backrest: e.tags?.backrest !== 'no',
-        ...(kind === 'busstop' && e.tags?.name ? { name: e.tags.name } : {}),
+        ...(LABELLED.has(kind) && e.tags?.name ? { name: e.tags.name } : {}),
+        ...(LABELLED.has(kind) && (e.tags?.artist_name || e.tags?.artist) ? { artist: (e.tags.artist_name ?? e.tags.artist).split(/[;,]/)[0].trim() } : {}),
+        // The Moa Martinson statue already stands there as a tile (STATUE_SQUARES): the node only supplies its label.
+        ...(kind === 'statue' && hasStatueTileNear(x, y) ? { labelOnly: true } : {}),
       });
     }
     console.log(`Street furniture: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; not on open ground (dropped): ${dropped}`);
@@ -2691,6 +2699,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             ...(f.length ? [{ name: 'length', type: 'int', value: f.length }] : []),
             ...(f.kind === 'bench' ? [{ name: 'backrest', type: 'bool', value: f.backrest }] : []),
             ...(f.name ? [{ name: 'name', type: 'string', value: f.name }] : []),
+            ...(f.artist ? [{ name: 'artist', type: 'string', value: f.artist }] : []),
+            ...(f.labelOnly ? [{ name: 'labelOnly', type: 'bool', value: true }] : []),
           ],
         })),
       },
@@ -2837,8 +2847,11 @@ interface FurnitureObj {
   horizontal: boolean;
   length?: number;
   backrest: boolean;
-  /** Bus stops: the stop's name. */
+  /** Bus stops, artworks and memorials: their name, and the artist; the game shows them on a sign when you pass. */
   name?: string;
+  artist?: string;
+  /** Drawn elsewhere (as a tile): the object only carries the label. */
+  labelOnly?: boolean;
 }
 
 /** What the game draws for an OSM element of street furniture (undefined: not drawn). */
@@ -2857,6 +2870,12 @@ function furnitureKind(e: OsmElement): string | undefined {
     case 'charging_station': return 'charger';
   }
   if (t.highway === 'bus_stop') return 'busstop';
+  if (t.tourism === 'artwork') {
+    const at = t.artwork_type;
+    return at === 'statue' || at === 'bust' ? 'statue' : at === 'fountain' ? 'fountain' : at === 'monument' || at === 'obelisk' ? 'monument' : 'sculpture';
+  }
+  if (t.historic === 'memorial') return t.memorial === 'statue' || t.memorial === 'bust' ? 'statue' : 'stele';
+  if (t.historic === 'monument') return 'monument';
   if (t.man_made === 'flagpole') return 'flagpole';
   if (t.leisure === 'picnic_table') return 'picnic';
   return undefined;
@@ -2901,6 +2920,9 @@ function thinLine(pts: Vec[], eps: number): Vec[] {
   if (farD <= eps) return [a, b];
   return [...thinLine(pts.slice(0, far + 1), eps).slice(0, -1), ...thinLine(pts.slice(far), eps)];
 }
+
+/** Furniture kinds that carry a name for the HUD sign. */
+const LABELLED = new Set(['busstop', 'statue', 'sculpture', 'stele', 'monument', 'fountain']);
 
 /** A bus stop node that is not on open ground looks this far (px) for the kerb to put its sign on. */
 const BUS_STOP_SNAP_PX = 56;

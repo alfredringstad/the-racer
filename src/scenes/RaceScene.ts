@@ -38,10 +38,12 @@ const STOP_RADIUS = 72; // px from a tram stop node at which the sign shows the 
 const ATTRACT_SPEED = 28;
 const IDLE_INPUT: DriveInput = { throttle: false, brake: false, steer: 0, handbrake: false };
 
-type SignKind = 'street' | 'stop';
+type SignKind = 'street' | 'stop' | 'bus' | 'art';
 const SIGN_STYLE: Record<SignKind, { bg: number; text: number }> = {
   street: { bg: PALETTE.signBlue, text: PALETTE.uiText }, // Swedish street sign
   stop: { bg: PALETTE.gold, text: PALETTE.ink }, // tram stop
+  bus: { bg: PALETTE.busBody, text: PALETTE.ink }, // bus stop
+  art: { bg: PALETTE.woodDark, text: PALETTE.uiText }, // a sight: brown, as on Swedish road signs
 };
 
 export class RaceScene extends Phaser.Scene {
@@ -396,7 +398,9 @@ export class RaceScene extends Phaser.Scene {
       this.nextStreetLookup = time + STREET_LOOKUP_MS;
       const stop = this.tram.stopNear(car.x, car.y, STOP_RADIUS);
       const street = this.streets.at(car.x, car.y);
+      const label = stop ? undefined : this.track.furniture.labelNear(car.x, car.y);
       if (stop) this.setStreet(stop.name, 'stop');
+      else if (label) this.setStreet(label.text, label.kind);
       else this.setStreet(street);
     }
   }

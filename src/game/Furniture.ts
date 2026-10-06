@@ -10,6 +10,16 @@ interface Piece {
   horizontal: boolean;
   length: number;
   backrest: boolean;
+  name?: string;
+  artist?: string;
+  /** Drawn as a map tile already: only the label counts. */
+  labelOnly: boolean;
+}
+
+/** What a HUD sign says when you pass a bus stop or a work of art. */
+export interface Label {
+  text: string;
+  kind: 'bus' | 'art';
 }
 
 /** Half-length (px) of the solid capsule along the long side, and its radius, by kind. Missing kinds are walk-through (bike racks). */
@@ -24,8 +34,16 @@ const SOLID: Record<string, { half: number; r: number }> = {
   charger: { half: 0, r: 3 },
   flagpole: { half: 0, r: 1.5 },
   busstop: { half: 0, r: 1.5 },
+  statue: { half: 0, r: 3 },
+  sculpture: { half: 0, r: 3 },
+  stele: { half: 0, r: 2.5 },
+  monument: { half: 0, r: 3 },
   picnic: { half: 2, r: 3 },
 };
+/** Swedish names of the kinds of art, for the sign when a work has no title. */
+const ART_NAMES: Record<string, string> = { statue: 'STATY', sculpture: 'SKULPTUR', stele: 'MINNESSTEN', monument: 'MONUMENT' };
+/** How close (px) you must be for the sign. */
+const LABEL_REACH = 40;
 const DEPTH = 0.45;
 const PAD = 12;
 
@@ -48,10 +66,13 @@ export class Furniture {
         horizontal: prop<boolean>(o.properties, 'horizontal') ?? true,
         length: prop<number>(o.properties, 'length') ?? 0,
         backrest: prop<boolean>(o.properties, 'backrest') ?? true,
+        name: prop<string>(o.properties, 'name'),
+        artist: prop<string>(o.properties, 'artist'),
+        labelOnly: prop<boolean>(o.properties, 'labelOnly') ?? false,
       };
       this.pieces.push(piece);
       const s = SOLID[kind];
-      if (!s) continue;
+      if (!s || piece.labelOnly) continue;
       const along = piece.horizontal ? [s.half, 0] : [0, s.half];
       this.solid.add({ ax: o.x - along[0], ay: o.y - along[1], bx: o.x + along[0], by: o.y + along[1], r: s.r });
     }
@@ -59,6 +80,22 @@ export class Furniture {
 
   solidAt(x: number, y: number): boolean {
     return this.solid.hit(x, y);
+  }
+
+  /** The sign text for the nearest named bus stop or work of art within reach of a point, if any. */
+  labelNear(x: number, y: number): Label | undefined {
+    let best: { label: Label; d: number } | undefined;
+    for (const p of this.pieces) {
+      const bus = p.kind === 'busstop';
+      const art = ART_NAMES[p.kind] !== undefined;
+      if (!bus && !art) continue;
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d > LABEL_REACH || (best && d >= best.d)) continue;
+      const title = p.name ?? (p.artist && art ? ART_NAMES[p.kind] : undefined);
+      if (!title) continue;
+      best = { d, label: { kind: bus ? 'bus' : 'art', text: p.artist && art ? `${title} - ${p.artist}` : title } };
+    }
+    return best?.label;
   }
 
   drawChunk(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
@@ -71,7 +108,7 @@ export class Furniture {
       ctx.fillStyle = hex(colour);
       ctx.fillRect(Math.round(x - x0), Math.round(y - y0), wd, ht);
     };
-    for (const p of here) draw(p, px);
+    for (const p of here) if (!p.labelOnly) draw(p, px);
     ctx.globalAlpha = 1;
     tex.refresh();
     return scene.add.image(x0, y0, key).setOrigin(0).setDepth(DEPTH);
@@ -79,6 +116,13 @@ export class Furniture {
 }
 
 type Px = (x: number, y: number, colour: number, w?: number, h?: number, alpha?: number) => void;
+
+/** Cheap deterministic hash of a position, 0–1. */
+const noise = (x: number, y: number) => {
+  let h = (Math.round(x) * 374761393 + Math.round(y) * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+};
 
 /** A drop shadow under a thing `w`×`h` px centred on (x, y), a pixel to the south-east. */
 const shadow = (px: Px, x: number, y: number, w: number, h: number) => px(x - w / 2 + 1, y - h / 2 + 1, PALETTE.ink, w, h, 0.28);
@@ -172,6 +216,49 @@ function draw(p: Piece, px: Px) {
       px(x - 1, y - 10, P.uiText, 1, 1);
       px(x + 1, y - 10, P.uiText, 1, 1);
       px(x, y, P.ink, 1, 1);
+      break;
+    case 'statue':
+      shadow(px, x, y, 8, 4);
+      px(x - 3, y - 3, P.stone, 7, 4); // plinth
+      px(x - 3, y - 3, P.paving, 7, 1);
+      px(x - 1, y - 9, P.copperDark, 3, 6); // the bronze, gone green
+      px(x - 1, y - 11, P.copper, 3, 2);
+      px(x + 1, y - 9, P.copperLight, 1, 5);
+      break;
+    case 'sculpture': {
+      shadow(px, x, y, 7, 4);
+      px(x - 2, y - 2, P.stoneDark, 5, 3); // a low base
+      const form = Math.floor(noise(x, y) * 3);
+      if (form === 0) {
+        px(x - 3, y - 8, P.stone, 6, 6); // a block with a hole through it
+        px(x - 3, y - 8, P.paving, 6, 1);
+        px(x - 1, y - 6, P.ink, 2, 2);
+      } else if (form === 1) {
+        px(x - 3, y - 8, P.stoneDark, 6, 1); // a ring
+        px(x - 3, y - 8, P.stoneDark, 1, 6);
+        px(x + 2, y - 8, P.stoneDark, 1, 6);
+        px(x - 3, y - 3, P.stoneDark, 6, 1);
+        px(x - 3, y - 8, P.paving, 6, 1);
+      } else {
+        px(x - 1, y - 11, P.stone, 3, 9); // a tall slab with a leaning fin
+        px(x + 2, y - 9, P.stoneDark, 2, 6);
+        px(x - 1, y - 11, P.paving, 3, 1);
+      }
+      break;
+    }
+    case 'stele':
+      shadow(px, x, y, 6, 3);
+      px(x - 2, y - 8, P.stone, 5, 9);
+      px(x - 2, y - 8, P.paving, 5, 1);
+      px(x - 1, y - 5, P.shadow, 3, 3); // plaque
+      px(x - 1, y - 5, P.gold, 3, 1);
+      break;
+    case 'monument':
+      shadow(px, x, y, 8, 4);
+      px(x - 3, y - 2, P.stoneDark, 7, 3);
+      px(x - 2, y - 17, P.brick, 5, 15); // a brick tower
+      px(x + 1, y - 17, P.brickDark, 2, 15);
+      px(x - 2, y - 17, P.ink, 5, 1);
       break;
     case 'flagpole':
       px(x, y - 11, P.stoneDark, 1, 12);
