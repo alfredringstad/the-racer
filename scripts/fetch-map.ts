@@ -405,6 +405,31 @@ interface StreetShape {
 }
 
 /** Direction of travel along an OSM way: roundabouts are one-way unless tagged otherwise. */
+/** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
+ *  units, along its tangent) until the centre and both corners of the end are on land, at most `BRIDGE_EXTEND_PX`, plus a little under the quay. */
+const BRIDGE_EXTEND_PX = 48;
+function extendBridgeEnds(ground: Grid<Ground>, pts: Vec[], widthTiles: number): Vec[] {
+  const out = pts.map(([x, y]) => [x, y] as Vec);
+  if (out.length < 2) return out;
+  const waterAt = (x: number, y: number) => ground.get(Math.floor(x), Math.floor(y)) === 'water';
+  for (const end of [0, out.length - 1]) {
+    const from = out[end];
+    const next = out[end === 0 ? 1 : out.length - 2];
+    const l = Math.hypot(from[0] - next[0], from[1] - next[1]);
+    if (!l) continue;
+    const [dx, dy] = [(from[0] - next[0]) / l, (from[1] - next[1]) / l];
+    const h = widthTiles / 2;
+    const wet = (d: number) => [-h, 0, h].some((o) => waterAt(from[0] + dx * d - dy * o, from[1] + dy * d + dx * o));
+    let d = 0;
+    while (d < BRIDGE_EXTEND_PX / TILE_SIZE && wet(d + 0.25)) d += 0.25;
+    if (d > 0) {
+      d += 0.5;
+      out[end] = [from[0] + dx * d, from[1] + dy * d];
+    }
+  }
+  return out;
+}
+
 function onewayOf(tags: Record<string, string>): number {
   const ow = tags.oneway;
   if (ow === 'yes' || ow === '1' || ow === 'true') return 1;
@@ -809,7 +834,7 @@ function buildMap(cache: Cache) {
         roadStroked.set(c, r, true);
         if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
       }, caps);
-      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind: UNPAVED.has(t.surface ?? '') && !vectorBridge ? 'gravel' : kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind: UNPAVED.has(t.surface ?? '') && !vectorBridge ? 'gravel' : kind, highway: t.highway, widthPx: width * TILE_SIZE, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
 
@@ -1065,7 +1090,7 @@ function buildMap(cache: Cache) {
       // A lane that simply stops (nothing else touches its end node) ends square.
       const flatStart = !!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1;
       const flatEnd = !!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1;
-      lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
+      lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
       // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
       // side away from the carriageway, as a walkway deck.
       if (vectorBridge && tag(w, 'foot') === 'designated' && tag(w, 'segregated') === 'yes') {
