@@ -77,6 +77,10 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   tiles from the end of the mid-storey tiles, every roof tint included). The ridge runs along the roof's longer side, through the middle of each tile's own run across it
   (L-shaped roofs get a ridge per wing); hipped ridges end in a lit and a shaded tile; a skillion's high edge is a ridge. Flat roofs use the commercial gravel roof.
   Shading is a blend over the tinted style roof (gen-placeholders `roofSlope`). Pitched roofs get no chimney/ridge detail tiles. `BuildingEdges` keeps a roof tile's own piece.
+- House-number plates: buildings with `addr:housenumber` + `addr:street` get one plate (layer `plates`, point at the top-left of the facade tile, props `text`,
+  `street`, rule `plate.housenumber`, key `plate:way/ID`) on the street-level facade tile nearest the named street (`PLATE_REACH_TILES`; not at a corner, not on a storefront,
+  not churches or landmarks). Street geometry comes from all `streetShapes`, including ones just off the map. About 100 of the ~230 addressed buildings get one; the rest have no
+  south-facing facade near their street. `AddressPlates` (src/game/AddressPlates.ts, a chunk decorator in RaceScene) draws a blue plate with the 3×5 font glyphs into a canvas per chunk at depth 0.35.
 - Named shops (`src/game/shops.ts`, `SHOPS`): 15 fictional shops along Drottninggatan, each standing in for a real one (its `osm` node sets the spot and the kind of shop; the name and icon are invented). The street runs north–south, so shop fronts face
   east/west and the 3/4 view never shows them; each shop is a decor strip (tileset rows 10–13, `T.SHOP + slot * SHOP_SPAN_MAX + part`)
   along the roof edge facing the street: striped awning plus a sign board with an icon (`SHOP_ICONS`) and the name in the 3×5 font, rotated. `facing` is the
@@ -87,7 +91,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
   generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
   variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.
-- Blocked ground: `BLOCKED_STRIPS` in `scripts/fetch-map.ts` lists places with no OSM data that nothing may enter (the garage ramp by Dalsgatan, flag 31): the paving tiles connected to a lat/lon seed (within `rows` rows) get the invisible, solid decor tile `T.GARAGE_RAMP`.
+- Blocked ground: `BLOCKED_STRIPS` in `scripts/fetch-map.ts` lists places with no OSM data that nothing may enter (the garage ramp by Dalsgatan, flag 31): the paving tiles connected to a lat/lon seed (within `rows` rows) become a low industrial-roof building.
 - Statues: not in OSM. `STATUE_SQUARES` in `scripts/fetch-map.ts` lists named squares that get a solid `T.STATUE` decor tile on the open cobble/paving tile nearest their centre (currently Moa Martinssons Plats).
 - Trams: `railway=tram` ways go into the `tram` object layer as polylines (props `lines`, `service`, `bridge`,
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a

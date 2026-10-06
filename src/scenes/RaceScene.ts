@@ -8,6 +8,7 @@ import { TILE_SIZE } from '../game/tiles';
 import { StreetIndex } from '../game/StreetIndex';
 import { TramNetwork } from '../game/TramNetwork';
 import { RoadMarkings } from '../game/RoadMarkings';
+import { AddressPlates } from '../game/AddressPlates';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { NightLighting } from '../game/Lighting';
 import { VEHICLES, vehicleById } from '../game/vehicles';
@@ -110,6 +111,11 @@ export class RaceScene extends Phaser.Scene {
     this.track.chunkDecorators.push((key, x, y, w, h) => {
       const paint = markings.drawChunk(this, key, x, y, w, h);
       return paint && { objects: [paint], textures: [key] };
+    });
+    const plates = new AddressPlates(mapData);
+    this.track.chunkDecorators.push((key, x, y, w, h) => {
+      const sign = plates.drawChunk(this, key, x, y, w, h);
+      return sign && { objects: [sign], textures: [key] };
     });
     this.track.chunkDecorators.push((key, x, y, w, h) => {
       const rails = this.tram.drawChunk(this, key, x, y, w, h);

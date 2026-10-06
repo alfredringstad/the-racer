@@ -225,7 +225,7 @@ const STATUE_SQUARES = ['Moa Martinssons Plats'];
 
 /**
  * Ground nothing may enter: the paved strip between two arms of the canal by Dalsgatan is the ramp down to an underground garage (flag 31;
- * not in OSM). The paving tiles connected to `at`, within `rows` tile rows of it, get a solid ramp decor tile (`T.GARAGE_RAMP`; nothing can enter).
+ * not in OSM). The paving tiles connected to `at`, within `rows` tile rows of it, become a low flat-roofed building, so it is obvious nothing can enter.
  */
 const BLOCKED_STRIPS: { at: LatLon; rows: number; why: string }[] = [{ at: { lat: 58.5871411, lon: 16.1847331 }, rows: 8, why: 'garage ramp' }];
 
@@ -1452,6 +1452,8 @@ function buildMap(cache: Cache) {
         id =
           diagRoadId(mask, g === 'asphalt', (dc, dr) => ground.get(c + dc, r + dr) === 'water') ??
           (g === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask;
+      } else if (slab.get(c, r)) {
+        id = roofId('industrial'); // a low building: the game draws its south facade
       } else if (g === 'building') {
         // 3/4 view: the southernmost rows of a building are its facade (2 to MAX_FACADE_ROWS, by storeys), the rest roof.
         const owner = buildings[buildingAt.get(c, r)!];
@@ -1488,7 +1490,6 @@ function buildMap(cache: Cache) {
         decorIds[i] = linden === undefined ? TREE_TILE[tree] : tree === 'small' ? T.LINDEN_SMALL : lindenId(linden, tree === 'TL' ? 0 : tree === 'TR' ? 1 : tree === 'BL' ? 2 : 3);
       }
       else if (extraDecor.get(c, r) !== undefined) decorIds[i] = extraDecor.get(c, r)!;
-      else if (slab.get(c, r)) decorIds[i] = T.GARAGE_RAMP;
     }
 
   // 4. Spawn: on a straight stretch of main road, as close to the centre as possible.
@@ -1552,11 +1553,7 @@ function buildMap(cache: Cache) {
         const d = Math.min(...(lines ?? []).flatMap((pts) => pts.slice(1).map((p, i) => segDist(x, y, pts[i], p))));
         if (d <= PLATE_REACH_TILES * TILE_SIZE && (!best || d < best.d)) best = { c, r, d };
       }
-      if (!best) {
-        skipped++;
-        if (process.env.DEBUG_PLATES) console.log('plate skipped', b.el.id, tags['addr:street'], text, lines ? 'street found' : 'NO STREET');
-        return;
-      }
+      if (!best) return void skipped++;
       plates.push({ key: `plate:${b.el.type}/${b.el.id}`, text, street: tags['addr:street'], x: best.c * TILE_SIZE, y: best.r * TILE_SIZE, osm: `${b.el.type}/${b.el.id}` });
     });
     console.log(`House-number plates: ${plates.length} placed, ${skipped} with no facade near their street`);

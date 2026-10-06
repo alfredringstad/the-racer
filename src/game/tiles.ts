@@ -42,7 +42,6 @@ export const T = {
   STOP_SIGN: 12, // decor, tram stop sign; not solid
   STATUE: 13, // decor, bronze statue on a plinth (Moa Martinsson); solid
   GULL_OLLE: 14, // decor on the Rådhuset roof, the golden statue Gull-Olle
-  GARAGE_RAMP: 15, // decor, invisible and solid: ground that is a ramp down to an underground garage, see BLOCKED_STRIPS
   ROAD_ASPHALT: 16,
   ROAD_COBBLE: 32,
   ROAD_ASPHALT_DIAG: 48,
@@ -250,7 +249,6 @@ export function surfaceOfTileId(id: number): Surface | undefined {
     case T.STEEPLE:
     case T.STATUE:
     case T.GULL_OLLE:
-    case T.GARAGE_RAMP:
       return 'building';
     case T.TREE_SMALL:
     case T.TREE_TL:
