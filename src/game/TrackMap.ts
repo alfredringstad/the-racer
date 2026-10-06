@@ -5,7 +5,6 @@ import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
 import { BuildingEdges } from './BuildingEdges';
-import { RoadEdges } from './RoadEdges';
 import { GroundShapes } from './GroundShapes';
 import { VectorOverlay } from './VectorOverlay';
 import { SurfaceFields, fieldSurface, groundSurface, type Field } from './SurfaceField';
@@ -117,7 +116,6 @@ export class TrackMap {
   private readonly decor: number[];
   private readonly firstgid: number;
   private readonly surfaces: Uint8Array;
-  private readonly roadEdges: RoadEdges;
   private readonly buildingEdges: BuildingEdges;
   private readonly groundShapes: GroundShapes;
   /** Roads and bike lanes at an angle to the grid, drawn as vectors (see VectorOverlay). */
@@ -162,7 +160,6 @@ export class TrackMap {
     }
     const surfaceOfGid = (gid: number) => (gid > 0 ? (surfaceByGid.get(gid) ?? surfaceOfTileId(gid - this.firstgid)) : undefined);
 
-    this.roadEdges = new RoadEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.groundShapes = new GroundShapes(scene, data, this.ground, this.firstgid, this.width, this.height);
     this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
@@ -405,11 +402,6 @@ export class TrackMap {
       this.poleSprites.add(sprite);
       if (sign.kind === 'signal' || sign.kind === 'ped_signal') this.signalSprites.set(sprite, sign);
       chunk.objects.push(sprite);
-    }
-    const edges = this.roadEdges.drawChunk(`road-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
-    if (edges) {
-      chunk.objects.push(edges);
-      chunk.textures.push(`road-edges-${cx}-${cy}`);
     }
     const outlines = this.groundShapes.compute(x0, y0, w * TILE_SIZE, h * TILE_SIZE);
     chunk.field = this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, outlines);

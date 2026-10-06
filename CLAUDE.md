@@ -45,19 +45,14 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   across ways) onto one line before roads are stroked. A street that drifts more than a tile is straightened piece by piece
   between junctions (the one-tile jog then sits under the crossing street).
 - Bike lanes: `highway=cycleway` ways, `path`/`footway` with `bicycle=designated`, and plain paved `highway=path` ways (`isBikeWay` in
-  fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) become the `bikelane` ground kind (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`).
-  Outer corners use 45° cut tiles (`bikeLaneId`, `T.BIKE_LANE_DIAG`, tileset row 15; paving or grass on the cut side), so diagonal lanes have smooth edges, laid
-  only on paving/grass (plus water for `bridge=yes`), so roads and buildings win and a lane beside a road ends up between road and
-  sidewalk. Tiles are `T.BIKE_LANE + mask` (tileset row 14): surface `asphalt`, tinted (`PALETTE.bikeLane`), and flush with
-  roads (mask bit = road *or* bike lane, so no curb between them; road tiles count bike lanes as road too). `isBikeLaneId` in
-  `tiles.ts`; `RoadEdges` treats them as asphalt but never redraws them. `cycleway=lane` tags on roads are still just the
-  painted dashed marking (`scripts/lib/markings.ts`), not a tile.
+  fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) are vector lanes (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`),
+  drawn by the game from their centreline (see `VectorOverlay`/`SurfaceField` below), flush with roads, tinted (`PALETTE.bikeLane`), surface
+  `asphalt`. `cycleway=lane` tags on roads are still just the painted dashed marking (`scripts/lib/markings.ts`), not a lane shape.
   `CyclistTraffic` riders (except rebels) ease sideways onto a lane that starts within `LANE_REACH` px of the road edge (probed per frame
   with `TrackMap.bikeLaneAt`) and back to the kerb line when it ends.
-- Road outer corners (mask N|E, E|S, S|W, W|N) use diagonal-cut tiles, which turns staircases into 45° curbs.
-  Where the two open sides and the corner between them are all water (asphalt only, i.e. bridge decks), `diagRoadId` in
-  `src/game/tiles.ts` picks `ROAD_ASPHALT_WATER_DIAG` instead: water on the cut side, rail baked in. `fenceBridges` skips those tiles and
-  `TrackMap.surfaceAt` reports the water half as water.
+- Tile roads are gone: every road, lane, walkway, bridge and tram deck is a vector shape and the map has no road tiles (`ROAD_*` and `BIKE_LANE*`
+  tile ids remain for their art, which `VectorOverlay` samples for textures and curbs, and for the editor). Squares and car parks never paint
+  over water.
 - Buildings are drawn in 3/4 view: the bottom row is the street-level facade (`lower`), then storeys of `mid` tiles, then the top storey with the eave (`upper`), and the rest is roof.
   Facade rows (2 to `MAX_FACADE_ROWS` = 5) come from `building:levels` (else `height` / 3 m; untagged apartments 3, others 2) via `facadeRows` in
   `scripts/lib/buildings.ts`, capped so a roof row stays where the building is deep enough. fetch-map's `facadeOf(c, r)` gives a tile's place in the facade
@@ -155,11 +150,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 Bridge-rail decor tiles go into a separate `rails` tile layer at depth 7, under people (8) and vehicles; other decor
 (trees etc.) is at depth 20, above everything.
 
-`RoadEdges` (src/game/RoadEdges.ts) smooths oblique roads: near diagonal corner tiles it blurs the tile-level road mask,
-thresholds it per pixel and redraws those tiles (curb included, texels sampled from the tileset) into a per-chunk canvas at
-depth 0.25. Axis-aligned roads are untouched. Physics and `roadPixel` still use the tile grid.
-
-`BuildingEdges` (src/game/BuildingEdges.ts) does this for buildings: convex corner tiles that sit on a staircase wall (two
+`BuildingEdges` (src/game/BuildingEdges.ts) smooths buildings' staircase walls: convex corner tiles that sit on a staircase wall (two
 or more 1-tile steps in the same direction; real corners and notches don't qualify) lose the half facing the corner, giving a
 45° outline. The 3/4 view is then redone per pixel column around them (16 px above a column's southern edge = lower facade,
 next 16 = upper facade, rest roof), so facades slide along the diagonal, with a dark eave line along the cut. Per-chunk canvas
@@ -208,28 +199,7 @@ Splitter islands (parked: `SPLITTER_ISLANDS_ENABLED` is false in fetch-map becau
 (`junction=circular|roundabout` ways forming a loop) gets a pointed paving polygon in the middle of its arm just outside the ring
 (`ISLAND_*` constants in fetch-map; arms of one street within `ISLAND_MERGE_PX`, e.g. the two legs of a split one-way street, share one).
 The overlay carves them out of the road coverage after the gap closing (so the curb runs along them), `ShapeIndex.inIsland` makes them
-paving for physics, and markings are not painted on them. `RoadEdges` still smooths the tile roads that are left (near 45° corner tiles).
-
-`GroundShapes` (src/game/GroundShapes.ts) draws the grass/paving/water boundary from the OSM outlines (layer `areashapes`: one polygon per
-ring, `group` = the OSM element, even-odd) instead of the tile staircase: per chunk the polygons are scanline-rasterised, and in tiles where
-two of the three kinds meet each pixel takes the kind the polygons say (water over grass over paving), but only a kind a neighbouring tile
-has and only within `BAND` px of it, so tile-level decisions not from the polygons (carved sidewalks, bridge decks) survive. Tiles with
-water are redrawn whole, with the stone quay edge and its shadow along north-facing shores. Per-chunk canvas at depth 0.26.
-`fetch-map` also tidies the data: building outlines lose 1-tile spikes and gain 1-tile dents fill-ins, tiny road components are
-removed, and small asphalt patches inside cobble squares become cobble.
-
-`VectorOverlay` (src/game/VectorOverlay.ts) draws roads and bike lanes that run at an angle to the grid as vectors. Tiles can only make a
-staircase of them, so fetch-map splits every road and bike way (after straightening; `splitOblique`) into axis-aligned runs, painted as
-tiles, and oblique runs (more than 3° off an axis; never on bridges; axis stretches under `MIN_AXIS_ROAD_RUN_TILES` next to an oblique run
-join it). Oblique runs are written as centreline polylines with `widthPx` to the `roadshapes` layer (`kind` asphalt/cobble; keys
-`road:way/ID#n`, rule `road.vector`; `flatStart`/`flatEnd` where the street continues as another surface) and the `lanes` layer
-(`lane:way/ID#n`, rule `bikelane.vector`). Their cells are still painted into `ground` (so all later generator steps see a road, trees and
-lamps stay off), but the emitted tile is the paving/grass that was underneath (`vecRoad`, `laneVector`). Each chunk strokes the shapes per
-pixel (depth 0.27) over open ground only, with a curb on edges that don't meet a road tile or another shape; asphalt wins over cobble over
-lane. Physics asks the same `ShapeIndex` (src/game/ShapeIndex.ts): `TrackMap.surfaceAt` (asphalt/cobble on a shape), `bikeLaneAt`; zebra
-clipping (`RoadMarkings`), `snapZebra` and the generator's marking clipping test it too. A cobble street never overwrites asphalt cells (it
-stops flush against the road). This is the pattern for other oblique features (grass/paving/water boundaries): emit geometry, rasterise at
-pixel resolution in the game. `RoadEdges` still smooths what is left (tile roads near 45° corner tiles).
+paving for physics, and markings are not painted on them.
 
 `TramNetwork` draws rails per chunk into a CanvasTexture with Bresenham lines (offset ±gauge/2 from the
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene
