@@ -73,7 +73,7 @@ export class VectorOverlay {
   }
 
   /** Strokes the shapes inside the chunk; returns undefined when it has none. */
-  drawChunk(key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
+  drawChunk(key: string, x0: number, y0: number, w: number, h: number, water?: Uint8Array): Phaser.GameObjects.Image | undefined {
     const pm = MARGIN;
     const pw = w + 2 * pm;
     const ph = h + 2 * pm;
@@ -129,8 +129,27 @@ export class VectorOverlay {
       for (let py = 0; py < ph; py++)
         for (let px = 0; px < pw; px++) {
           const i = py * pw + px;
-          if (close[i] && cover[i] < level && classOf(x0 - pm + px, y0 - pm + py) === 0) cover[i] = level;
+          if (!close[i] || cover[i] >= level) continue;
+          const k = classOf(x0 - pm + px, y0 - pm + py);
+          if (k === 0) cover[i] = level;
+          else if (k === 3) {
+            // A sliver of water left between a deck and the street it meets becomes deck.
+            cover[i] = level;
+            deck[i] = 1;
+          }
         }
+    }
+
+    // A street's footprint over water next to a deck (the wedge where the street's clipped end and the deck's meet) joins the deck, so no water shows through.
+    for (let pass = 0; pass < 8; pass++) {
+      const grow: number[] = [];
+      for (let py = 1; py < ph - 1; py++)
+        for (let px = 1; px < pw - 1; px++) {
+          const i = py * pw + px;
+          if (!cover[i] || deck[i] || cover[i] === 1 || classOf(x0 - pm + px, y0 - pm + py) !== 3) continue;
+          if (deck[i - 1] || deck[i + 1] || deck[i - pw] || deck[i + pw]) grow.push(i);
+        }
+      for (const i of grow) deck[i] = 1;
     }
 
     // Splitter islands are carved out of the roads (after the closing, so it doesn't fill them back in); the paving underneath shows.
@@ -157,14 +176,16 @@ export class VectorOverlay {
         const i = (y + pm) * pw + x + pm;
         const level = cover[i];
         const tileClass = classOf(x0 + x, y0 + y);
-        if (!level || (tileClass !== 0 && !(tileClass === 3 && deck[i]))) continue;
+        // A water tile can hold shore pixels the outlines call land: roads cover those too (the paving would show between a deck and the street).
+        const shore = tileClass === 3 && !deck[i] && !!water && !water[y * w + x] && level > 1;
+        if (!level || (tileClass !== 0 && !(tileClass === 3 && deck[i]) && !shore)) continue;
         if (level === 1 && tileClass !== 3) continue; // a walkway is only drawn where it spans water: on land it is the paving already there
         const e = edge[i];
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
         const surface = this.texel(COVER[level - 1].base + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
         // Over water the edge is a railing (lit top rail, dark rail, shadow on the deck), as on the tile bridges; elsewhere a curb.
-        const edgeProfile = tileClass === 3 ? RAIL : profile;
+        const edgeProfile = tileClass === 3 && !shore ? RAIL : profile;
         data[y * w + x] = band > CURB_DEPTH ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
         drawn++;
       }

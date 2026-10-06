@@ -402,7 +402,7 @@ export class TrackMap {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
     }
-    const laneEdges = this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    const laneEdges = this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE, this.groundShapes.waterMask(x0, y0, w * TILE_SIZE, h * TILE_SIZE));
     if (laneEdges) {
       chunk.objects.push(laneEdges);
       chunk.textures.push(`vector-${cx}-${cy}`);

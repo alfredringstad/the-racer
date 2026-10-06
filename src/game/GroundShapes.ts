@@ -140,6 +140,14 @@ export class GroundShapes {
     return any ? mask : undefined;
   }
 
+  /** Which pixels of the rectangle the water outlines cover (1 = water), for drawing roads on shore pixels of water tiles. */
+  waterMask(x0: number, y0: number, w: number, h: number): Uint8Array | undefined {
+    const mask = this.rasterise(x0, y0, w, h);
+    if (!mask) return undefined;
+    for (let i = 0; i < mask.length; i++) mask[i] = (mask[i] >> 1) & 1;
+    return mask;
+  }
+
   /** Redraws the grass/paving/water boundary tiles inside the chunk; returns undefined when there are none. */
   drawChunk(key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
     const c0 = x0 / TILE_SIZE;
