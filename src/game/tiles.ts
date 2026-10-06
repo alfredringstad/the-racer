@@ -108,8 +108,10 @@ export const BUILDING_STYLES = ['residential', 'church', 'civic', 'industrial', 
 export type BuildingStyle = (typeof BUILDING_STYLES)[number];
 
 /** Ground-floor facades: one per building style plus storefronts placed from POIs. */
-export const FACADES = [...BUILDING_STYLES, 'restaurant', 'cafe', 'bar', 'shop'] as const;
+export const FACADES = [...BUILDING_STYLES, 'restaurant', 'cafe', 'bar', 'shop', 'plain'] as const;
 export type Facade = (typeof FACADES)[number];
+/** The facades that are shopfronts (they glow at night). `plain` is a house front without a door: doors come from mapped entrances. */
+export const STOREFRONTS: readonly Facade[] = ['restaurant', 'cafe', 'bar', 'shop'];
 
 /** Roof tiles with a ridge cap, a chimney or a skylight on them: breaks up the big flat roofs of block-sized buildings. */
 export const ROOF_DETAILS = ['ridge', 'chimney', 'skylight'] as const;

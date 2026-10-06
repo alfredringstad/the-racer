@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
-import { BUILDING_STYLES, buildingTile, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
+import { BUILDING_STYLES, buildingTile, FACADES, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
@@ -177,7 +177,7 @@ export class TrackMap {
     const windowGids = new Set<number>();
     for (let id = 0; id < TILE_COUNT; id++) {
       const bt = buildingTile(id);
-      if (bt?.part === 'lower' && bt.index >= BUILDING_STYLES.length) shopGids.add(id + this.firstgid);
+      if (bt?.part === 'lower' && STOREFRONTS.includes(FACADES[bt.index])) shopGids.add(id + this.firstgid);
       else if ((bt?.part === 'upper' || bt?.part === 'mid') && BUILDING_STYLES[bt.index] !== 'church') windowGids.add(id + this.firstgid);
     }
     for (const id of LIB_GLASS) windowGids.add(id + this.firstgid);

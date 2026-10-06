@@ -7,6 +7,8 @@ import { prop, type TiledMap } from './TrackMap';
 interface Plate {
   x: number;
   y: number;
+  /** Centre of the plate across its tile, px. */
+  ax: number;
   text: string;
   street: string;
 }
@@ -27,7 +29,7 @@ export class AddressPlates {
   constructor(map: TiledMap) {
     for (const o of map.layers.find((l) => l.name === 'plates')?.objects ?? []) {
       const text = prop<string>(o.properties, 'text');
-      if (text) this.plates.push({ x: o.x, y: o.y, text, street: prop<string>(o.properties, 'street') ?? '' });
+      if (text) this.plates.push({ x: o.x, y: o.y, ax: prop<number>(o.properties, 'ax') ?? TILE_SIZE / 2, text, street: prop<string>(o.properties, 'street') ?? '' });
     }
   }
 
@@ -38,7 +40,7 @@ export class AddressPlates {
     const ctx = tex.context;
     for (const p of here) {
       const plateW = p.text.length * (GLYPH_W + 1) + 1; // glyphs, gaps between them, and the border
-      const left = p.x - x0 + Math.floor((TILE_SIZE - plateW) / 2);
+      const left = p.x - x0 + Math.max(0, Math.min(TILE_SIZE - plateW, Math.round(p.ax - plateW / 2)));
       const top = p.y - y0 + 1;
       ctx.fillStyle = hex(PALETTE.ink);
       ctx.fillRect(left, top, plateW, GLYPH_H + 2);

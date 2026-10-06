@@ -442,7 +442,7 @@ function roofSlope(t: TileCtx, kind: RoofSlope) {
 /** The wall colours of a style or facade that a wall tint replaces: [base, dark], or undefined when the art has no such wall (glass, timber, landmarks). */
 function wallColours(s: Facade): [number, number] | undefined {
   switch (s) {
-    case 'residential': case 'restaurant': case 'cafe': case 'shop': return [P.wall, P.wallDark];
+    case 'residential': case 'plain': case 'restaurant': case 'cafe': case 'shop': return [P.wall, P.wallDark];
     case 'church': case 'civic': return [P.stone, P.stoneDark];
     case 'industrial': return [P.brick, P.brickDark];
     default: return undefined;
@@ -552,6 +552,14 @@ function awning(t: TileCtx, a: number, b: number) {
 /** Lower facade: street level, where doors and storefronts go. */
 function wallLower(t: TileCtx, facade: Facade) {
   switch (facade) {
+    case 'plain': // a house front without a door: two ground-floor windows
+      t.rect(0, 0, S16, S16, P.wall);
+      for (const wx of [2, 9]) {
+        t.rect(wx, 4, 5, 6, P.wallDark);
+        t.rect(wx + 1, 5, 3, 4, P.window);
+        t.px(wx + 1, 5, P.carGlass);
+      }
+      break;
     case 'residential':
       t.rect(0, 0, S16, S16, P.wall);
       t.rect(2, 3, 5, 6, P.wallDark);

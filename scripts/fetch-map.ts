@@ -1228,6 +1228,32 @@ function buildMap(cache: Cache) {
       }
     }
   }
+  // Entrances (extras cache): each one on a south-facing facade gets its door on the nearest street-level tile. Houses are drawn without a
+  // door otherwise (`plain` fronts), except for a share of tiles (DOOR_SHARE) on buildings with no mapped door, so none looks door-less.
+  const entranceAt = new Map<number, { tags: Record<string, string>; id: number }[]>(); // tile index -> entrances
+  const doorBuildings = new Set<number>();
+  {
+    let seen = 0;
+    for (const e of cache.extras?.elements ?? []) {
+      if (e.type !== 'node' || !e.tags?.entrance) continue;
+      seen++;
+      const [x, y] = toTile(e);
+      let best: { c: number; r: number; d: number } | undefined;
+      for (let r = Math.floor(y) - 2; r <= Math.floor(y) + 1; r++)
+        for (let c = Math.floor(x) - 1; c <= Math.floor(x) + 1; c++) {
+          if (!isStreetFacade(c, r)) continue;
+          const d = Math.hypot(x - Math.max(c, Math.min(c + 1, x)), y - (r + 1)); // to the tile's south edge
+          if (d <= ENTRANCE_REACH_TILES && (!best || d < best.d)) best = { c, r, d };
+        }
+      if (!best) continue;
+      const k = best.r * cols + best.c;
+      entranceAt.set(k, [...(entranceAt.get(k) ?? []), { tags: e.tags, id: e.id }]);
+      doorBuildings.add(buildingAt.get(best.c, best.r)!);
+    }
+    console.log(`Entrances: ${seen} in the data, ${entranceAt.size} door tiles on south facades (${doorBuildings.size} buildings)`);
+  }
+  const hasDoor = (c: number, r: number) => entranceAt.has(r * cols + c) || (!doorBuildings.has(buildingAt.get(c, r)!) && hash(c, r, 29) < DOOR_SHARE);
+
   // Steeples: on the roof tile nearest each church's centre.
   let churches = 0;
   buildings.forEach((b, id) => {
@@ -1501,7 +1527,7 @@ function buildMap(cache: Cache) {
         if (style === 'stadsbibliotek') id = libraryTileAt(c, r);
         else {
           const f = facadeOf(c, r);
-          if (f.k === 0) id = lowerWallId(facadeAt.get(c, r) ?? style, owner?.wallTint);
+          if (f.k === 0) id = lowerWallId(facadeAt.get(c, r) ?? (style === 'residential' && !hasDoor(c, r) ? 'plain' : style), owner?.wallTint);
           else if (f.k === f.rows - 1) id = upperWallId(style, owner?.wallTint);
           else if (f.k < f.rows) id = midWallId(style, owner?.wallTint);
           else {
@@ -1578,8 +1604,25 @@ function buildMap(cache: Cache) {
       const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
       return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
     };
+    // At mapped entrances first: the plate goes above the door, on the tile the door is on.
+    const plated = new Set<number>(); // buildings that have an entrance plate
+    const platedTiles = new Set<number>();
+    for (const [k, entrances] of entranceAt) {
+      const [c, r] = [k % cols, Math.floor(k / cols)];
+      const id = buildingAt.get(c, r)!;
+      for (const e of entrances) {
+        const text = plateText(e.tags['addr:housenumber']);
+        if (!text || !e.tags['addr:street'] || platedTiles.has(k) || ['church', 'stadsbibliotek', 'strykjarnet', 'strykbradan'].includes(buildings[id].style)) continue;
+        platedTiles.add(k);
+        plated.add(id);
+        const doorRight = buildings[id].style === 'residential' && !facadeAt.get(c, r); // the house front's door is at the right of the tile
+        plates.push({ key: `plate:node/${e.id}`, text, street: e.tags['addr:street'], x: c * TILE_SIZE, y: r * TILE_SIZE, ax: doorRight ? 12 : 8, osm: `node/${e.id}` });
+      }
+    }
+    const entrancePlates = plates.length;
     let skipped = 0;
     buildings.forEach((b, id) => {
+      if (plated.has(id)) return;
       const tags = b.el.tags;
       const text = plateText(tags?.['addr:housenumber']);
       if (!text || !tags?.['addr:street'] || ['church', 'stadsbibliotek', 'strykjarnet', 'strykbradan'].includes(b.style)) return;
@@ -1594,9 +1637,9 @@ function buildMap(cache: Cache) {
         if (d <= PLATE_REACH_TILES * TILE_SIZE && (!best || d < best.d)) best = { c, r, d };
       }
       if (!best) return void skipped++;
-      plates.push({ key: `plate:${b.el.type}/${b.el.id}`, text, street: tags['addr:street'], x: best.c * TILE_SIZE, y: best.r * TILE_SIZE, osm: `${b.el.type}/${b.el.id}` });
+      plates.push({ key: `plate:${b.el.type}/${b.el.id}`, text, street: tags['addr:street'], x: best.c * TILE_SIZE, y: best.r * TILE_SIZE, ax: 8, osm: `${b.el.type}/${b.el.id}` });
     });
-    console.log(`House-number plates: ${plates.length} placed, ${skipped} with no facade near their street`);
+    console.log(`House-number plates: ${plates.length} placed (${entrancePlates} at entrances), ${skipped} buildings with no facade near their street`);
   }
 
   const tram = {
@@ -2314,6 +2357,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             { name: 'rule', type: 'string', value: 'plate.housenumber' },
             { name: 'osm', type: 'string', value: p.osm },
             { name: 'text', type: 'string', value: p.text },
+            { name: 'ax', type: 'int', value: p.ax },
             { name: 'street', type: 'string', value: p.street },
           ],
         })),
@@ -2406,8 +2450,15 @@ interface HousePlate {
   /** Top-left of the facade tile, px. */
   x: number;
   y: number;
+  /** Where the plate is centred across the tile, px (above the door when there is one). */
+  ax: number;
   osm: string;
 }
+
+/** An entrance node belongs to a facade tile if it lies within this many tiles of the tile's south edge. */
+const ENTRANCE_REACH_TILES = 0.9;
+/** Share of street-level tiles of a house with no mapped entrance that get a door anyway. */
+const DOOR_SHARE = 0.22;
 
 /** A plate is put on a facade within this many tiles of the street it names. */
 const PLATE_REACH_TILES = 20;
@@ -2443,7 +2494,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
       if (bt.tint) return WALL_TINT_COLOURS[WALL_TINTS[bt.tint]].base;
       if (bt.part === 'upper' || bt.part === 'mid') return roofColour[BUILDING_STYLES[bt.index]];
       const f = FACADES[bt.index];
-      return storefront[f] ?? roofColour[f as BuildingStyle];
+      return storefront[f] ?? roofColour[f as BuildingStyle] ?? PALETTE.wall;
     }
     const s = surfaceOfTileId(id);
     if (id >= T.PLATFORM && id < T.PLATFORM + 16) return PALETTE.gold;

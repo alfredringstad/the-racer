@@ -79,10 +79,13 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   tiles from the end of the mid-storey tiles, every roof tint included). The ridge runs along the roof's longer side, through the middle of each tile's own run across it
   (L-shaped roofs get a ridge per wing); hipped ridges end in a lit and a shaded tile; a skillion's high edge is a ridge. Flat roofs use the commercial gravel roof.
   Shading is a blend over the tinted style roof (gen-placeholders `roofSlope`). Pitched roofs get no chimney/ridge detail tiles. `BuildingEdges` keeps a roof tile's own piece.
-- House-number plates: buildings with `addr:housenumber` + `addr:street` get one plate (layer `plates`, point at the top-left of the facade tile, props `text`,
-  `street`, rule `plate.housenumber`, key `plate:way/ID`) on the street-level facade tile nearest the named street (`PLATE_REACH_TILES`; not at a corner, not on a storefront,
-  not churches or landmarks). Street geometry comes from all `streetShapes`, including ones just off the map. About 100 of the ~230 addressed buildings get one; the rest have no
-  south-facing facade near their street. `AddressPlates` (src/game/AddressPlates.ts, a chunk decorator in RaceScene) draws a blue plate with the 3×5 font glyphs into a canvas per chunk at depth 0.35.
+- Entrances (`cache.extras`, `entrance=*` nodes): each one within `ENTRANCE_REACH_TILES` of a south-facing street-level tile gives that tile a door (`entranceAt`); about 50 of the 287 are on
+  south walls, the rest are hidden by the 3/4 view. Houses use the `plain` lower facade (windows only) unless the tile has an entrance, or the building has none mapped and the tile hashes
+  into `DOOR_SHARE`. Other styles keep their own doors. `STOREFRONTS` (tiles.ts) lists the shopfront facades (night glow).
+- House-number plates: entrances with `addr:housenumber` + `addr:street` get a plate above their door (key `plate:node/ID`, `ax` = where across the tile it is centred); buildings without a plated
+  entrance get one from their own `addr:*` tags on the street-level facade tile nearest the named street (`PLATE_REACH_TILES`; not at a corner, not on a storefront,
+  not churches or landmarks; key `plate:way/ID`). Layer `plates`, point at the top-left of the facade tile, props `text`, `street`, `ax`, rule `plate.housenumber`. Street geometry comes from all `streetShapes`, including ones just off the map.
+  `AddressPlates` (src/game/AddressPlates.ts, a chunk decorator in RaceScene) draws a blue plate with the 3×5 font glyphs into a canvas per chunk at depth 0.35.
 - Named shops (`src/game/shops.ts`, `SHOPS`): 15 fictional shops along Drottninggatan, each standing in for a real one (its `osm` node sets the spot and the kind of shop; the name and icon are invented). The street runs north–south, so shop fronts face
   east/west and the 3/4 view never shows them; each shop is a decor strip (tileset rows 10–13, `T.SHOP + slot * SHOP_SPAN_MAX + part`)
   along the roof edge facing the street: striped awning plus a sign board with an icon (`SHOP_ICONS`) and the name in the 3×5 font, rotated. `facing` is the
