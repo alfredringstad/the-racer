@@ -439,6 +439,18 @@ function roofSlope(t: TileCtx, kind: RoofSlope) {
   }
 }
 
+/** Unpaved ground: beige with darker and lighter pebbles, tileable. */
+function gravel(t: TileCtx) {
+  t.rect(0, 0, S16, S16, P.gravel);
+  for (let y = 0; y < S16; y++)
+    for (let x = 0; x < S16; x++) {
+      const h = hash(x, y, 151);
+      if (h < 0.12) t.px(x, y, P.gravelDark);
+      else if (h > 0.9) t.px(x, y, P.gravelLight);
+      else if (h > 0.84 && hash(x + 1, y, 151) > 0.84) t.px(x, y, P.gravelLight); // a pair of pebbles side by side
+    }
+}
+
 /** The wall colours of a style or facade that a wall tint replaces: [base, dark], or undefined when the art has no such wall (glass, timber, landmarks). */
 function wallColours(s: Facade): [number, number] | undefined {
   switch (s) {
@@ -932,6 +944,7 @@ function drawTileset(): Img {
   const img = new Img(TILESET_COLUMNS * S16, TILESET_ROWS * S16);
   const at = (id: number) => new TileCtx(img, (id % TILESET_COLUMNS) * S16, Math.floor(id / TILESET_COLUMNS) * S16);
 
+  gravel(at(T.GRAVEL));
   grass(at(T.GRASS), 1);
   const flowers = at(T.GRASS_FLOWERS);
   grass(flowers, 2);

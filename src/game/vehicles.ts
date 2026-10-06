@@ -148,6 +148,7 @@ export const BIKE: VehicleSpec = {
     asphalt: { maxSpeed: 120 },
     paving: { maxSpeed: 112, accel: 0.95, drag: 0.4 },
     cobble: { maxSpeed: 80, accel: 0.7, drag: 0.9, rumble: 1 },
+    gravel: { maxSpeed: 90, accel: 0.8, drag: 1, rumble: 0.7 },
     grass: { maxSpeed: 45, accel: 0.45, drag: 2.2 },
   },
   crashImpact: 70,
@@ -182,6 +183,7 @@ export const BUS: VehicleSpec = {
   surfaces: {
     asphalt: { maxSpeed: 145 },
     cobble: { maxSpeed: 120, rumble: 0.9 },
+    gravel: { maxSpeed: 105, rumble: 0.6 },
     paving: { maxSpeed: 100, rumble: 0.5 },
   },
 };
@@ -236,6 +238,7 @@ export const SCOOTER: VehicleSpec = {
     asphalt: { maxSpeed: 100 },
     paving: { maxSpeed: 100, accel: 1, drag: 0.4 },
     cobble: { maxSpeed: 55, accel: 0.6, drag: 1.2, rumble: 1.5 },
+    gravel: { maxSpeed: 60, accel: 0.7, drag: 1.4, rumble: 1.3 },
     grass: { maxSpeed: 30, accel: 0.3, drag: 3, rumble: 1.2 },
   },
   crashImpact: 50,

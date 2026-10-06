@@ -9,6 +9,9 @@ export const PALETTE = {
 
   asphalt: 0x6b6d7a,
   asphaltDark: 0x5a5b68,
+  gravel: 0xcdbf9f, // unpaved paths and roads
+  gravelDark: 0xa99a7a,
+  gravelLight: 0xe2d6bb,
   bikeLane: 0x7d6a74, // asphalt with a warm tint
   bikeLaneDark: 0x6b5963,
   curb: 0xd9d2bf,

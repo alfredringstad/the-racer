@@ -117,6 +117,10 @@ const ISLAND_MERGE_PX = 100;
 const ISLAND_GAP_PX = 2;
 const ISLAND_LENGTH_PX = 52;
 const ISLAND_WIDTH_PX = 16;
+/** Unpaved paths: width (m) when OSM gives none, and the tile range it is clamped to. */
+const GRAVEL_PATH_M = 3;
+const GRAVEL_MIN_TILES = 1.25;
+const GRAVEL_MAX_TILES = 3;
 /** Pedestrian refuges (`crossing:island=yes`): two pieces in the middle of the road, one either side of the crossing's gap; px. */
 const REFUGE_GAP_HALF_PX = 13;
 const REFUGE_LENGTH_PX = 26;
@@ -177,7 +181,7 @@ export interface VectorRoad {
   endNormal?: Vec;
   key: string;
   osm: string;
-  kind: 'asphalt' | 'cobble' | 'walkway';
+  kind: 'asphalt' | 'cobble' | 'walkway' | 'gravel';
   highway: string;
   points: Vec[];
   widthPx: number;
@@ -802,7 +806,7 @@ function buildMap(cache: Cache) {
         roadStroked.set(c, r, true);
         if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
       }, caps);
-      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind: UNPAVED.has(t.surface ?? '') && !vectorBridge ? 'gravel' : kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
 
@@ -1079,6 +1083,31 @@ function buildMap(cache: Cache) {
     }
   });
   console.log(`Bike lanes: ${lanes.length} drawn as vectors, ${passageTiles} building tiles opened as passages`);
+
+  // Unpaved footways and paths (surface gravel, compacted, dirt...: mostly park paths) are gravel strips over the open ground they cross; they change nothing in
+  // `ground`. Unpaved roads (service streets and the like) are already road shapes above, drawn as gravel instead of asphalt. Bike ways keep their lane look.
+  const gravelWays = els.filter(
+    (w): w is OsmWay =>
+      w.type === 'way' && ['footway', 'path', 'bridleway', 'track'].includes(w.tags?.highway ?? '') && UNPAVED.has(w.tags?.surface ?? '') && !isBikeWay(w) &&
+      !tag(w, 'bridge') && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w) && tag(w, 'access') !== 'private',
+  );
+  const gravelLines = straightenLines(gravelWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
+  gravelWays.forEach((w, i) => {
+    const line = gravelLines[i];
+    if (!line.some(([x, y]) => x >= 0 && y >= 0 && x <= cols && y <= rows)) return;
+    const width = Math.min(GRAVEL_MAX_TILES, Math.max(GRAVEL_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || GRAVEL_PATH_M) / METRES_PER_TILE));
+    vectorRoads.push({
+      flatStart: true,
+      flatEnd: true,
+      key: `gravel:way/${w.id}#${vectorRoads.length}`,
+      osm: `way/${w.id}`,
+      kind: 'gravel',
+      highway: w.tags!.highway,
+      widthPx: Math.round(width * TILE_SIZE * 10) / 10,
+      points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+    });
+  });
+  console.log(`Unpaved: ${vectorRoads.filter((r) => r.kind === 'gravel').length} gravel shapes (${gravelWays.length} paths, the rest roads)`);
 
   // Pedestrian bridges (footways and plain paths with `bridge`, not already drawn as bike lanes): the sidewalks beside road bridges and the
   // footbridges, as vector walkway decks drawn over the water with railings.

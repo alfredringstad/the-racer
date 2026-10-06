@@ -51,7 +51,7 @@ const BARK_COOLDOWN = 4;
 const REBEL_SHARE = 0.12;
 
 /** People are happy on these (platforms count as paving); roads only at zebra crossings. */
-const WALKABLE = new Set<Surface>(['paving', 'cobble', 'grass']);
+const WALKABLE = new Set<Surface>(['paving', 'cobble', 'gravel', 'grass']);
 
 type Pt = { x: number; y: number };
 type State = 'walk' | 'idle' | 'wait' | 'board' | 'dodge' | 'down' | 'cross' | 'follow' | 'sniff' | 'signal';

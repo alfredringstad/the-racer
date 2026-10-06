@@ -8,7 +8,7 @@ import { GRASS, WATER, type GroundData } from './GroundShapes';
  *
  * Inputs: the tile grid (class of each tile), the shapes (roads, lanes, walkways, squares, car parks) and the water
  * outlines. Rules, in order:
- *  1. Cover: every shape stamps its level on the pixels it covers (walkway < lane < cobble < asphalt; the highest wins).
+ *  1. Cover: every shape stamps its level on the pixels it covers (walkway < gravel < lane < cobble < asphalt; the highest wins).
  *  2. Closing: narrow concave gaps between roads (cobble and asphalt) are filled, which rounds junction corners.
  *  3. Decks: a bridge shape's pixels are `deck`. Over water, only a deck is drawn; a pixel of a water tile that the
  *     outlines call land is `shore` and counts as land. Street pixels over water beside a deck join the deck.
@@ -27,6 +27,7 @@ export const MARGIN = 2 * CLOSE_RADIUS + CURB_DEPTH + 2;
 /** What covers a pixel: 0 nothing, otherwise the index (+1) into COVER. */
 export const COVER = [
   { kind: 'walkway', surface: 'paving' },
+  { kind: 'gravel', surface: 'gravel' },
   { kind: 'lane', surface: 'asphalt' },
   { kind: 'cobble', surface: 'cobble' },
   { kind: 'asphalt', surface: 'asphalt' },
@@ -128,7 +129,7 @@ export class SurfaceFields {
     const classOf = (wx: number, wy: number) => cls[(Math.floor(wy / TILE_SIZE) - tr0) * tcols + Math.floor(wx / TILE_SIZE) - tc0];
 
     // 2. Close narrow concave gaps between roads (not lanes): open ground, and water (a sliver of water between a deck and its street becomes deck).
-    for (const level of [3, 4]) {
+    for (const level of [4, 5]) {
       const close = closeGaps(cover, level, pw, ph, CLOSE_RADIUS);
       for (let py = 0; py < ph; py++)
         for (let px = 0; px < pw; px++) {

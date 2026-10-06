@@ -26,6 +26,7 @@ export function withRails(s: SurfaceParams, gripMul: number): SurfaceParams {
 export const SURFACES: Record<Surface, SurfaceParams> = {
   asphalt: { solid: false, grip: 11, drag: 0.35, accel: 1.0, maxSpeed: 190, rumble: 0, label: 'ASPHALT' },
   cobble: { solid: false, grip: 6.5, drag: 0.6, accel: 0.85, maxSpeed: 150, rumble: 0.5, label: 'COBBLESTONE' },
+  gravel: { solid: false, grip: 5, drag: 0.9, accel: 0.8, maxSpeed: 140, rumble: 0.45, label: 'GRAVEL' },
   paving: { solid: false, grip: 8, drag: 1.0, accel: 0.75, maxSpeed: 120, rumble: 0.25, label: 'SIDEWALK' },
   grass: { solid: false, grip: 3, drag: 1.6, accel: 0.55, maxSpeed: 85, rumble: 0.6, label: 'GRASS' },
   water: { ...SOLID, label: 'WATER' },

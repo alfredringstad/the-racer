@@ -42,6 +42,7 @@ export const T = {
   STOP_SIGN: 12, // decor, tram stop sign; not solid
   STATUE: 13, // decor, bronze statue on a plinth (Moa Martinsson); solid
   GULL_OLLE: 14, // decor on the Rådhuset roof, the golden statue Gull-Olle
+  GRAVEL: 15, // texture of unpaved paths and roads (drawn by VectorOverlay, never placed as a map tile)
   ROAD_ASPHALT: 16,
   ROAD_COBBLE: 32,
   ROAD_ASPHALT_DIAG: 48,
@@ -208,7 +209,7 @@ export function buildingTile(id: number): BuildingTile | undefined {
   return undefined;
 }
 
-export type Surface = 'grass' | 'paving' | 'asphalt' | 'cobble' | 'water' | 'building' | 'tree';
+export type Surface = 'grass' | 'paving' | 'asphalt' | 'cobble' | 'gravel' | 'water' | 'building' | 'tree';
 
 const inRange = (id: number, start: number, count: number) => id >= start && id < start + count;
 

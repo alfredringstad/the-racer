@@ -11,8 +11,9 @@ import { CURB_DEPTH, DRAWN, LEVEL, MARGIN, OVER_WATER, ROAD_TILE, distance, type
  * What is covered and drawn is decided in `SurfaceField`, which physics (`TrackMap.surfaceAt`) reads too; this class only paints it.
  */
 
-/** Base tile of each cover kind (same order as COVER in SurfaceField): its row 14 holds the curb texels, row 15 the surface texture. */
-const BASES = [T.PAVING - 15, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT];
+/** Base tile of each cover kind (same order as COVER in SurfaceField): its row 14 holds the curb texels, row 15 the surface texture. Gravel has its own texture tile and no curb. */
+const BASES = [T.PAVING - 15, undefined, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT];
+const GRAVEL_LEVEL = 2;
 
 export class VectorOverlay {
   private readonly pixels: Uint8ClampedArray;
@@ -45,7 +46,9 @@ export class VectorOverlay {
     for (let i = 0; i < unpaved.length; i++) unpaved[i] = field[i] & (LEVEL | ROAD_TILE) ? 0 : 1;
     // Curb band by distance to the nearest unpaved pixel (3-4 chamfer: 3 per step, 4 diagonal; ≤ 4 is 1 px, ≤ 8 is 2 px, ≤ 12 is 3 px).
     const edge = distance(unpaved, pw, ph);
-    const profiles = BASES.map((base) => [this.texel(base + 14, 8, 0), this.texel(base + 14, 8, 1), this.texel(base + 14, 8, 2)]);
+    // Gravel has no curb: its edge is a ragged, darker rim of the same pebbles.
+    const gravelEdge = [0.4, 0.2, 0.07].map((t) => mix(abgr(PALETTE.gravelDark), INK, t));
+    const profiles = BASES.map((base) => (base === undefined ? gravelEdge : [this.texel(base + 14, 8, 0), this.texel(base + 14, 8, 1), this.texel(base + 14, 8, 2)]));
     const data = new Uint32Array(w * h);
     let drawn = 0;
     for (let y = 0; y < h; y++)
@@ -55,7 +58,7 @@ export class VectorOverlay {
         const level = v & LEVEL;
         const e = edge[(y + MARGIN) * pw + x + MARGIN];
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
-        const surface = this.texel(BASES[level - 1] + 15, (x0 + x) & 15, (y0 + y) & 15);
+        const surface = this.texel(level === GRAVEL_LEVEL ? T.GRAVEL : BASES[level - 1]! + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
         // Over water the edge is a railing (lit top rail, dark rail, shadow on the deck), as on the tile bridges; elsewhere a curb.
         const edgeProfile = v & OVER_WATER ? RAIL : profile;
@@ -74,6 +77,8 @@ export class VectorOverlay {
 }
 
 const abgr = (hex: number) => (255 << 24) | ((hex & 0xff) << 16) | (hex & 0xff00) | ((hex >> 16) & 0xff);
+/** Edge colour of gravel, 0xAABBGGRR (the palette's ink). */
+const INK = abgr(PALETTE.ink);
 /** Bridge railing bands, outermost first. */
 const RAIL = [abgr(PALETTE.railDark), abgr(PALETTE.ink), abgr(PALETTE.shadow)];
 

@@ -83,7 +83,7 @@ const DESPAWN_DIST = 950;
 const LIFETIME = 90; // seconds
 const MIN_GAP = 90;
 const PICKUP_RADIUS = 13;
-const SPAWN_SURFACES: readonly Surface[] = ['asphalt', 'cobble', 'paving'];
+const SPAWN_SURFACES: readonly Surface[] = ['asphalt', 'cobble', 'gravel', 'paving'];
 const HUD_BAR = 28;
 const HUD_ROW = 15;
 

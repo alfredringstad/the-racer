@@ -31,7 +31,7 @@ const COIN_CLEARANCE = 2;
 const SPREAD_RADIUS = 900;
 const MIN_COIN_GAP = 90;
 const MIN_GATE_GAP = 60;
-const COIN_SURFACES: readonly Surface[] = ['asphalt', 'cobble', 'paving'];
+const COIN_SURFACES: readonly Surface[] = ['asphalt', 'cobble', 'gravel', 'paving'];
 /** Spin frames of the coin sprite: apparent widths in px. */
 const COIN_FRAMES = [8, 6, 2, 6];
 const COIN_SIZE = 8;
