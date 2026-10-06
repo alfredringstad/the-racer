@@ -153,3 +153,47 @@ export function facadeRows(tags: Tags, maxDepth: number): number {
   const want = storeys === undefined ? (tags?.building === 'apartments' ? 3 : 2) : storeys <= 2 ? 2 : storeys <= 4 ? 3 : storeys <= 6 ? 4 : 5;
   return Math.min(want, MAX_FACADE_ROWS, Math.max(2, maxDepth - 1));
 }
+
+// ---------------------------------------------------------------------------
+// Roof shape
+// ---------------------------------------------------------------------------
+
+export type RoofShape = 'flat' | 'gabled' | 'hipped' | 'skillion';
+
+export interface RoofLook {
+  /** Undefined = the style's plain roof texture. */
+  shape?: RoofShape;
+  /** Pitched roof with dormer windows on the shaded slope. */
+  dormers: boolean;
+}
+
+const SHAPES: Record<string, RoofShape | undefined> = {
+  flat: 'flat', gabled: 'gabled', gambrel: 'gabled', saltbox: 'gabled', hipped: 'hipped', pyramidal: 'hipped', 'half-hipped': 'hipped',
+  hip: 'hipped', skillion: 'skillion', lean_to: 'skillion',
+};
+
+/** Share of untagged houses narrow enough for a pitched roof that get one (the rest keep the plain texture); gable, hip. */
+const DEFAULT_GABLED = 0.6;
+const DEFAULT_HIPPED = 0.1;
+/** A footprint deeper than this (tiles) is a block, not a house with a pitched roof. */
+const MAX_PITCHED_DEPTH = 7;
+const DEFAULT_DORMERS = 0.25;
+
+/**
+ * Roof shape of a building: `roof:shape` (domes, onions and complex roofs keep the plain texture), else `roof:levels` (0 = flat,
+ * 1+ = an attic under a pitched roof), else ordinary houses and churches get a pitched roof by hash `r` (0–1). `minDim` is the
+ * footprint's smaller side in tiles.
+ */
+export function roofLookOf(tags: Tags, style: BuildingStyle, minDim: number, r: number): RoofLook {
+  const levels = parseFloat(tags?.['roof:levels'] ?? '');
+  const tagged = tags?.['roof:shape'];
+  let shape: RoofShape | undefined;
+  if (tagged) shape = SHAPES[tagged];
+  else if (levels === 0) shape = 'flat';
+  else if (levels > 0) shape = 'gabled';
+  else if (style === 'church') shape = 'gabled';
+  else if (style === 'residential' && minDim <= MAX_PITCHED_DEPTH) shape = r < DEFAULT_GABLED ? 'gabled' : r < DEFAULT_GABLED + DEFAULT_HIPPED ? 'hipped' : undefined;
+  const pitched = shape === 'gabled' || shape === 'hipped';
+  const dormers = pitched && (levels > 0 || (isNaN(levels) && !tagged && ((r * 977) % 1) < DEFAULT_DORMERS));
+  return { shape, dormers };
+}

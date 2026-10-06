@@ -26,6 +26,9 @@ import {
   TILESET_ROWS,
   ROOF_DETAILS,
   ROOF_TINTS,
+  ROOF_SLOPES,
+  slopeId,
+  type RoofSlope,
   WALL_TINTS,
   roofDetailId,
   type RoofDetail,
@@ -69,6 +72,19 @@ class TileCtx {
   }
   pattern(x: number, y: number, rows: string[], colors: Record<string, number>) {
     rows.forEach((row, yy) => [...row].forEach((ch, xx) => colors[ch] !== undefined && this.px(x + xx, y + yy, colors[ch])));
+  }
+  /** Mix a rectangle of this tile towards `colour` by `amount` (0–1). */
+  blend(x: number, y: number, w: number, h: number, colour: number, amount: number) {
+    const d = this.img.data;
+    const mix = (a: number, b: number) => Math.round(a + (b - a) * amount);
+    for (let yy = Math.max(0, y); yy < Math.min(S16, y + h); yy++)
+      for (let xx = Math.max(0, x); xx < Math.min(S16, x + w); xx++) {
+        const i = ((this.oy + yy) * this.img.width + this.ox + xx) * 4;
+        if (!d[i + 3]) continue;
+        d[i] = mix(d[i], (colour >> 16) & 255);
+        d[i + 1] = mix(d[i + 1], (colour >> 8) & 255);
+        d[i + 2] = mix(d[i + 2], colour & 255);
+      }
   }
   /** Replace whole colours (0xRRGGBB) in this tile. */
   recolour(map: Map<number, number>) {
@@ -382,6 +398,44 @@ function libraryPart(t: TileCtx, part: number) {
         if (part === LIB.CREASE_FWD) { t.px(S16 - 1 - i, i, BL); t.px(S16 - i, i, P.ribbedRoofDark); t.px(S16 + 1 - i, i, P.ribbedRoofDark); }
       }
     }
+  }
+}
+
+const SLOPE_LIGHT = 0.16; // mix towards white on the sunlit slope
+const SLOPE_DARK = 0.22; // mix towards ink on the shaded slope
+
+/** A pitched-roof piece drawn over the style's roof texture (already tinted): lit or shaded slope, ridge cap, or shaded slope with a dormer. */
+function roofSlope(t: TileCtx, kind: RoofSlope) {
+  const light = (x: number, y: number, w: number, h: number, a = SLOPE_LIGHT) => t.blend(x, y, w, h, 0xffffff, a);
+  const dark = (x: number, y: number, w: number, h: number, a = SLOPE_DARK) => t.blend(x, y, w, h, P.ink, a);
+  switch (kind) {
+    case 'light':
+      light(0, 0, S16, S16);
+      break;
+    case 'dark':
+      dark(0, 0, S16, S16);
+      break;
+    case 'ridgeH': // lit half above, cap, shaded half below
+      light(0, 0, S16, 6);
+      light(0, 6, S16, 2, 0.42);
+      dark(0, 8, S16, 1, 0.4);
+      dark(0, 9, S16, 7);
+      break;
+    case 'ridgeV':
+      light(0, 0, 6, S16);
+      light(6, 0, 2, S16, 0.42);
+      dark(8, 0, 1, S16, 0.4);
+      dark(9, 0, 7, S16);
+      break;
+    case 'dormer':
+      dark(0, 0, S16, S16);
+      t.rect(5, 12, 8, 1, P.shadow); // shadow cast to the south-east
+      t.rect(4, 7, 8, 5, P.wall); // front of the dormer
+      t.rect(6, 8, 4, 3, P.window);
+      t.px(6, 8, P.carGlass);
+      t.rect(3, 5, 10, 2, P.stoneDark); // its little zinc roof
+      t.rect(3, 5, 10, 1, P.stone);
+      break;
   }
 }
 
@@ -932,6 +986,16 @@ function drawTileset(): Img {
       wallLower(t, f);
       recolour(t, wallColours(f), base, dark);
     }
+  }
+  for (let k = 0; k < ROOF_TINTS.length; k++) {
+    const tint = k ? ROOF_TINT_COLOURS[ROOF_TINTS[k] as keyof typeof ROOF_TINT_COLOURS] : undefined;
+    for (const s of BUILDING_STYLES)
+      for (const v of ROOF_SLOPES) {
+        const t = at(slopeId(v, s, k));
+        roof(t, s);
+        if (tint) recolour(t, roofColours(s), tint.base, tint.dark, tint.light);
+        if (s !== 'stadsbibliotek') roofSlope(t, v);
+      }
   }
   for (let k = 1; k < ROOF_TINTS.length; k++) {
     const { base, dark, light } = ROOF_TINT_COLOURS[ROOF_TINTS[k] as keyof typeof ROOF_TINT_COLOURS];

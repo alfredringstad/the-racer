@@ -70,6 +70,13 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   banks of tiles from id 304 (rows 19–38), the same art recoloured in gen-placeholders (`recolour`, `wallColours`, `roofColours`). Names live in
   `WALL_TINTS`/`ROOF_TINTS` (tiles.ts), colours in palette.ts. Use `buildingTile(id)` to decode any building tile id (part, style index, tint) instead of
   range checks; `roofId/upperWallId/lowerWallId/roofDetailId` take the tint as last argument. `BuildingEdges` keeps the neighbours' tints when it redraws cut corners.
+- Roof shapes: `roofLookOf` (`scripts/lib/buildings.ts`) gives each building a shape from `roof:shape` (gabled/gambrel, hipped/pyramidal, skillion, flat; domes
+  and complex roofs keep the plain texture), else `roof:levels` (0 = flat, 1+ = pitched with dormers), else untagged houses with a footprint at most
+  `MAX_PITCHED_DEPTH` tiles wide and churches get a pitched roof by hash (`DEFAULT_GABLED`, `DEFAULT_HIPPED`, `DEFAULT_DORMERS`; tweak there). fetch-map's
+  `roofSlopeAt` picks a piece per roof tile: `ROOF_SLOPES` (light = north/west slope, dark = south/east, `ridgeH`/`ridgeV`, `dormer`; `slopeId(v, style, tint)`,
+  tiles from the end of the mid-storey tiles, every roof tint included). The ridge runs along the roof's longer side, through the middle of each tile's own run across it
+  (L-shaped roofs get a ridge per wing); hipped ridges end in a lit and a shaded tile; a skillion's high edge is a ridge. Flat roofs use the commercial gravel roof.
+  Shading is a blend over the tinted style roof (gen-placeholders `roofSlope`). Pitched roofs get no chimney/ridge detail tiles. `BuildingEdges` keeps a roof tile's own piece.
 - Named shops (`src/game/shops.ts`, `SHOPS`): 15 fictional shops along Drottninggatan, each standing in for a real one (its `osm` node sets the spot and the kind of shop; the name and icon are invented). The street runs north–south, so shop fronts face
   east/west and the 3/4 view never shows them; each shop is a decor strip (tileset rows 10–13, `T.SHOP + slot * SHOP_SPAN_MAX + part`)
   along the roof edge facing the street: striped awning plus a sign board with an icon (`SHOP_ICONS`) and the name in the 3×5 font, rotated. `facing` is the

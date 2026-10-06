@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
-import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, roofTintOf, wallTintOf, facadeRows } from './lib/buildings';
+import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, roofTintOf, wallTintOf, facadeRows, roofLookOf, type RoofShape } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
 import { buildMarkings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
@@ -27,7 +27,7 @@ import { simplifyLine } from './lib/simplify';
 import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, slopeId, type RoofSlope, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, isRoofPart, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -527,13 +527,13 @@ function buildMap(cache: Cache) {
   }
   // Buildings: remember which building owns each tile so styles apply per building.
   const buildingAt = new Grid<number>(cols, rows, -1);
-  const buildings: { el: OsmElement; style: BuildingStyle; wallTint: number; roofTint: number; floors: number; cells: Vec[] }[] = [];
+  const buildings: { el: OsmElement; style: BuildingStyle; wallTint: number; roofTint: number; floors: number; roofShape?: RoofShape; dormers: boolean; cells: Vec[] }[] = [];
   for (const el of els) {
     if (OMIT_BUILDINGS.has(el.id)) continue;
     if (!tag(el, 'building') || ['roof', 'carport'].includes(tag(el, 'building')!) || underground(el)) continue;
     const rings = ringsOf(el);
     if (!rings.length) continue;
-    const b = { el, style: 'residential' as BuildingStyle, wallTint: 0, roofTint: 0, floors: 2, cells: [] as Vec[] };
+    const b = { el, style: 'residential' as BuildingStyle, wallTint: 0, roofTint: 0, floors: 2, roofShape: undefined as RoofShape | undefined, dormers: false, cells: [] as Vec[] };
     fillRings(ground, rings, (c, r) => {
       ground.set(c, r, 'building');
       buildingAt.set(c, r, buildings.length);
@@ -594,6 +594,10 @@ function buildMap(cache: Cache) {
       depth = Math.max(depth, n);
     }
     b.floors = facadeRows(b.el.tags, depth);
+    const cs = b.cells.map(([c]) => c);
+    const rs = b.cells.map(([, r]) => r);
+    const span = (v: number[]) => (v.length ? Math.max(...v) - Math.min(...v) + 1 : 0);
+    ({ shape: b.roofShape, dormers: b.dormers } = roofLookOf(b.el.tags, b.style, Math.min(span(cs), span(rs)), hash(b.el.id % 65521, 0, 43)));
     if (b.cells.length && poiFacade(b.el.tags)) {
       const cx = b.cells.reduce((a, [c]) => a + c, 0) / b.cells.length;
       const cy = b.cells.reduce((a, [, r]) => a + r, 0) / b.cells.length;
@@ -610,6 +614,59 @@ function buildMap(cache: Cache) {
     while (k < MAX_FACADE_ROWS && ground.get(c, r + k + 1) === 'building') k++;
     const rows = buildings[buildingAt.get(c, r + k)!]?.floors ?? 2;
     return { k, rows, roof: k >= rows };
+  };
+
+  /** Roof tiles of a building: facade rows excluded. */
+  const isRoofOf = (id: number, c: number, r: number) => ground.get(c, r) === 'building' && buildingAt.get(c, r) === id && facadeOf(c, r).roof;
+  /** Bounding box of each building's roof tiles, by building id. */
+  const roofBoxes = new Map<number, { w: number; h: number }>();
+  const roofBox = (id: number) => {
+    let box = roofBoxes.get(id);
+    if (!box) {
+      const roof = buildings[id].cells.filter(([c, r]) => isRoofOf(id, c, r));
+      const span = (v: number[]) => (v.length ? Math.max(...v) - Math.min(...v) + 1 : 0);
+      roofBoxes.set(id, (box = { w: span(roof.map(([c]) => c)), h: span(roof.map(([, r]) => r)) }));
+    }
+    return box;
+  };
+  /**
+   * Piece of a pitched roof at a roof tile. The ridge runs along the roof's longer side, through the middle of the roof tiles
+   * across it (counted along this tile's own run, so L-shaped roofs get a ridge in each wing); a hipped roof's ridge ends and a
+   * skillion roof's high edge are handled below.
+   */
+  const roofSlopeAt = (id: number, c: number, r: number): RoofSlope | undefined => {
+    const b = buildings[id];
+    if (!b.roofShape || b.roofShape === 'flat') return undefined;
+    const box = roofBox(id);
+    const horiz = box.w >= box.h; // ridge runs east-west
+    const [ac, ar] = horiz ? [0, 1] : [1, 0]; // direction across the ridge
+    const run = (dir: number) => {
+      let n = 0;
+      while (n < 64 && isRoofOf(id, c + ac * dir * (n + 1), r + ar * dir * (n + 1))) n++;
+      return n;
+    };
+    const before = run(-1);
+    const total = before + run(1) + 1;
+    const ridge = Math.floor((total - 1) / 2);
+    const along = (dir: number) => {
+      let n = 0;
+      while (n < 64 && isRoofOf(id, c + (horiz ? dir * (n + 1) : 0), r + (horiz ? 0 : dir * (n + 1)))) n++;
+      return n;
+    };
+    const ridgeKind: RoofSlope = horiz ? 'ridgeH' : 'ridgeV';
+    if (b.roofShape === 'skillion') return before === 0 ? ridgeKind : 'dark';
+    if (before < ridge) return 'light';
+    if (before === ridge) {
+      if (b.roofShape === 'hipped') {
+        const [a, z] = [along(-1), along(1)];
+        if (a + z >= 2) {
+          if (a === 0) return 'light';
+          if (z === 0) return 'dark';
+        }
+      }
+      return ridgeKind;
+    }
+    return b.dormers && horiz && before < total - 1 && hash(c, r, 71) < 0.4 ? 'dormer' : 'dark';
   };
 
   // Roads: wide first, so narrower streets that share tiles keep their own surface.
@@ -1378,7 +1435,13 @@ function buildMap(cache: Cache) {
           if (f.k === 0) id = lowerWallId(facadeAt.get(c, r) ?? style, owner?.wallTint);
           else if (f.k === f.rows - 1) id = upperWallId(style, owner?.wallTint);
           else if (f.k < f.rows) id = midWallId(style, owner?.wallTint);
-          else id = roofDetailAt(c, r, style, owner?.roofTint ?? 0) ?? roofId(style, owner?.roofTint);
+          else {
+            const bid = buildingAt.get(c, r)!;
+            const slope = roofSlopeAt(bid, c, r);
+            if (slope) id = slopeId(slope, style, owner.roofTint);
+            else if (owner?.roofShape === 'flat') id = roofId('commercial', roofTintOf(owner.el.tags, 'commercial', 0));
+            else id = roofDetailAt(c, r, style, owner?.roofTint ?? 0) ?? roofId(style, owner?.roofTint);
+          }
         }
       }
       else if (g === 'platform') {
@@ -2224,7 +2287,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
   const colourOf = (id: number): number => {
     const bt = buildingTile(id);
     if (bt) {
-      if (bt.part === 'roof' || bt.part === 'detail') return bt.tint ? ROOF_TINT_COLOURS[ROOF_TINTS[bt.tint] as 'black'].base : roofColour[BUILDING_STYLES[bt.index]];
+      if (isRoofPart(bt.part)) return bt.tint ? ROOF_TINT_COLOURS[ROOF_TINTS[bt.tint] as 'black'].base : roofColour[BUILDING_STYLES[bt.index]];
       if (bt.tint) return WALL_TINT_COLOURS[WALL_TINTS[bt.tint]].base;
       if (bt.part === 'upper' || bt.part === 'mid') return roofColour[BUILDING_STYLES[bt.index]];
       const f = FACADES[bt.index];

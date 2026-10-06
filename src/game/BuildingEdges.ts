@@ -1,4 +1,4 @@
-import { BUILDING_STYLES, buildingTile, lowerWallId, MAX_FACADE_ROWS, midWallId, roofId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS, upperWallId } from './tiles';
+import { BUILDING_STYLES, buildingTile, isRoofPart, lowerWallId, MAX_FACADE_ROWS, midWallId, roofId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS, upperWallId } from './tiles';
 
 /**
  * Draws oblique building walls as 45° edges instead of tile staircases.
@@ -134,8 +134,8 @@ export class BuildingEdges {
           if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
           const bt = buildingTile(this.tileAt(c + dc, r + dr));
           if (!bt) continue;
-          const isRoof = bt.part === 'roof' || bt.part === 'detail';
-          if (style === undefined && bt.index < BUILDING_STYLES.length && bt.part !== 'detail') style = bt.index;
+          const isRoof = isRoofPart(bt.part);
+          if (style === undefined && bt.index < BUILDING_STYLES.length && bt.part !== 'detail' && bt.part !== 'slope') style = bt.index;
           if (isRoof) roof ??= bt.tint;
           else wall ??= bt.tint;
         }
@@ -261,8 +261,13 @@ export class BuildingEdges {
               else id = midWallId(BUILDING_STYLES[style], wall);
               ty = TILE_SIZE * (k + 1) - 1 - d;
             } else {
-              const near = this.lookNear(gc, gr);
-              id = roofId(BUILDING_STYLES[near.style], near.roof);
+              // Roof: this tile's own piece (slope, ridge...) when it is one, else the nearest building's plain roof.
+              const own = this.tileAt(gc, gr);
+              if (own >= 0 && isRoofPart(buildingTile(own)?.part ?? 'upper')) id = own;
+              else {
+                const near = this.lookNear(gc, gr);
+                id = roofId(BUILDING_STYLES[near.style], near.roof);
+              }
             }
             let colour = this.texel(id, x, ty);
             // Edge line along the cut, on the building side of the diagonal.
