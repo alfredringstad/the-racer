@@ -17,6 +17,8 @@ scripts/gen-placeholders.ts Writes placeholder PNGs (tileset, car, font) if miss
 scripts/lib/                overpass client, projection/rotation + multipolygon rings, rasterizer, PNG encoder,
                             buildings.ts (OSM tags → building style / storefront; tweak classification here)
 data/osm-cache.json         Cached Overpass responses (committed, so builds work offline)
+data/osm-extras.json        Second cache, same bbox: entrances, barriers, street furniture, artwork etc. (`extrasQuery`; `-- --refresh-extras`
+                            re-queries only this, so the base map and the edit log stay put). Read into `cache.extras`, kept apart from `els`.
 public/assets/maps/         Generated norrkoping.json. Don't hand-edit; regenerate it.
 public/assets/{tiles,sprites,fonts}/  Placeholder art, meant to be replaced in Aseprite
 src/main.ts                 Phaser config; exposes window.game in dev

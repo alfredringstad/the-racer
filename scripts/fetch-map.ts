@@ -2,6 +2,7 @@
 //
 //   npm run fetch-map               # use data/osm-cache.json if present, else query Overpass
 //   npm run fetch-map -- --refresh  # re-query Overpass and overwrite the cache
+//   npm run fetch-map -- --refresh-extras  # re-query only the extras cache (data/osm-extras.json)
 //
 // Pipeline: Overpass (boundary streets → frame, then all features in the frame) →
 // project to metres → rotate so the street grid is axis-aligned → rasterize to a
@@ -36,6 +37,8 @@ import { PALETTE, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palet
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CACHE_FILE = resolve(ROOT, 'data/osm-cache.json');
+/** Second Overpass cache (same bounding box) for street furniture, barriers, entrances and the like, so adding a feature type doesn't re-download the base data. */
+const EXTRAS_FILE = resolve(ROOT, 'data/osm-extras.json');
 const MAP_FILE = resolve(ROOT, 'public/assets/maps/norrkoping.json');
 const PREVIEW_FILE = resolve(ROOT, 'data/map-preview.png');
 /** Map-editor corrections, one JSON edit per line. */
@@ -256,6 +259,8 @@ interface Cache {
   streets: OverpassResponse;
   features: OverpassResponse;
   featuresBbox: { s: number; w: number; n: number; e: number };
+  /** Loaded from `EXTRAS_FILE`, not part of the main cache file. */
+  extras?: OverpassResponse;
 }
 
 const bboxStr = (b: { s: number; w: number; n: number; e: number }) =>
@@ -285,6 +290,24 @@ function featuresQuery(b: Cache['featuresBbox']) {
   way["railway"="platform"];
   node["railway"="tram_stop"];
   relation["route"="tram"];
+);
+out geom;`;
+}
+
+/** Overpass clauses for `EXTRAS_FILE`: things drawn as small objects or along lines on top of the base map. */
+function extrasQuery(b: Cache['featuresBbox']) {
+  return `[out:json][timeout:180][bbox:${bboxStr(b)}];
+(
+  node["entrance"]; node["door"];
+  node["barrier"]; way["barrier"];
+  node["amenity"~"^(bench|waste_basket|waste_disposal|recycling|bicycle_parking|bicycle_rental|post_box|post_office|drinking_water|fountain|toilets|vending_machine|telephone|parcel_locker|charging_station|taxi|shelter)$"];
+  way["amenity"~"^(bicycle_parking|fountain|bench)$"];
+  node["leisure"~"^(picnic_table|playground|fitness_station)$"];
+  node["highway"="bus_stop"];
+  node["man_made"~"^(flagpole|bollard|street_cabinet|water_tap|surveillance|chimney|monument)$"];
+  node["tourism"~"^(artwork|attraction|information)$"]; way["tourism"="artwork"];
+  node["historic"]; way["historic"~"^(memorial|monument)$"];
+  node["power"~"^(pole|tower)$"];
 );
 out geom;`;
 }
@@ -333,6 +356,21 @@ async function loadData(refresh: boolean): Promise<Cache> {
   writeFileSync(CACHE_FILE, JSON.stringify(cache));
   console.log(`Cached ${features.elements.length} elements → ${CACHE_FILE}`);
   return cache;
+}
+
+/** The extras cache: read when present, else queried over the main cache's bounding box. `--refresh-extras` (or `--refresh`) re-queries. */
+async function loadExtras(cache: Cache, refresh: boolean): Promise<OverpassResponse> {
+  if (!refresh && existsSync(EXTRAS_FILE)) {
+    const saved = JSON.parse(readFileSync(EXTRAS_FILE, 'utf8')) as { featuresBbox: Cache['featuresBbox']; response: OverpassResponse };
+    if (bboxStr(saved.featuresBbox) === bboxStr(cache.featuresBbox)) return saved.response;
+    console.log('Extras cache covers another area; re-querying');
+  }
+  console.log('Querying Overpass for extras (entrances, barriers, street furniture…)');
+  const response = await overpass(extrasQuery(cache.featuresBbox));
+  mkdirSync(dirname(EXTRAS_FILE), { recursive: true });
+  writeFileSync(EXTRAS_FILE, JSON.stringify({ fetchedAt: new Date().toISOString(), featuresBbox: cache.featuresBbox, response }));
+  console.log(`Cached ${response.elements.length} extra elements → ${EXTRAS_FILE}`);
+  return response;
 }
 
 // ---------------------------------------------------------------------------
@@ -2434,6 +2472,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
 
 async function main() {
   const cache = await loadData(process.argv.includes('--refresh'));
+  cache.extras = await loadExtras(cache, process.argv.includes('--refresh') || process.argv.includes('--refresh-extras'));
   const m = buildMap(cache);
   mkdirSync(dirname(MAP_FILE), { recursive: true });
   const tiled = toTiled(m, cache);
