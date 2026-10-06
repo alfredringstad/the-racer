@@ -28,7 +28,7 @@ import { simplifyLine } from './lib/simplify';
 import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, slopeId, type RoofSlope, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, isRoofPart, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, slopeId, type RoofSlope, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, isRoofPart, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -121,15 +121,6 @@ const ISLAND_WIDTH_PX = 16;
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 /** Width (tiles) of a pedestrian bridge (a footway or path with `bridge`): the sidewalks and walkways beside road bridges. */
 const WALKWAY_TILES = 2;
-
-/**
- * Roads and bike lanes are drawn by the game as vector strokes (layers `roadshapes` and `lanes`), whole ways at a time: where a way
- * was part tiles and part vector, the two met in mismatched ends. Bridges are vector strokes too, flagged `bridge` and drawn over the water.
- * Returns the runs to paint: one oblique (= vector) run, or one tile run.
- */
-function splitOblique(line: Vec[], allTiles: boolean): { oblique: boolean; pts: Vec[] }[] {
-  return [{ oblique: !allTiles && line.length > 1, pts: line }];
-}
 
 /** A square or car park (cobble or asphalt polygon ring); rings of one `group` are an outer boundary plus holes, filled even-odd. */
 export interface SquareShape {
@@ -377,7 +368,7 @@ async function loadExtras(cache: Cache, refresh: boolean): Promise<OverpassRespo
 // Rasterize
 // ---------------------------------------------------------------------------
 
-type Ground = 'paving' | 'grass' | 'water' | 'building' | 'asphalt' | 'cobble' | 'platform' | 'bikelane';
+type Ground = 'paving' | 'grass' | 'water' | 'building' | 'asphalt' | 'cobble' | 'platform';
 /** Tram/bus-only streets are highway=service but are real streets in the city centre. */
 const isTransitStreet = (w: OsmElement) =>
   w.tags?.highway === 'service' && (!!w.tags.embedded_rails || ['yes', 'designated'].includes(w.tags.bus ?? '') || w.tags.psv === 'designated');
@@ -425,7 +416,6 @@ interface ParkingLot {
 const SLOT_PARKING = new Set(['surface']);
 const isRoad = (g: Ground | undefined) => g === 'asphalt' || g === 'cobble';
 /** Road or bike lane: flush asphalt, so no curb between them. */
-const isPaved = (g: Ground | undefined) => isRoad(g) || g === 'bikelane';
 
 function buildMap(cache: Cache) {
   const { streets, features } = cache;
@@ -783,31 +773,25 @@ function buildMap(cache: Cache) {
     // Bridges stay on tiles.
     // Bridges too are vector decks (over water, with railings), whatever their direction: a tile deck met the vector road at each end in a seam.
     const vectorBridge = !!t.bridge;
-    const runs = splitOblique(straightRoad.get(w)!, false);
-    for (const [ri, run] of runs.entries()) {
-      // Tile bridges end square (no chamfered corner tiles) so the approach road or lane meets the deck cleanly.
-      const tileBridge = !!t.bridge && !run.oblique;
-      const first = ri === 0;
-      const last = ri === runs.length - 1;
+    {
+      const run = { pts: straightRoad.get(w)! };
       const caps = {
-        flatStart: tileBridge || (first && capStart.flat),
-        flatEnd: tileBridge || (last && capEnd.flat),
-        ...(first && capStart.normal ? { startNormal: capStart.normal } : {}),
-        ...(last && capEnd.normal ? { endNormal: capEnd.normal } : {}),
+        flatStart: capStart.flat,
+        flatEnd: capEnd.flat,
+        ...(capStart.normal ? { startNormal: capStart.normal } : {}),
+        ...(capEnd.normal ? { endNormal: capEnd.normal } : {}),
       };
       strokeLine(ground, run.pts, width, (c, r) => {
         const before = ground.get(c, r);
         if (kind === 'cobble' && before === 'asphalt') return; // a cobbled street ends flush against an asphalt road instead of poking into it
         if (vectorBridge && before === 'water') return; // the deck of an oblique bridge is drawn over the water, which stays water underneath
-        if (!run.oblique) vecRoad.set(c, r, undefined);
-        else if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
+        if (before === 'paving' || before === 'grass') vecRoad.set(c, r, before);
         else if (before === 'building') vecRoad.set(c, r, 'paving'); // roads cut through buildings; the vector road is drawn over what is left
         ground.set(c, r, kind);
         roadStroked.set(c, r, true);
         if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
       }, caps);
-      if (run.oblique)
-        vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind, highway: t.highway, widthPx: width * TILE_SIZE, points: run.pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
 
@@ -928,10 +912,8 @@ function buildMap(cache: Cache) {
 
   // Bike lanes: highway=cycleway ways, plus paths/footways signed for bicycles (bicycle=designated, segregated or not), laid on open ground beside the roads (between road and sidewalk), never over roads
   // or buildings. Those on a bridge also cross water.
-  // Axis-aligned stretches are painted as `bikelane` tiles (crisp, flush with roads). Stretches at an angle would only become a
-  // staircase of tiles, so they are emitted as polylines (layer `lanes`) and the game strokes them at pixel resolution; their
-  // cells stay open ground underneath (and are remembered in `laneVector` so trees and lamps keep off them).
-  let bikeLaneTiles = 0;
+  // Every lane is emitted as a polyline (layer `lanes`) and the game strokes it at pixel resolution; its cells stay what they were
+  // underneath (and are remembered in `laneVector` so trees and lamps keep off them).
   let passageTiles = 0;
   const lanes: VectorLane[] = [];
   const laneVector = new Grid<boolean>(cols, rows, false);
@@ -941,27 +923,9 @@ function buildMap(cache: Cache) {
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
     const line = bikeLines[wi];
-    const paintTiles = (pts: Vec[]) =>
-      strokeLine(
-        ground,
-        pts,
-        width,
-        (c, r) => {
-          const g = ground.get(c, r);
-          if (g === 'paving' || g === 'grass' || (onBridge && g === 'water')) {
-            ground.set(c, r, 'bikelane');
-            bikeLaneTiles++;
-          }
-        },
-        onBridge ? { flatStart: true, flatEnd: true } : {}, // a bridge deck ends square
-      );
     const vectorBridge = onBridge;
-    const runs = splitOblique(line, false);
-    for (const run of runs) {
-      if (!run.oblique) {
-        paintTiles(run.pts);
-        continue;
-      }
+    {
+      const run = { pts: line };
       strokeLine(ground, run.pts, width, (c, r) => laneVector.set(c, r, true));
       // A bike path whose centreline runs through a building is a passage (arcade, gate): open the building tiles along it.
       for (const [x, y] of samplePolyline(run.pts, 0.5)) {
@@ -1016,7 +980,7 @@ function buildMap(cache: Cache) {
       }
     }
   });
-  console.log(`Bike lanes: ${bikeLaneTiles} tiles, ${lanes.length} oblique stretches drawn as vectors, ${passageTiles} building tiles opened as passages`);
+  console.log(`Bike lanes: ${lanes.length} drawn as vectors, ${passageTiles} building tiles opened as passages`);
 
   // Pedestrian bridges (footways and plain paths with `bridge`, not already drawn as bike lanes): the sidewalks beside road bridges and the
   // footbridges, as vector walkway decks drawn over the water with railings.
@@ -1503,17 +1467,12 @@ function buildMap(cache: Cache) {
       const g = ground.get(c, r)!;
       const i = r * cols + c;
       let id: number;
-      if (g === 'bikelane') {
-        const bike = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
-        // Tile lanes are only bridge decks now (everything else is vector), and those end square: no chamfered corner tiles.
-        const open = () => undefined;
-        id = bikeLaneId((bike(0, -1) ? N : 0) | (bike(1, 0) ? E : 0) | (bike(0, 1) ? S : 0) | (bike(-1, 0) ? W : 0), open);
-      } else if (isRoad(g) && (vecRoad.get(c, r) || vecArea.get(c, r))) {
+      if (isRoad(g) && (vecRoad.get(c, r) || vecArea.get(c, r))) {
         // Under a vector road or square: the open ground it covers; the game draws the road or square itself.
         id = (vecRoad.get(c, r) ?? vecArea.get(c, r)) === 'grass' ? (hash(c, r, 1) < 0.08 ? T.GRASS_FLOWERS : T.GRASS) : T.PAVING;
       } else if (isRoad(g)) {
         // Off-map counts as road so streets run off the edge without a curb.
-        const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isPaved(ground.get(c + dc, r + dr));
+        const road = (dc: number, dr: number) => !ground.inBounds(c + dc, r + dr) || isRoad(ground.get(c + dc, r + dr));
         const mask = (road(0, -1) ? N : 0) | (road(1, 0) ? E : 0) | (road(0, 1) ? S : 0) | (road(-1, 0) ? W : 0);
         id =
           diagRoadId(mask, g === 'asphalt', (dc, dr) => ground.get(c + dc, r + dr) === 'water') ??
@@ -1649,7 +1608,7 @@ function buildMap(cache: Cache) {
     const openAt = (x: number, y: number) => {
       const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
       const g = ground.get(c, r);
-      if (g === 'paving' || g === 'grass' || g === 'platform' || g === 'bikelane') return true;
+      if (g === 'paving' || g === 'grass' || g === 'platform') return true;
       return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r); // a square or car park that no street crosses
     };
     const dropped: Record<string, number> = {};
@@ -1697,7 +1656,7 @@ function buildMap(cache: Cache) {
     const openAt = (x: number, y: number) => {
       const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
       const g = ground.get(c, r);
-      if (g === 'paving' || g === 'grass' || g === 'platform' || g === 'bikelane') return true;
+      if (g === 'paving' || g === 'grass' || g === 'platform') return true;
       return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r);
     };
     /** True when the thing at (x, y) should lie east-west. */
