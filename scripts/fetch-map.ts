@@ -550,6 +550,7 @@ function buildMap(cache: Cache) {
       if (rings.length) {
         fillRings(ground, rings, (c, r) => {
           const before = ground.get(c, r);
+          if (before === 'water') return; // a square or car park mapped over water (a quay, a pier) is not a bridge: the water stays
           if (before === 'paving' || before === 'grass') vecArea.set(c, r, before);
           ground.set(c, r, kind);
         });
