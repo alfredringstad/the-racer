@@ -285,7 +285,13 @@ export class TrackMap {
       // The deck of an oblique bridge: a road or lane is asphalt, a pedestrian walkway paving.
       const deck = this.shapes.bridgeKindAt(x, y);
       if (deck) return deck === 'walkway' ? 'paving' : 'asphalt';
-      return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
+      if (this.shapes.laneCoreAt(x, y)) return 'asphalt';
+      // A street's footprint over a shore pixel of a water tile (the overlay draws it as street): drivable where the outlines say land.
+      const road = this.shapes.kindAt(x, y);
+      if (!road || road === 'lane' || road === 'walkway') return tile;
+      // ...and the wedge of street beside a deck, which the overlay draws as deck too (within 8 px of it).
+      const nearDeck = [[8, 0], [-8, 0], [0, 8], [0, -8]].some(([dx, dy]) => this.shapes.bridgeKindAt(x + dx, y + dy));
+      return nearDeck || !this.groundShapes.waterAt(x, y) ? this.vectorSurface(x, y)! : tile;
     }
     // A bike path that squeezes past a wall or the quay stays drivable along its centreline (the tile grid is coarser than the path).
     if (tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
