@@ -157,6 +157,8 @@ at depth 0.3; where the cut exposes ground it takes the open neighbour tile's te
 `OMIT_BUILDINGS` in `scripts/fetch-map.ts` drops OSM buildings that block passages open in reality
 (the gatehouse between Strykjärnet and Strykbrädan).
 
+`SurfaceField` (src/game/SurfaceField.ts) is the single answer to "what do the vector shapes make of this pixel?": per chunk (built in `TrackMap.buildChunk`, kept on the chunk) one byte per pixel with the cover level, deck, drawn, over-water and road-tile bits, after cover stamping, gap closing, deck growth and island carving. `VectorOverlay` only paints it and `TrackMap.surfaceAt` reads it (`fieldSurface`) for paving/grass/water tiles, so render and physics cannot disagree. Add new pixel rules there, not in either consumer.
+
 `GroundShapes` (src/game/GroundShapes.ts) draws the grass/paving/water boundary from the OSM outlines (layer `areashapes`: one polygon per
 ring, `group` = the OSM element, even-odd) instead of the tile staircase: per chunk the polygons are scanline-rasterised, and in tiles where
 two of the three kinds meet each pixel takes the kind the polygons say (water over grass over paving), but only a kind a neighbouring tile

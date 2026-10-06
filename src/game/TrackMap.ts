@@ -8,6 +8,7 @@ import { BuildingEdges } from './BuildingEdges';
 import { RoadEdges } from './RoadEdges';
 import { GroundShapes } from './GroundShapes';
 import { VectorOverlay } from './VectorOverlay';
+import { SurfaceFields, fieldSurface, type Field } from './SurfaceField';
 import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from './ShapeIndex';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
@@ -83,6 +84,8 @@ export const LAMP_RADIUS = 1.5;
 
 interface Chunk {
   map: Phaser.Tilemaps.Tilemap;
+  /** What the vector shapes make of each pixel (undefined when no shape reaches the chunk). */
+  field?: Field;
   objects: Phaser.GameObjects.GameObject[];
   textures: string[];
 }
@@ -118,6 +121,7 @@ export class TrackMap {
   /** Roads and bike lanes at an angle to the grid, drawn as vectors (see VectorOverlay). */
   readonly shapes: ShapeIndex;
   private readonly vectorOverlay: VectorOverlay;
+  private readonly fields: SurfaceFields;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -156,7 +160,8 @@ export class TrackMap {
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.groundShapes = new GroundShapes(scene, data, this.ground, this.firstgid, this.width, this.height);
     this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
-    this.vectorOverlay = new VectorOverlay(scene, this.shapes, this.ground, this.firstgid, this.width, this.height);
+    this.vectorOverlay = new VectorOverlay(scene);
+    this.fields = new SurfaceFields(this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
     for (let i = 0; i < this.surfaces.length; i++) {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
@@ -281,21 +286,14 @@ export class TrackMap {
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
     if (!this.shapes.any) return tile;
-    if (tile === 'water') {
-      // The deck of an oblique bridge: a road or lane is asphalt, a pedestrian walkway paving.
-      const deck = this.shapes.bridgeKindAt(x, y);
-      if (deck) return deck === 'walkway' ? 'paving' : 'asphalt';
-      if (this.shapes.laneCoreAt(x, y)) return 'asphalt';
-      // A street's footprint over a shore pixel of a water tile (the overlay draws it as street): drivable where the outlines say land.
-      const road = this.shapes.kindAt(x, y);
-      if (!road || road === 'lane' || road === 'walkway') return tile;
-      // ...and the wedge of street beside a deck, which the overlay draws as deck too (within 8 px of it).
-      const nearDeck = [[8, 0], [-8, 0], [0, 8], [0, -8]].some(([dx, dy]) => this.shapes.bridgeKindAt(x + dx, y + dy));
-      return nearDeck || !this.groundShapes.waterAt(x, y) ? this.vectorSurface(x, y)! : tile;
-    }
+    // The vector shapes' own answer (roads over open ground, decks and shore pixels over water), shared with the renderer.
+    const field = this.chunks.get(`${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`)?.field;
+    // Not on a tile that is solid or special by its decor (trees, statues): those win, as they always did.
+    const own = field && (tile === 'paving' || tile === 'grass' || tile === 'water') ? fieldSurface(field, x, y) : undefined;
+    if (own) return own;
     // A bike path that squeezes past a wall or the quay stays drivable along its centreline (the tile grid is coarser than the path).
-    if (tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
-    return tile === 'paving' || tile === 'grass' ? (this.vectorSurface(x, y) ?? tile) : tile;
+    if (tile === 'water' || tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
+    return tile;
   }
 
   /** Surface of the tile under a pixel, ignoring vector roads and bridge decks: water stays water under a bridge (boats). */
@@ -408,7 +406,8 @@ export class TrackMap {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
     }
-    const laneEdges = this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE, this.groundShapes.waterMask(x0, y0, w * TILE_SIZE, h * TILE_SIZE));
+    chunk.field = this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, this.groundShapes.waterMask(x0, y0, w * TILE_SIZE, h * TILE_SIZE));
+    const laneEdges = chunk.field && this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, chunk.field);
     if (laneEdges) {
       chunk.objects.push(laneEdges);
       chunk.textures.push(`vector-${cx}-${cy}`);

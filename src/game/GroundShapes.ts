@@ -140,20 +140,6 @@ export class GroundShapes {
     return any ? mask : undefined;
   }
 
-  /** Do the water outlines cover this point? (Only used for the odd pixel: physics on shore pixels of water tiles.) */
-  waterAt(x: number, y: number): boolean {
-    for (const a of this.areas) {
-      if (a.kind !== WATER || y < a.minY || y > a.maxY) continue;
-      let inside = false;
-      for (let i = 0; i < a.edges.length; i += 4) {
-        const [ax, ay, bx, by] = [a.edges[i], a.edges[i + 1], a.edges[i + 2], a.edges[i + 3]];
-        if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) inside = !inside;
-      }
-      if (inside) return true;
-    }
-    return false;
-  }
-
   /** Which pixels of the rectangle the water outlines cover (1 = water), for drawing roads on shore pixels of water tiles. */
   waterMask(x0: number, y0: number, w: number, h: number): Uint8Array | undefined {
     const mask = this.rasterise(x0, y0, w, h);
