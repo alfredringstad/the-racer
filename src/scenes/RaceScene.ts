@@ -116,6 +116,10 @@ export class RaceScene extends Phaser.Scene {
       const lines = this.track.barriers.drawChunk(this, key, x, y, w, h);
       return lines && { objects: [lines], textures: [key] };
     });
+    this.track.chunkDecorators.push((key, x, y, w, h) => {
+      const things = this.track.furniture.drawChunk(this, key, x, y, w, h);
+      return things && { objects: [things], textures: [key] };
+    });
     const plates = new AddressPlates(mapData);
     this.track.chunkDecorators.push((key, x, y, w, h) => {
       const sign = plates.drawChunk(this, key, x, y, w, h);

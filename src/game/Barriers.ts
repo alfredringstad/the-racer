@@ -18,12 +18,42 @@ const CELL = 32;
 const DEPTH = 0.4;
 const PAD = 8;
 
-interface Seg {
+export interface Seg {
   ax: number;
   ay: number;
   bx: number;
   by: number;
   r: number;
+}
+
+/** Thick segments (a point is a zero-length one) in a grid of CELL px cells; `hit` says whether a point lies within one. */
+export class SegmentGrid {
+  private readonly cells = new Map<number, Seg[]>();
+
+  add(seg: Seg) {
+    const { ax, ay, bx, by, r } = seg;
+    for (let cy = Math.floor((Math.min(ay, by) - r) / CELL); cy <= Math.floor((Math.max(ay, by) + r) / CELL); cy++)
+      for (let cx = Math.floor((Math.min(ax, bx) - r) / CELL); cx <= Math.floor((Math.max(ax, bx) + r) / CELL); cx++) {
+        const k = cy * 100000 + cx;
+        (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(seg);
+      }
+  }
+
+  get size() {
+    return this.cells.size;
+  }
+
+  hit(x: number, y: number): boolean {
+    const segs = this.cells.get(Math.floor(y / CELL) * 100000 + Math.floor(x / CELL));
+    if (!segs) return false;
+    for (const s of segs) {
+      const dx = s.bx - s.ax;
+      const dy = s.by - s.ay;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(x - (s.ax + t * dx), y - (s.ay + t * dy)) <= s.r) return true;
+    }
+    return false;
+  }
 }
 
 /**
@@ -32,7 +62,7 @@ interface Seg {
  */
 export class Barriers {
   private readonly barriers: Barrier[] = [];
-  private readonly cells = new Map<number, Seg[]>();
+  private readonly solid = new SegmentGrid();
 
   constructor(map: TiledMap) {
     for (const o of map.layers.find((l) => l.name === 'barriers')?.objects ?? []) {
@@ -46,31 +76,18 @@ export class Barriers {
       if (r === undefined) continue;
       for (let i = 0; i < Math.max(1, points.length - 1); i++) {
         const [a, b] = [points[i], points[Math.min(i + 1, points.length - 1)]];
-        const seg = { ax: a.x, ay: a.y, bx: b.x, by: b.y, r };
-        for (let cy = Math.floor((Math.min(a.y, b.y) - r) / CELL); cy <= Math.floor((Math.max(a.y, b.y) + r) / CELL); cy++)
-          for (let cx = Math.floor((Math.min(a.x, b.x) - r) / CELL); cx <= Math.floor((Math.max(a.x, b.x) + r) / CELL); cx++) {
-            const k = cy * 100000 + cx;
-            (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(seg);
-          }
+        this.solid.add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, r });
       }
     }
   }
 
   get any() {
-    return this.cells.size > 0;
+    return this.solid.size > 0;
   }
 
   /** Whether a point is within a barrier's solid band. */
   solidAt(x: number, y: number): boolean {
-    const segs = this.cells.get(Math.floor(y / CELL) * 100000 + Math.floor(x / CELL));
-    if (!segs) return false;
-    for (const s of segs) {
-      const dx = s.bx - s.ax;
-      const dy = s.by - s.ay;
-      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / (dx * dx + dy * dy || 1)));
-      if (Math.hypot(x - (s.ax + t * dx), y - (s.ay + t * dy)) <= s.r) return true;
-    }
-    return false;
+    return this.solid.hit(x, y);
   }
 
   drawChunk(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {

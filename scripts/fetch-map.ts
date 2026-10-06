@@ -1690,6 +1690,71 @@ function buildMap(cache: Cache) {
     console.log(`Barriers: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; wholly on road/water/building (dropped): ${JSON.stringify(dropped)}`);
   }
 
+  // Street furniture (extras cache): benches, bins, shelters, bike racks, post boxes... as small objects on open ground. Benches and shelters
+  // are turned to lie along the nearest platform, else along the nearest street.
+  const furniture: FurnitureObj[] = [];
+  {
+    const openAt = (x: number, y: number) => {
+      const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+      const g = ground.get(c, r);
+      if (g === 'paving' || g === 'grass' || g === 'platform' || g === 'bikelane') return true;
+      return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r);
+    };
+    /** True when the thing at (x, y) should lie east-west. */
+    const horizontalAt = (x: number, y: number) => {
+      const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+      const count = (is: (g: Ground | undefined) => boolean) => {
+        let ew = 0;
+        let ns = 0;
+        for (let d = 1; d <= 4; d++) {
+          if (is(ground.get(c - d, r)) || is(ground.get(c + d, r))) ew++;
+          if (is(ground.get(c, r - d)) || is(ground.get(c, r + d))) ns++;
+        }
+        return { ew, ns };
+      };
+      const plat = count((g) => g === 'platform');
+      if (plat.ew + plat.ns > 0) return plat.ew >= plat.ns; // a platform tile row/column is as long as the platform runs
+      const road = count((g) => isRoad(g));
+      return road.ns >= road.ew; // a street to the north or south runs east-west
+    };
+    const counts: Record<string, number> = {};
+    let dropped = 0;
+    for (const e of cache.extras?.elements ?? []) {
+      const kind = furnitureKind(e);
+      if (!kind) continue;
+      let x: number;
+      let y: number;
+      let horizontal: boolean | undefined;
+      let length: number | undefined;
+      if (e.type === 'node') [x, y] = toTile(e).map((v) => v * TILE_SIZE);
+      else if (e.type === 'way' && e.geometry.length > 1) {
+        const pts = e.geometry.map((p) => px(toTile(p)));
+        const xs = pts.map((p) => p.x);
+        const ys = pts.map((p) => p.y);
+        [x, y] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+        const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+        horizontal = w >= h;
+        length = Math.round(Math.max(w, h));
+      } else continue;
+      if (!openAt(x, y)) {
+        dropped++;
+        continue;
+      }
+      counts[kind] = (counts[kind] ?? 0) + 1;
+      furniture.push({
+        key: `furniture:${e.type}/${e.id}`,
+        kind,
+        osm: `${e.type}/${e.id}`,
+        x: Math.round(x * 10) / 10,
+        y: Math.round(y * 10) / 10,
+        horizontal: horizontal ?? horizontalAt(x, y),
+        length,
+        backrest: e.tags?.backrest !== 'no',
+      });
+    }
+    console.log(`Street furniture: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; not on open ground (dropped): ${dropped}`);
+  }
+
   const tram = {
     tracks: tramTracks
       .map((w) => ({
@@ -1849,7 +1914,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1922,7 +1987,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 20,
+    nextlayerid: 21,
     nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + m.roundabouts.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
@@ -2443,6 +2508,38 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
         }),
       },
       {
+        // Street furniture as points (x, y = where it stands); the game draws it and makes the sturdier kinds solid (src/game/Furniture.ts).
+        id: 20,
+        name: 'furniture',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.furniture.map((f: FurnitureObj, i) => ({
+          id: 400000 + i,
+          name: '',
+          type: 'furniture',
+          x: f.x,
+          y: f.y,
+          width: 0,
+          height: 0,
+          point: true,
+          rotation: 0,
+          visible: true,
+          properties: [
+            { name: 'key', type: 'string', value: f.key },
+            { name: 'rule', type: 'string', value: 'furniture.osm' },
+            { name: 'osm', type: 'string', value: f.osm },
+            { name: 'kind', type: 'string', value: f.kind },
+            { name: 'horizontal', type: 'bool', value: f.horizontal },
+            ...(f.length ? [{ name: 'length', type: 'int', value: f.length }] : []),
+            ...(f.kind === 'bench' ? [{ name: 'backrest', type: 'bool', value: f.backrest }] : []),
+          ],
+        })),
+      },
+      {
         // Squares and car parks as polygons; the game draws them at pixel resolution (cobble or asphalt with a curb).
         id: 16,
         name: 'squareshapes',
@@ -2533,6 +2630,38 @@ interface HousePlate {
   /** Where the plate is centred across the tile, px (above the door when there is one). */
   ax: number;
   osm: string;
+}
+
+/** A piece of street furniture: where it stands, which way it lies, and (for areas such as bike racks) how long it is. */
+interface FurnitureObj {
+  key: string;
+  kind: string;
+  osm: string;
+  x: number;
+  y: number;
+  horizontal: boolean;
+  length?: number;
+  backrest: boolean;
+}
+
+/** What the game draws for an OSM element of street furniture (undefined: not drawn). */
+function furnitureKind(e: OsmElement): string | undefined {
+  const t = e.tags;
+  if (!t) return undefined;
+  switch (t.amenity) {
+    case 'bench': return 'bench';
+    case 'waste_basket': case 'waste_disposal': return 'bin';
+    case 'shelter': return 'shelter';
+    case 'bicycle_parking': return 'bikerack';
+    case 'post_box': return 'postbox';
+    case 'recycling': return 'recycling';
+    case 'fountain': case 'drinking_water': return 'fountain';
+    case 'vending_machine': return 'vending';
+    case 'charging_station': return 'charger';
+  }
+  if (t.man_made === 'flagpole') return 'flagpole';
+  if (t.leisure === 'picnic_table') return 'picnic';
+  return undefined;
 }
 
 /** A barrier from the extras cache: a polyline (`points`) or a single point (`x`, `y`). */
