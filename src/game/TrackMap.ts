@@ -293,6 +293,8 @@ export class TrackMap {
     const gid = this.ground[r * this.width + c] - this.firstgid;
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
+    // A refuge or splitter island is paving even where the tile under it is classed as road.
+    if (tile === 'asphalt' && this.shapes.islands.length > 0 && this.shapes.inIsland(x, y)) return 'paving';
     // The vector shapes' own answer (roads over open ground, decks and shore pixels over water), shared with the renderer.
     const field = this.chunks.get(`${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`)?.field;
     // Not on a tile that is solid or special by its decor (trees, statues): those win, as they always did.
@@ -332,7 +334,7 @@ export class TrackMap {
   }
 
   isSolidAt(x: number, y: number) {
-    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y);
+    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
   }
 
   spawn(): { x: number; y: number; heading: number } {

@@ -117,6 +117,14 @@ const ISLAND_MERGE_PX = 100;
 const ISLAND_GAP_PX = 2;
 const ISLAND_LENGTH_PX = 52;
 const ISLAND_WIDTH_PX = 16;
+/** Pedestrian refuges (`crossing:island=yes`): two pieces in the middle of the road, one either side of the crossing's gap; px. */
+const REFUGE_GAP_HALF_PX = 13;
+const REFUGE_LENGTH_PX = 26;
+const REFUGE_WIDTH_PX = 12;
+/** A refuge needs a road at least this many tiles wide, so a lane is left each side of it. */
+const REFUGE_MIN_ROAD_TILES = 3;
+/** Refuges keep this far (px) from a tram track and from a junction. */
+const REFUGE_TRAM_CLEARANCE_PX = 36;
 /** Bike lane centrelines are simplified by this much (tiles) before use, so OSM's wobble doesn't show as a wavy path. */
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 /** Width (tiles) of a pedestrian bridge (a footway or path with `bridge`): the sidewalks and walkways beside road bridges. */
@@ -145,6 +153,8 @@ export interface RoadIsland {
   key: string;
   osm: string;
   points: Vec[];
+  /** Generator rule written to the object (default `road.island`). */
+  rule?: string;
 }
 
 /** An outline of grass or water (a polygon ring; rings of one `group` are an outer boundary plus holes, filled even-odd). */
@@ -859,6 +869,93 @@ function buildMap(cache: Cache) {
       });
     }
     console.log(`Splitter islands: ${islands.length}`);
+  }
+
+  // Pedestrian refuges: every `crossing:island=yes` node on a road gets a pair of islands in the middle of the carriageway, either side of the
+  // zebra's gap. They go into the same `islands` layer as splitter islands (the game carves them out of the road shapes). Skipped where the road is
+  // too narrow, on bridges, near a junction (the piece is shortened to fit) and where tram rails run along the road.
+  {
+    const crossings = new Set<number>();
+    for (const e of els) if (e.type === 'node' && e.tags?.highway === 'crossing' && e.tags['crossing:island'] === 'yes') crossings.add(e.id);
+    const roadNodeCount = new Map<number, number>();
+    for (const w of roads) if (w.nodes) for (const n of new Set(w.nodes)) roadNodeCount.set(n, (roadNodeCount.get(n) ?? 0) + 1);
+    const tramLines = els.filter((e): e is OsmWay => e.type === 'way' && tag(e, 'railway') === 'tram').map((w) => w.geometry.map((p) => ({ x: toTile(p)[0] * TILE_SIZE, y: toTile(p)[1] * TILE_SIZE })));
+    const segDist = (x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }) => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+    };
+    const why: Record<string, number> = {};
+    const skip = (reason: string) => void (why[reason] = (why[reason] ?? 0) + 1);
+    let made = 0;
+    for (const node of crossings) {
+      const w = roads.find((r) => r.nodes?.includes(node) && r.nodes.length === r.geometry.length);
+      if (!w) {
+        skip('not on a drawn road');
+        continue;
+      }
+      if (w.tags!.bridge) {
+        skip('bridge');
+        continue;
+      }
+      if (roadWidth(w.tags!) < REFUGE_MIN_ROAD_TILES + 1) {
+        skip('road too narrow');
+        continue;
+      }
+      if (roadNodeCount.get(node) !== 1) {
+        skip('junction');
+        continue;
+      }
+      const line = straightRoad.get(w)!.map(([x, y]) => ({ x: x * TILE_SIZE, y: y * TILE_SIZE }));
+      const i = w.nodes!.indexOf(node);
+      const at = line[i];
+      if (at.x < 0 || at.y < 0 || at.x > cols * TILE_SIZE || at.y > rows * TILE_SIZE) {
+        skip('outside the map');
+        continue;
+      }
+      if (tramLines.some((t) => t.slice(1).some((p, k) => segDist(at.x, at.y, t[k], p) < REFUGE_TRAM_CLEARANCE_PX))) {
+        skip('tram rails');
+        continue;
+      }
+      const half = (roadWidth(w.tags!) * TILE_SIZE) / 2;
+      const width = roadWidth(w.tags!) >= 5 ? REFUGE_WIDTH_PX : REFUGE_WIDTH_PX * 0.7;
+      for (const dir of [1, -1]) {
+        const next = line[Math.max(0, Math.min(line.length - 1, i + dir))];
+        const l = Math.hypot(next.x - at.x, next.y - at.y);
+        if (!l) continue;
+        const [dx, dy] = [((next.x - at.x) / l) * 1, ((next.y - at.y) / l) * 1];
+        // Room along the road before the next junction node (or the way's end), minus what a junction itself takes.
+        let room = 0;
+        for (let k = i; k + dir >= 0 && k + dir < line.length; k += dir) {
+          room += Math.hypot(line[k + dir].x - line[k].x, line[k + dir].y - line[k].y);
+          if ((roadNodeCount.get(w.nodes![k + dir]) ?? 0) > 1) {
+            room -= half + REFUGE_TRAM_CLEARANCE_PX / 3;
+            break;
+          }
+        }
+        const length = Math.min(REFUGE_LENGTH_PX, room - REFUGE_GAP_HALF_PX - 2);
+        if (length < 10) continue;
+        const [h, g] = [width / 2, REFUGE_GAP_HALF_PX];
+        // Flat base facing the crossing, blunt rounded end away from it.
+        const local: Vec[] = [[g, -h], [g + length * 0.75, -h], [g + length, -h * 0.4], [g + length, h * 0.4], [g + length * 0.75, h], [g, h]];
+        // The overlay only carves vector roads: over a road drawn from tiles the island would be solid but invisible.
+        const onVector = (x: number, y: number) => !!vecRoad.get(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE));
+        const poly = local.map(([u, v]) => [at.x + dx * u - dy * v, at.y + dy * u + dx * v] as Vec);
+        if (!poly.every(([x, y]) => onVector(x, y))) {
+          skip('on a tile-drawn road');
+          continue;
+        }
+        islands.push({
+          key: `island:node/${node}#${dir > 0 ? 'a' : 'b'}`,
+          osm: `node/${node}`,
+          rule: 'crossing.island',
+          points: local.map(([u, v]) => [Math.round((at.x + dx * u - dy * v) * 10) / 10, Math.round((at.y + dy * u + dx * v) * 10) / 10] as Vec),
+        });
+        made++;
+      }
+    }
+    console.log(`Crossing islands: ${crossings.size} tagged, ${made} island pieces; skipped: ${JSON.stringify(why)}`);
   }
 
   // Drottninggatan always has a footway along both sides of the street and its tram tracks: buildings that
@@ -2371,7 +2468,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             polygon: isl.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })),
             properties: [
               { name: 'key', type: 'string', value: isl.key },
-              { name: 'rule', type: 'string', value: 'road.island' },
+              { name: 'rule', type: 'string', value: isl.rule ?? 'road.island' },
               { name: 'osm', type: 'string', value: isl.osm },
             ],
           };
