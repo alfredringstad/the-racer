@@ -948,6 +948,7 @@ function drawTileset(): Img {
   lindenSmall(at(T.LINDEN_SMALL));
   stopSign(at(T.STOP_SIGN));
   statue(at(T.STATUE));
+  // T.GARAGE_RAMP is deliberately empty: an invisible solid tile (the ramp is a strip of canal-side paving that only needs to be unenterable).
   for (let mask = 0; mask < 16; mask++) platform(at(T.PLATFORM + mask), mask);
   for (let mask = 1; mask < 16; mask++) bridgeRail(at(T.BRIDGE_RAIL + mask), mask);
 

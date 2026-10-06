@@ -87,6 +87,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
   generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
   variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.
+- Blocked ground: `BLOCKED_STRIPS` in `scripts/fetch-map.ts` lists places with no OSM data that nothing may enter (the garage ramp by Dalsgatan, flag 31): the paving tiles connected to a lat/lon seed (within `rows` rows) get the invisible, solid decor tile `T.GARAGE_RAMP`.
 - Statues: not in OSM. `STATUE_SQUARES` in `scripts/fetch-map.ts` lists named squares that get a solid `T.STATUE` decor tile on the open cobble/paving tile nearest their centre (currently Moa Martinssons Plats).
 - Trams: `railway=tram` ways go into the `tram` object layer as polylines (props `lines`, `service`, `bridge`,
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a

@@ -223,6 +223,12 @@ function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
 /** Named squares that get a statue in the middle (there is no OSM data for these). */
 const STATUE_SQUARES = ['Moa Martinssons Plats'];
 
+/**
+ * Ground nothing may enter: the paved strip between two arms of the canal by Dalsgatan is the ramp down to an underground garage (flag 31;
+ * not in OSM). The paving tiles connected to `at`, within `rows` tile rows of it, get a solid ramp decor tile (`T.GARAGE_RAMP`; nothing can enter).
+ */
+const BLOCKED_STRIPS: { at: LatLon; rows: number; why: string }[] = [{ at: { lat: 58.5871411, lon: 16.1847331 }, rows: 8, why: 'garage ramp' }];
+
 /** OSM way of the Rådhuset (town hall); Gull-Olle stands on its roof. */
 const RADHUSET_WAY = 285809156;
 
@@ -1403,6 +1409,27 @@ function buildMap(cache: Cache) {
     return libId('ROOF_RIB');
   };
 
+  // Blocked strips (garage ramps): solid slabs.
+  const slab = new Grid<boolean>(cols, rows, false);
+  for (const strip of BLOCKED_STRIPS) {
+    const [sx, sy] = toTile(strip.at);
+    const c0 = Math.floor(sx);
+    const r0 = Math.floor(sy);
+    if (ground.get(c0, r0) !== 'paving') {
+      console.warn(`Blocked strip (${strip.why}): no paving at the seed`);
+      continue;
+    }
+    const todo: Vec[] = [[c0, r0]];
+    slab.set(c0, r0, true);
+    while (todo.length) {
+      const [c, r] = todo.pop()!;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+        if (Math.abs(r + dr - r0) <= strip.rows && ground.get(c + dc, r + dr) === 'paving' && !slab.get(c + dc, r + dr)) {
+          slab.set(c + dc, r + dr, true);
+          todo.push([c + dc, r + dr]);
+        }
+    }
+  }
   const groundIds = new Array<number>(cols * rows);
   const decorIds = new Array<number>(cols * rows).fill(-1);
   for (let r = 0; r < rows; r++)
@@ -1461,6 +1488,7 @@ function buildMap(cache: Cache) {
         decorIds[i] = linden === undefined ? TREE_TILE[tree] : tree === 'small' ? T.LINDEN_SMALL : lindenId(linden, tree === 'TL' ? 0 : tree === 'TR' ? 1 : tree === 'BL' ? 2 : 3);
       }
       else if (extraDecor.get(c, r) !== undefined) decorIds[i] = extraDecor.get(c, r)!;
+      else if (slab.get(c, r)) decorIds[i] = T.GARAGE_RAMP;
     }
 
   // 4. Spawn: on a straight stretch of main road, as close to the centre as possible.
@@ -1496,6 +1524,43 @@ function buildMap(cache: Cache) {
 
   const inside = ({ x, y }: { x: number; y: number }) => x >= 0 && y >= 0 && x <= cols * TILE_SIZE && y <= rows * TILE_SIZE;
   const named = streetShapes.filter((st) => st.points.some(inside));
+
+  // House-number plates: one per building with `addr:housenumber`, on the street-level facade tile nearest the street named in
+  // `addr:street` (corners and storefronts excluded), if that street passes within PLATE_REACH_TILES of it.
+  const plates: HousePlate[] = [];
+  {
+    const streetLines = new Map<string, { x: number; y: number }[][]>();
+    for (const st of streetShapes) if (st.kind !== 'square') streetLines.set(st.name.toLowerCase(), [...(streetLines.get(st.name.toLowerCase()) ?? []), st.points]);
+    const segDist = (x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }) => {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+    };
+    let skipped = 0;
+    buildings.forEach((b, id) => {
+      const tags = b.el.tags;
+      const text = plateText(tags?.['addr:housenumber']);
+      if (!text || !tags?.['addr:street'] || ['church', 'stadsbibliotek', 'strykjarnet', 'strykbradan'].includes(b.style)) return;
+      const lines = streetLines.get(tags['addr:street'].toLowerCase());
+      let best: { c: number; r: number; d: number } | undefined;
+      for (const [c, r] of b.cells) {
+        if (buildingAt.get(c, r) !== id || ground.get(c, r) !== 'building' || ground.get(c, r + 1) === 'building' || facadeAt.get(c, r)) continue;
+        if (ground.get(c - 1, r) !== 'building' || ground.get(c + 1, r) !== 'building') continue; // not on a corner
+        const x = (c + 0.5) * TILE_SIZE;
+        const y = (r + 0.5) * TILE_SIZE;
+        const d = Math.min(...(lines ?? []).flatMap((pts) => pts.slice(1).map((p, i) => segDist(x, y, pts[i], p))));
+        if (d <= PLATE_REACH_TILES * TILE_SIZE && (!best || d < best.d)) best = { c, r, d };
+      }
+      if (!best) {
+        skipped++;
+        if (process.env.DEBUG_PLATES) console.log('plate skipped', b.el.id, tags['addr:street'], text, lines ? 'street found' : 'NO STREET');
+        return;
+      }
+      plates.push({ key: `plate:${b.el.type}/${b.el.id}`, text, street: tags['addr:street'], x: best.c * TILE_SIZE, y: best.r * TILE_SIZE, osm: `${b.el.type}/${b.el.id}` });
+    });
+    console.log(`House-number plates: ${plates.length} placed, ${skipped} with no facade near their street`);
+  }
 
   const tram = {
     tracks: tramTracks
@@ -1656,7 +1721,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1729,7 +1794,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 18,
+    nextlayerid: 19,
     nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + m.roundabouts.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
@@ -2187,6 +2252,36 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
         })),
       },
       {
+        // House-number plates (points at the top-left of the facade tile they sit on); the game draws them with the pixel font.
+        id: 18,
+        name: 'plates',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.plates.map((p: HousePlate, i) => ({
+          id: 200000 + i,
+          name: '',
+          type: 'plate',
+          x: p.x,
+          y: p.y,
+          width: 0,
+          height: 0,
+          point: true,
+          rotation: 0,
+          visible: true,
+          properties: [
+            { name: 'key', type: 'string', value: p.key },
+            { name: 'rule', type: 'string', value: 'plate.housenumber' },
+            { name: 'osm', type: 'string', value: p.osm },
+            { name: 'text', type: 'string', value: p.text },
+            { name: 'street', type: 'string', value: p.street },
+          ],
+        })),
+      },
+      {
         // Squares and car parks as polygons; the game draws them at pixel resolution (cobble or asphalt with a curb).
         id: 16,
         name: 'squareshapes',
@@ -2264,6 +2359,26 @@ function provenanceProps(p: { key: string; rule: string; osm: string[] }) {
     { name: 'rule', type: 'string', value: p.rule },
     { name: 'osm', type: 'string', value: p.osm.join(' ') },
   ];
+}
+
+/** A house-number plate on a facade tile. */
+interface HousePlate {
+  key: string;
+  text: string;
+  street: string;
+  /** Top-left of the facade tile, px. */
+  x: number;
+  y: number;
+  osm: string;
+}
+
+/** A plate is put on a facade within this many tiles of the street it names. */
+const PLATE_REACH_TILES = 20;
+
+/** Text for a plate: the first number of `addr:housenumber` ("12;14" -> "12"), at most 3 characters of the pixel font's digits, letters and hyphen. */
+function plateText(value: string | undefined): string | undefined {
+  const first = value?.split(/[;,/ ]/)[0].toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  return first && /\d/.test(first) && first.length <= 3 ? first : undefined;
 }
 
 /** One pixel per tile, coloured by what's drawn there — a quick sanity check of the whole map. */
