@@ -92,6 +92,12 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   Only on open ground (same test as barriers); areas (bike racks, bench ways, fountains) become their centre, `length` = long side. `horizontal` comes from the nearest platform tiles' run, else the nearest
   street's direction, so benches and shelters lie along them. `Furniture` (src/game/Furniture.ts, owned by `TrackMap`, chunk decorator in RaceScene, depth 0.45) draws each kind as a tiny pixel sprite and
   makes everything but bike racks solid (capsules/circles in `SOLID`, via the `SegmentGrid` shared with `Barriers`). Drawn flat under vehicles; no night glow yet.
+- Entrance stoops: every `entrance=*` node within `ENTRANCE_REACH_TILES` of a wall edge (building tile next to non-building ground, whichever way) becomes an object in layer `entrances`
+  (point on the wall edge, `facing` = the side it opens to, `kind` main/staircase/yes, key `entrance:node/ID`, rule `entrance.osm`); dropped when the ground outside isn't open (`openAt`). About 143 on the map
+  (118 of the 287 are outside it). `Entrances` (src/game/Entrances.ts, owned by `TrackMap`, chunk decorator in RaceScene, depth 0.36) draws a stoop on the ground outside and, for walls the 3/4 view hides
+  (N/E/W), a canopy with a lamp on the roof edge; `main` ones are wider. Each door has a warm night glow (`entrances.glows()` joins `TrackMap.glows`). South doors keep their door tile art (see above).
+- Bus stops: `highway=bus_stop` nodes are street furniture of kind `busstop` (blue sign with a bus on a pole, solid post, `name` property for later). OSM puts them on the carriageway, so a node not on open
+  ground looks `BUS_STOP_SNAP_PX` for the nearest kerb; ones outside the map are dropped.
 - House-number plates: entrances with `addr:housenumber` + `addr:street` get a plate above their door (key `plate:node/ID`, `ax` = where across the tile it is centred); buildings without a plated
   entrance get one from their own `addr:*` tags on the street-level facade tile nearest the named street (`PLATE_REACH_TILES`; not at a corner, not on a storefront,
   not churches or landmarks; key `plate:way/ID`). Layer `plates`, point at the top-left of the facade tile, props `text`, `street`, `ax`, rule `plate.housenumber`. Street geometry comes from all `streetShapes`, including ones just off the map.

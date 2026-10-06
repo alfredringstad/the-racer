@@ -23,6 +23,7 @@ const SOLID: Record<string, { half: number; r: number }> = {
   vending: { half: 0, r: 3 },
   charger: { half: 0, r: 3 },
   flagpole: { half: 0, r: 1.5 },
+  busstop: { half: 0, r: 1.5 },
   picnic: { half: 2, r: 3 },
 };
 const DEPTH = 0.45;
@@ -160,6 +161,17 @@ function draw(p: Piece, px: Px) {
       px(x - 2, y - 5, P.awningGreen, 4, 6);
       px(x - 1, y - 4, P.uiText, 2, 2);
       px(x, y - 3, P.gold, 1, 1); // a spark
+      break;
+    case 'busstop':
+      px(x, y - 8, P.stoneDark, 1, 9); // the pole
+      px(x - 3, y - 14, P.uiText, 7, 7); // a white-edged blue sign with a bus on it
+      px(x - 2, y - 13, P.awningBlue, 5, 5);
+      px(x - 2, y - 12, P.uiText, 5, 2); // the bus: a white body with two windows and two wheels
+      px(x - 1, y - 12, P.awningBlue, 1, 1);
+      px(x + 1, y - 12, P.awningBlue, 1, 1);
+      px(x - 1, y - 10, P.uiText, 1, 1);
+      px(x + 1, y - 10, P.uiText, 1, 1);
+      px(x, y, P.ink, 1, 1);
       break;
     case 'flagpole':
       px(x, y - 11, P.stoneDark, 1, 12);

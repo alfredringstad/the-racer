@@ -133,6 +133,9 @@ const REFUGE_TRAM_CLEARANCE_PX = 36;
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 /** Width (tiles) of a pedestrian bridge (a footway or path with `bridge`): the sidewalks and walkways beside road bridges. */
 const WALKWAY_TILES = 2;
+/** A footway deck is extended over water up to this far (px) at each end, plus `WALKWAY_TUCK_PX` under the quay. */
+const WALKWAY_EXTEND_PX = 48;
+const WALKWAY_TUCK_PX = 14;
 
 /** A square or car park (cobble or asphalt polygon ring); rings of one `group` are an outer boundary plus holes, filled even-odd. */
 export interface SquareShape {
@@ -1012,6 +1015,26 @@ function buildMap(cache: Cache) {
         }
   const tramStops = els.filter((e): e is OsmNode => e.type === 'node' && tag(e, 'railway') === 'tram_stop' && !!tag(e, 'name'));
 
+  // A footway deck beside a bridge stops where the bridge does, but the quay can lie a few px further on (the shore is oblique to the bridge): keep the deck
+  // going straight (along its end tangent) until the tile it would enter is not water, plus a little under the land, so the sidewalk meets the quay cleanly.
+  const extendOverWater = (pts: Vec[]): Vec[] => {
+    const out = pts.map(([x, y]) => [x, y] as Vec);
+    const waterAt = (x: number, y: number) => ground.get(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)) === 'water';
+    for (const end of [0, out.length - 1]) {
+      const from = out[end];
+      const next = out[end === 0 ? 1 : out.length - 2];
+      const l = Math.hypot(from[0] - next[0], from[1] - next[1]);
+      if (!l) continue;
+      const [dx, dy] = [(from[0] - next[0]) / l, (from[1] - next[1]) / l];
+      let d = 0;
+      while (d < WALKWAY_EXTEND_PX && waterAt(from[0] + dx * (d + 4), from[1] + dy * (d + 4))) d += 4;
+      if (d > 0) {
+        d += WALKWAY_TUCK_PX;
+        out[end] = [Math.round((from[0] + dx * d) * 10) / 10, Math.round((from[1] + dy * d) * 10) / 10];
+      }
+    }
+    return out;
+  };
   // Bike lanes: highway=cycleway ways, plus paths/footways signed for bicycles (bicycle=designated, segregated or not), laid on open ground beside the roads (between road and sidewalk), never over roads
   // or buildings. Those on a bridge also cross water.
   // Every lane is emitted as a polyline (layer `lanes`) and the game strokes it at pixel resolution; its cells stay what they were
@@ -1074,7 +1097,7 @@ function buildMap(cache: Cache) {
             kind: 'walkway',
             highway: 'footway',
             widthPx: (WALKWAY_TILES * TILE_SIZE) / 2,
-            points: pts.map(([x, y]) => [Math.round((x + nx * off) * 10) / 10, Math.round((y + ny * off) * 10) / 10] as Vec),
+            points: extendOverWater(pts.map(([x, y]) => [Math.round((x + nx * off) * 10) / 10, Math.round((y + ny * off) * 10) / 10] as Vec)),
             flatStart: true,
             flatEnd: true,
           });
@@ -1127,7 +1150,7 @@ function buildMap(cache: Cache) {
         kind: 'walkway',
         highway: tag(w, 'highway')!,
         widthPx: WALKWAY_TILES * TILE_SIZE,
-        points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+        points: extendOverWater(line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec)),
         flatStart: true,
         flatEnd: true,
       });
@@ -1728,16 +1751,18 @@ function buildMap(cache: Cache) {
     console.log(`House-number plates: ${plates.length} placed (${entrancePlates} at entrances), ${skipped} buildings with no facade near their street`);
   }
 
+  /** Open ground at a map pixel: paving, grass, platform, or a square or car park that no street crosses (where barriers, furniture and stoops may stand). */
+  const openAt = (x: number, y: number) => {
+    const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+    const g = ground.get(c, r);
+    if (g === 'paving' || g === 'grass' || g === 'platform') return true;
+    return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r);
+  };
+
   // Barriers (extras cache): fences, walls, hedges and rails as polylines, bollards and blocks as points, gates as either. Lines are cut where they
   // cross a road, water or a building (a mapped fence across a street would block it), so only open ground keeps them.
   const barriers: BarrierObj[] = [];
   {
-    const openAt = (x: number, y: number) => {
-      const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
-      const g = ground.get(c, r);
-      if (g === 'paving' || g === 'grass' || g === 'platform') return true;
-      return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r); // a square or car park that no street crosses
-    };
     const dropped: Record<string, number> = {};
     for (const e of cache.extras?.elements ?? []) {
       const kind = barrierKind(e);
@@ -1780,12 +1805,6 @@ function buildMap(cache: Cache) {
   // are turned to lie along the nearest platform, else along the nearest street.
   const furniture: FurnitureObj[] = [];
   {
-    const openAt = (x: number, y: number) => {
-      const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
-      const g = ground.get(c, r);
-      if (g === 'paving' || g === 'grass' || g === 'platform') return true;
-      return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r);
-    };
     /** True when the thing at (x, y) should lie east-west. */
     const horizontalAt = (x: number, y: number) => {
       const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
@@ -1822,6 +1841,16 @@ function buildMap(cache: Cache) {
         horizontal = w >= h;
         length = Math.round(Math.max(w, h));
       } else continue;
+      // Bus stop nodes sit on the carriageway in OSM: the sign stands at the nearest kerb instead.
+      if (kind === 'busstop' && !openAt(x, y) && ground.inBounds(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))) {
+        let found: Vec | undefined;
+        for (let d = 3; d <= BUS_STOP_SNAP_PX && !found; d += 2)
+          for (let k = 0; k < 24 && !found; k++) {
+            const [sx, sy] = [x + Math.cos((k / 24) * 2 * Math.PI) * d, y + Math.sin((k / 24) * 2 * Math.PI) * d];
+            if (openAt(sx, sy)) found = [sx, sy];
+          }
+        if (found) [x, y] = found;
+      }
       if (!openAt(x, y)) {
         dropped++;
         continue;
@@ -1836,9 +1865,48 @@ function buildMap(cache: Cache) {
         horizontal: horizontal ?? horizontalAt(x, y),
         length,
         backrest: e.tags?.backrest !== 'no',
+        ...(kind === 'busstop' && e.tags?.name ? { name: e.tags.name } : {}),
       });
     }
     console.log(`Street furniture: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; not on open ground (dropped): ${dropped}`);
+  }
+
+  // Entrances (extras cache): every entrance on a wall gets a stoop on the open ground outside it and a canopy on the roof edge, so doors show on walls the 3/4 view hides
+  // too (and the ones on south walls, which have a door in the tile art). The wall edge nearest the node decides which way it faces; no open ground outside, no entrance.
+  const entrances: EntranceObj[] = [];
+  {
+    const dirs: [EntranceObj['facing'], number, number][] = [['E', 1, 0], ['W', -1, 0], ['S', 0, 1], ['N', 0, -1]];
+    for (const e of cache.extras?.elements ?? []) {
+      if (e.type !== 'node' || !e.tags?.entrance) continue;
+      const [x, y] = toTile(e);
+      const [c0, r0] = [Math.floor(x), Math.floor(y)];
+      let best: { facing: EntranceObj['facing']; at: Vec; d: number; dc: number; dr: number } | undefined;
+      for (let r = r0 - 1; r <= r0 + 1; r++)
+        for (let c = c0 - 1; c <= c0 + 1; c++) {
+          if (!ground.inBounds(c, r) || ground.get(c, r) !== 'building') continue;
+          for (const [facing, dc, dr] of dirs) {
+            if (!ground.inBounds(c + dc, r + dr) || ground.get(c + dc, r + dr) === 'building') continue;
+            // The shared edge, in tile coordinates; the node's nearest point on it.
+            const at: Vec = dc ? [dc > 0 ? c + 1 : c, Math.max(r, Math.min(r + 1, y))] : [Math.max(c, Math.min(c + 1, x)), dr > 0 ? r + 1 : r];
+            const d = Math.hypot(x - at[0], y - at[1]);
+            if (d <= ENTRANCE_REACH_TILES && (!best || d < best.d)) best = { facing, at, d, dc, dr };
+          }
+        }
+      if (!best) continue;
+      const [ex, ey] = [best.at[0] * TILE_SIZE, best.at[1] * TILE_SIZE];
+      if (!openAt(ex + best.dc * 4, ey + best.dr * 4)) continue; // the wall stands on a road or the water: no room for a stoop
+      entrances.push({
+        key: `entrance:node/${e.id}`,
+        osm: `node/${e.id}`,
+        x: Math.round(ex * 10) / 10,
+        y: Math.round(ey * 10) / 10,
+        facing: best.facing,
+        kind: e.tags.entrance === 'main' ? 'main' : e.tags.entrance === 'staircase' ? 'staircase' : 'yes',
+      });
+    }
+    const byFacing: Record<string, number> = {};
+    for (const en of entrances) byFacing[en.facing] = (byFacing[en.facing] ?? 0) + 1;
+    console.log(`Entrance stoops: ${entrances.length} (${Object.entries(byFacing).map(([k, v]) => `${k} ${v}`).join(', ')})`);
   }
 
   const tram = {
@@ -2000,7 +2068,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -2073,7 +2141,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 21,
+    nextlayerid: 22,
     nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + m.roundabouts.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
@@ -2622,6 +2690,37 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
             { name: 'horizontal', type: 'bool', value: f.horizontal },
             ...(f.length ? [{ name: 'length', type: 'int', value: f.length }] : []),
             ...(f.kind === 'bench' ? [{ name: 'backrest', type: 'bool', value: f.backrest }] : []),
+            ...(f.name ? [{ name: 'name', type: 'string', value: f.name }] : []),
+          ],
+        })),
+      },
+      {
+        // Entrances (points on the wall edge, `facing` = the side the door opens to): the game draws a stoop and canopy and lights the door at night (src/game/Entrances.ts).
+        id: 21,
+        name: 'entrances',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.entrances.map((en: EntranceObj, i) => ({
+          id: 500000 + i,
+          name: '',
+          type: 'entrance',
+          x: en.x,
+          y: en.y,
+          width: 0,
+          height: 0,
+          point: true,
+          rotation: 0,
+          visible: true,
+          properties: [
+            { name: 'key', type: 'string', value: en.key },
+            { name: 'rule', type: 'string', value: 'entrance.osm' },
+            { name: 'osm', type: 'string', value: en.osm },
+            { name: 'facing', type: 'string', value: en.facing },
+            { name: 'kind', type: 'string', value: en.kind },
           ],
         })),
       },
@@ -2718,6 +2817,16 @@ interface HousePlate {
   osm: string;
 }
 
+/** An entrance on a wall: the point on the wall's edge and the side it opens to. */
+interface EntranceObj {
+  key: string;
+  osm: string;
+  x: number;
+  y: number;
+  facing: 'N' | 'E' | 'S' | 'W';
+  kind: 'main' | 'staircase' | 'yes';
+}
+
 /** A piece of street furniture: where it stands, which way it lies, and (for areas such as bike racks) how long it is. */
 interface FurnitureObj {
   key: string;
@@ -2728,6 +2837,8 @@ interface FurnitureObj {
   horizontal: boolean;
   length?: number;
   backrest: boolean;
+  /** Bus stops: the stop's name. */
+  name?: string;
 }
 
 /** What the game draws for an OSM element of street furniture (undefined: not drawn). */
@@ -2745,6 +2856,7 @@ function furnitureKind(e: OsmElement): string | undefined {
     case 'vending_machine': return 'vending';
     case 'charging_station': return 'charger';
   }
+  if (t.highway === 'bus_stop') return 'busstop';
   if (t.man_made === 'flagpole') return 'flagpole';
   if (t.leisure === 'picnic_table') return 'picnic';
   return undefined;
@@ -2789,6 +2901,9 @@ function thinLine(pts: Vec[], eps: number): Vec[] {
   if (farD <= eps) return [a, b];
   return [...thinLine(pts.slice(0, far + 1), eps).slice(0, -1), ...thinLine(pts.slice(far), eps)];
 }
+
+/** A bus stop node that is not on open ground looks this far (px) for the kerb to put its sign on. */
+const BUS_STOP_SNAP_PX = 56;
 
 /** An entrance node belongs to a facade tile if it lies within this many tiles of the tile's south edge. */
 const ENTRANCE_REACH_TILES = 0.9;

@@ -10,6 +10,7 @@ import { VectorOverlay } from './VectorOverlay';
 import { SurfaceFields, fieldSurface, groundSurface, type Field } from './SurfaceField';
 import { Barriers } from './Barriers';
 import { Furniture } from './Furniture';
+import { Entrances } from './Entrances';
 import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from './ShapeIndex';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
@@ -126,6 +127,8 @@ export class TrackMap {
   readonly barriers: Barriers;
   /** Benches, bins, shelters, post boxes...: small objects, the sturdy ones solid (see Furniture). */
   readonly furniture: Furniture;
+  /** Stoops and canopies at doors, and their night lights (see Entrances). */
+  readonly entrances: Entrances;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -165,6 +168,7 @@ export class TrackMap {
     this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
     this.barriers = new Barriers(data);
     this.furniture = new Furniture(data);
+    this.entrances = new Entrances(data);
     this.vectorOverlay = new VectorOverlay(scene);
     this.fields = new SurfaceFields(this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
@@ -202,6 +206,7 @@ export class TrackMap {
       const shop = shopOfTileId(this.decor[i] - this.firstgid);
       if (shop) glows.push({ x: c * TILE_SIZE + (SHOPS[shop.slot].facing === 'W' ? 2 : 14), y: r * TILE_SIZE + 2, kind: 'shop', seed: hash01(shop.slot, 99) });
     }
+    glows.push(...this.entrances.glows());
     this.glows = new PointIndex(glows);
 
     const signs: SignPost[] = (data.layers.find((l) => l.name === 'signs')?.objects ?? []).map((o) => {
