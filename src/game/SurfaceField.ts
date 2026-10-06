@@ -1,5 +1,6 @@
 import { isBikeLaneId, surfaceOfTileId, T, TILE_SIZE, type Surface } from './tiles';
 import { ShapeIndex, fillArea, segmentDist } from './ShapeIndex';
+import { GRASS, WATER, type GroundData } from './GroundShapes';
 
 /**
  * One answer per pixel to "what do the vector shapes make of this pixel?", computed once per chunk and shared by the
@@ -47,6 +48,8 @@ export interface Field {
   pw: number;
   ph: number;
   data: Uint8Array;
+  /** The grass/paving/water outlines' per-pixel kinds (undefined when no tile of the chunk is a boundary tile). */
+  ground?: GroundData;
 }
 
 /** Tile class: 0 open ground (paving/grass), 1 paved (road tiles, tile-painted lanes), 2 anything else (buildings), 3 water. Off-map is paved. */
@@ -73,14 +76,14 @@ export class SurfaceFields {
     return tileClassOf(this.ground[r * this.width + c] - this.firstgid);
   }
 
-  /** The field of the chunk at (x0, y0); `water` marks the chunk's pixels the water outlines cover. Undefined when no shape reaches it. */
-  build(x0: number, y0: number, w: number, h: number, water?: Uint8Array): Field | undefined {
+  /** The field of the chunk at (x0, y0), given what the outlines make of its boundary tiles. Undefined when neither a shape nor an outline matters. */
+  build(x0: number, y0: number, w: number, h: number, ground?: GroundData): Field | undefined {
     const pm = MARGIN;
     const pw = w + 2 * pm;
     const ph = h + 2 * pm;
     const ids = this.shapes.near(x0 - pm, y0 - pm, x0 + w + pm, y0 + h + pm);
     const areas = this.shapes.nearAreas(x0 - pm, y0 - pm, x0 + w + pm, y0 + h + pm);
-    if (!ids.size && !areas.length) return undefined;
+    if (!ids.size && !areas.length) return ground && { x0, y0, w, h, pw, ph, data: new Uint8Array(pw * ph), ground };
 
     // 1. Cover.
     const cover = new Uint8Array(pw * ph);
@@ -113,7 +116,7 @@ export class SurfaceFields {
         any = true;
       });
     }
-    if (!any) return undefined;
+    if (!any) return ground && { x0, y0, w, h, pw, ph, data: new Uint8Array(pw * ph), ground };
 
     // Tile class per pixel, via a window of tiles around the chunk.
     const tc0 = Math.floor((x0 - pm) / TILE_SIZE);
@@ -171,7 +174,9 @@ export class SurfaceFields {
         const x = px - pm;
         const y = py - pm;
         if (level && x >= 0 && y >= 0 && x < w && y < h) {
-          const shore = k === 3 && !deck[i] && !!water && !water[y * w + x] && level > 1;
+          // Shore: a pixel of a water tile that the outlines call land (a boundary tile's final kind is not water).
+          const kind = ground ? ground.fin[y * w + x] : -1;
+          const shore = k === 3 && !deck[i] && level > 1 && kind >= 0 && kind !== WATER;
           // A walkway (level 1) is only drawn over water; everything else on open ground, and over water as a deck or shore pixel.
           if (k === 0 ? level > 1 : k === 3 && (deck[i] === 1 || shore)) {
             v |= DRAWN;
@@ -180,7 +185,7 @@ export class SurfaceFields {
         }
         data[i] = v;
       }
-    return { x0, y0, w, h, pw, ph, data };
+    return { x0, y0, w, h, pw, ph, data, ground };
   }
 }
 
@@ -191,6 +196,17 @@ export function fieldSurface(f: Field, x: number, y: number): Surface | undefine
   if (px < MARGIN || py < MARGIN || px >= MARGIN + f.w || py >= MARGIN + f.h) return undefined;
   const v = f.data[py * f.pw + px];
   return v & DRAWN ? COVER[(v & LEVEL) - 1].surface : undefined;
+}
+
+/** The kind the outlines give a pixel of a boundary tile (grass, paving, water), or undefined elsewhere. */
+export function groundSurface(f: Field, x: number, y: number): Surface | undefined {
+  const g = f.ground;
+  if (!g) return undefined;
+  const px = Math.floor(x) - f.x0;
+  const py = Math.floor(y) - f.y0;
+  if (px < 0 || py < 0 || px >= f.w || py >= f.h) return undefined;
+  const k = g.fin[py * f.w + px];
+  return k < 0 ? undefined : k === WATER ? 'water' : k === GRASS ? 'grass' : 'paving';
 }
 
 /** Chamfer (3-4) distance transform: for every pixel, 3 × the distance to the nearest feature pixel (feature = 1). */

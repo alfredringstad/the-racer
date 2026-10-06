@@ -15,12 +15,31 @@ import { prop, type TiledMap } from './TrackMap';
  */
 
 /** Kinds, as indices into KIND_TILE. */
-const GRASS = 0;
-const WATER = 1;
-const PAVING = 2;
+export const GRASS = 0;
+export const WATER = 1;
+export const PAVING = 2;
 const KIND_TILE = [T.GRASS, T.WATER, T.PAVING];
 /** A pixel may change to a neighbouring tile's kind only this close (px) to that tile. */
 const BAND = 12;
+
+/** The per-pixel result of the outlines for one chunk. */
+export interface GroundData {
+  x0: number;
+  y0: number;
+  w: number;
+  h: number;
+  cols: number;
+  rows: number;
+  /** Margin (tiles) of the `kinds` window, and its width. */
+  m: number;
+  ww: number;
+  /** Kind of each tile in the window (-1: roads, buildings, decks, off-map). */
+  kinds: Int8Array;
+  /** Per tile: bit 1 candidate (two of the three kinds meet), bit 2 has water around. */
+  cand: Uint8Array;
+  /** Final kind per pixel of the candidate tiles, -1 elsewhere. */
+  fin: Int8Array;
+}
 
 interface Area {
   kind: typeof GRASS | typeof WATER;
@@ -140,16 +159,8 @@ export class GroundShapes {
     return any ? mask : undefined;
   }
 
-  /** Which pixels of the rectangle the water outlines cover (1 = water), for drawing roads on shore pixels of water tiles. */
-  waterMask(x0: number, y0: number, w: number, h: number): Uint8Array | undefined {
-    const mask = this.rasterise(x0, y0, w, h);
-    if (!mask) return undefined;
-    for (let i = 0; i < mask.length; i++) mask[i] = (mask[i] >> 1) & 1;
-    return mask;
-  }
-
-  /** Redraws the grass/paving/water boundary tiles inside the chunk; returns undefined when there are none. */
-  drawChunk(key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
+  /** What the outlines make of the grass/paving/water boundary tiles inside the chunk (per-pixel kind); undefined when there are none. */
+  compute(x0: number, y0: number, w: number, h: number): GroundData | undefined {
     const c0 = x0 / TILE_SIZE;
     const r0 = y0 / TILE_SIZE;
     const cols = w / TILE_SIZE;
@@ -205,6 +216,13 @@ export class GroundShapes {
             fin[py * w + px] = want;
           }
       }
+    return { x0, y0, w, h, cols, rows, m, ww, kinds, cand, fin };
+  }
+
+  /** Redraws the boundary tiles of a computed chunk (quay edge and shadow along shores); returns undefined when nothing needs drawing. */
+  paint(key: string, d: GroundData): Phaser.GameObjects.Image | undefined {
+    const { x0, y0, w, h, cols, rows, m, ww, kinds, cand, fin } = d;
+    const tileKind = (c: number, r: number) => kinds[(r + m) * ww + c + m];
     // Kind at a pixel for the quay rule: the final kind inside candidate tiles, else the tile's own kind.
     const kindAtPx = (px: number, py: number) => {
       if (px >= 0 && py >= 0 && px < w && py < h && fin[py * w + px] >= 0) return fin[py * w + px];

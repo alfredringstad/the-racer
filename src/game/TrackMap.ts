@@ -10,6 +10,7 @@ import { GroundShapes } from './GroundShapes';
 import { VectorOverlay } from './VectorOverlay';
 import { SurfaceFields, fieldSurface, groundSurface, type Field } from './SurfaceField';
 import { Barriers } from './Barriers';
+import { Furniture } from './Furniture';
 import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from './ShapeIndex';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
@@ -125,6 +126,8 @@ export class TrackMap {
   private readonly fields: SurfaceFields;
   /** Fences, walls, hedges, bollards: thin solid lines (see Barriers). */
   readonly barriers: Barriers;
+  /** Benches, bins, shelters, post boxes...: small objects, the sturdy ones solid (see Furniture). */
+  readonly furniture: Furniture;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -164,6 +167,7 @@ export class TrackMap {
     this.groundShapes = new GroundShapes(scene, data, this.ground, this.firstgid, this.width, this.height);
     this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
     this.barriers = new Barriers(data);
+    this.furniture = new Furniture(data);
     this.vectorOverlay = new VectorOverlay(scene);
     this.fields = new SurfaceFields(this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
@@ -289,11 +293,11 @@ export class TrackMap {
     const gid = this.ground[r * this.width + c] - this.firstgid;
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
-    if (!this.shapes.any) return tile;
     // The vector shapes' own answer (roads over open ground, decks and shore pixels over water), shared with the renderer.
     const field = this.chunks.get(`${Math.floor(c / CHUNK)},${Math.floor(r / CHUNK)}`)?.field;
     // Not on a tile that is solid or special by its decor (trees, statues): those win, as they always did.
-    const own = field && (tile === 'paving' || tile === 'grass' || tile === 'water') ? fieldSurface(field, x, y) : undefined;
+    const open = tile === 'paving' || tile === 'grass' || tile === 'water';
+    const own = field && open ? (fieldSurface(field, x, y) ?? groundSurface(field, x, y)) : undefined;
     if (own) return own;
     // A bike path that squeezes past a wall or the quay stays drivable along its centreline (the tile grid is coarser than the path).
     if (tile === 'water' || tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
@@ -328,7 +332,7 @@ export class TrackMap {
   }
 
   isSolidAt(x: number, y: number) {
-    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y);
+    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y);
   }
 
   spawn(): { x: number; y: number; heading: number } {
@@ -405,12 +409,13 @@ export class TrackMap {
       chunk.objects.push(edges);
       chunk.textures.push(`road-edges-${cx}-${cy}`);
     }
-    const gEdges = this.groundShapes.drawChunk(`ground-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    const outlines = this.groundShapes.compute(x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    chunk.field = this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, outlines);
+    const gEdges = outlines && this.groundShapes.paint(`ground-edges-${cx}-${cy}`, outlines);
     if (gEdges) {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
     }
-    chunk.field = this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, this.groundShapes.waterMask(x0, y0, w * TILE_SIZE, h * TILE_SIZE));
     const laneEdges = chunk.field && this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, chunk.field);
     if (laneEdges) {
       chunk.objects.push(laneEdges);
