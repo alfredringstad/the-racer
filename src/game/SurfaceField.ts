@@ -156,6 +156,28 @@ export class SurfaceFields {
       for (const i of grow) deck[i] = 1;
     }
 
+    // 3b. Wedges: a pixel of an open-ground tile that the outlines call water, touching a deck, joins the deck (the oblique shoreline cuts
+    // through the quay tile, and the deck's edge would otherwise leave a sliver of water beside it).
+    const wedge = new Uint8Array(pw * ph);
+    if (ground)
+      for (let pass = 0; pass < 6; pass++) {
+        const grow: [number, number][] = [];
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const px = x + pm;
+            const py = y + pm;
+            const i = py * pw + px;
+            if (deck[i] || ground.fin[y * w + x] !== WATER || classOf(x0 + x, y0 + y) !== 0) continue;
+            const n = [i - 1, i + 1, i - pw, i + pw].find((j) => deck[j]);
+            if (n !== undefined) grow.push([i, Math.max(cover[n], 1)]);
+          }
+        for (const [i, lv] of grow) {
+          deck[i] = 1;
+          wedge[i] = 1;
+          if (cover[i] < lv) cover[i] = lv;
+        }
+      }
+
     // 4. Splitter islands are carved out of the roads (after the closing, so it doesn't fill them back in).
     for (const isl of this.shapes.islands) {
       if (isl.maxX < x0 - pm || isl.minX > x0 + w + pm || isl.maxY < y0 - pm || isl.minY > y0 + h + pm) continue;
@@ -179,7 +201,8 @@ export class SurfaceFields {
           const kind = ground ? ground.fin[y * w + x] : -1;
           const shore = k === 3 && !deck[i] && level > 1 && kind >= 0 && kind !== WATER;
           // A walkway (level 1) is only drawn over water; everything else on open ground, and over water as a deck or shore pixel.
-          if (k === 0 ? level > 1 : k === 3 && (deck[i] === 1 || shore)) {
+          if (k === 0 && wedge[i]) v |= DRAWN | OVER_WATER;
+          else if (k === 0 ? level > 1 : k === 3 && (deck[i] === 1 || shore)) {
             v |= DRAWN;
             if (k === 3 && !shore) v |= OVER_WATER;
           }
