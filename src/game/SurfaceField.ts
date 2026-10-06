@@ -201,7 +201,8 @@ export class SurfaceFields {
           const kind = ground ? ground.fin[y * w + x] : -1;
           const shore = k === 3 && !deck[i] && level > 1 && kind >= 0 && kind !== WATER;
           // A walkway (level 1) is only drawn over water; everything else on open ground, and over water as a deck or shore pixel.
-          if (k === 0 && wedge[i]) v |= DRAWN | OVER_WATER;
+          // A deck pixel the outlines call water on a land tile (the shoreline cuts the quay tile) is drawn too: a walkway is otherwise skipped on land.
+          if (k === 0 && (wedge[i] || (deck[i] && kind === WATER))) v |= DRAWN | OVER_WATER;
           else if (k === 0 ? level > 1 : k === 3 && (deck[i] === 1 || shore)) {
             v |= DRAWN;
             if (k === 3 && !shore) v |= OVER_WATER;
