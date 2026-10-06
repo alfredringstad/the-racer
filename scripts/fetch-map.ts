@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
-import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, roofTintOf, wallTintOf } from './lib/buildings';
+import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, roofTintOf, wallTintOf, facadeRows } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
 import { buildMarkings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
@@ -27,7 +27,7 @@ import { simplifyLine } from './lib/simplify';
 import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { bikeLaneId, lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -527,13 +527,13 @@ function buildMap(cache: Cache) {
   }
   // Buildings: remember which building owns each tile so styles apply per building.
   const buildingAt = new Grid<number>(cols, rows, -1);
-  const buildings: { el: OsmElement; style: BuildingStyle; wallTint: number; roofTint: number; cells: Vec[] }[] = [];
+  const buildings: { el: OsmElement; style: BuildingStyle; wallTint: number; roofTint: number; floors: number; cells: Vec[] }[] = [];
   for (const el of els) {
     if (OMIT_BUILDINGS.has(el.id)) continue;
     if (!tag(el, 'building') || ['roof', 'carport'].includes(tag(el, 'building')!) || underground(el)) continue;
     const rings = ringsOf(el);
     if (!rings.length) continue;
-    const b = { el, style: 'residential' as BuildingStyle, wallTint: 0, roofTint: 0, cells: [] as Vec[] };
+    const b = { el, style: 'residential' as BuildingStyle, wallTint: 0, roofTint: 0, floors: 2, cells: [] as Vec[] };
     fillRings(ground, rings, (c, r) => {
       ground.set(c, r, 'building');
       buildingAt.set(c, r, buildings.length);
@@ -584,12 +584,33 @@ function buildMap(cache: Cache) {
     b.style = buildingStyle(b.el.tags, worship.has(id));
     b.wallTint = wallTintOf(b.el.tags, b.style, hash(b.el.id % 65521, 0, 41));
     b.roofTint = roofTintOf(b.el.tags, b.style, hash(b.el.id % 65521, 0, 42));
+    // Deepest column of the building (tiles from a column's southern edge up to its northern one).
+    const own = new Set(b.cells.map(([c, r]) => c + r * cols));
+    let depth = 0;
+    for (const [c, r] of b.cells) {
+      if (own.has(c + (r + 1) * cols)) continue;
+      let n = 1;
+      while (own.has(c + (r - n) * cols)) n++;
+      depth = Math.max(depth, n);
+    }
+    b.floors = facadeRows(b.el.tags, depth);
     if (b.cells.length && poiFacade(b.el.tags)) {
       const cx = b.cells.reduce((a, [c]) => a + c, 0) / b.cells.length;
       const cy = b.cells.reduce((a, [, r]) => a + r, 0) / b.cells.length;
       pois.push({ tags: b.el.tags!, at: [cx + 0.5, cy + 0.5] });
     }
   });
+
+  /**
+   * Where a building tile sits in its facade: `k` = building tiles south of it (0 = street level), and the facade has `rows` rows
+   * (that of the building at the southern end of the run), so the tile is facade while k < rows and roof beyond.
+   */
+  const facadeOf = (c: number, r: number) => {
+    let k = 0;
+    while (k < MAX_FACADE_ROWS && ground.get(c, r + k + 1) === 'building') k++;
+    const rows = buildings[buildingAt.get(c, r + k)!]?.floors ?? 2;
+    return { k, rows, roof: k >= rows };
+  };
 
   // Roads: wide first, so narrower streets that share tiles keep their own surface.
   const roads = els
@@ -1111,7 +1132,7 @@ function buildMap(cache: Cache) {
     const cx = b.cells.reduce((a, [c]) => a + c, 0) / b.cells.length;
     const cy = b.cells.reduce((a, [, r]) => a + r, 0) / b.cells.length;
     const roof = b.cells
-      .filter(([c, r]) => buildingAt.get(c, r) === id && ground.get(c, r) === 'building' && ground.get(c, r + 2) === 'building')
+      .filter(([c, r]) => buildingAt.get(c, r) === id && ground.get(c, r) === 'building' && facadeOf(c, r).roof)
       .sort((a, z) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(z[0] - cx, z[1] - cy))[0];
     if (roof) {
       extraDecor.set(roof[0], roof[1], T.STEEPLE);
@@ -1124,7 +1145,7 @@ function buildMap(cache: Cache) {
     const cx = b.cells.reduce((a, [c]) => a + c, 0) / b.cells.length;
     const cy = b.cells.reduce((a, [, r]) => a + r, 0) / b.cells.length;
     const roof = b.cells
-      .filter(([c, r]) => buildingAt.get(c, r) === id && ground.get(c, r) === 'building' && ground.get(c, r + 2) === 'building' && extraDecor.get(c, r) === undefined)
+      .filter(([c, r]) => buildingAt.get(c, r) === id && ground.get(c, r) === 'building' && facadeOf(c, r).roof && extraDecor.get(c, r) === undefined)
       .sort((a, z) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(z[0] - cx, z[1] - cy))[0];
     if (roof) extraDecor.set(roof[0], roof[1], T.GULL_OLLE);
     else console.warn('Gull-Olle: no roof tile found on the Rådhuset');
@@ -1179,7 +1200,7 @@ function buildMap(cache: Cache) {
     const edge = (c: number, r: number) => {
       const o = ground.get(c + out, r);
       return (
-        ground.get(c, r) === 'building' && ground.get(c, r + 2) === 'building' && extraDecor.get(c, r) === undefined &&
+        ground.get(c, r) === 'building' && facadeOf(c, r).roof && extraDecor.get(c, r) === undefined &&
         o !== 'building' && o !== 'water' && o !== undefined
       );
     };
@@ -1348,13 +1369,17 @@ function buildMap(cache: Cache) {
           diagRoadId(mask, g === 'asphalt', (dc, dr) => ground.get(c + dc, r + dr) === 'water') ??
           (g === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask;
       } else if (g === 'building') {
-        // 3/4 view: the two southernmost rows of a building are its facade.
+        // 3/4 view: the southernmost rows of a building are its facade (2 to MAX_FACADE_ROWS, by storeys), the rest roof.
         const owner = buildings[buildingAt.get(c, r)!];
         const style = owner?.style ?? 'residential';
         if (style === 'stadsbibliotek') id = libraryTileAt(c, r);
-        else if (ground.get(c, r + 1) !== 'building') id = lowerWallId(facadeAt.get(c, r) ?? style, owner?.wallTint);
-        else if (ground.get(c, r + 2) !== 'building') id = upperWallId(style, owner?.wallTint);
-        else id = roofDetailAt(c, r, style, owner?.roofTint ?? 0) ?? roofId(style, owner?.roofTint);
+        else {
+          const f = facadeOf(c, r);
+          if (f.k === 0) id = lowerWallId(facadeAt.get(c, r) ?? style, owner?.wallTint);
+          else if (f.k === f.rows - 1) id = upperWallId(style, owner?.wallTint);
+          else if (f.k < f.rows) id = midWallId(style, owner?.wallTint);
+          else id = roofDetailAt(c, r, style, owner?.roofTint ?? 0) ?? roofId(style, owner?.roofTint);
+        }
       }
       else if (g === 'platform') {
         const plat = (dc: number, dr: number) => ground.get(c + dc, r + dr) === 'platform';
@@ -2201,7 +2226,7 @@ function preview(m: ReturnType<typeof buildMap>): Img {
     if (bt) {
       if (bt.part === 'roof' || bt.part === 'detail') return bt.tint ? ROOF_TINT_COLOURS[ROOF_TINTS[bt.tint] as 'black'].base : roofColour[BUILDING_STYLES[bt.index]];
       if (bt.tint) return WALL_TINT_COLOURS[WALL_TINTS[bt.tint]].base;
-      if (bt.part === 'upper') return roofColour[BUILDING_STYLES[bt.index]];
+      if (bt.part === 'upper' || bt.part === 'mid') return roofColour[BUILDING_STYLES[bt.index]];
       const f = FACADES[bt.index];
       return storefront[f] ?? roofColour[f as BuildingStyle];
     }

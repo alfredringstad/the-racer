@@ -1,4 +1,4 @@
-import { BUILDING_STYLES, buildingTile, lowerWallId, roofId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS, upperWallId } from './tiles';
+import { BUILDING_STYLES, buildingTile, lowerWallId, MAX_FACADE_ROWS, midWallId, roofId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS, upperWallId } from './tiles';
 
 /**
  * Draws oblique building walls as 45° edges instead of tile staircases.
@@ -7,15 +7,16 @@ import { BUILDING_STYLES, buildingTile, lowerWallId, roofId, surfaceOfTileId, T,
  * steps. A convex corner tile (open on two perpendicular sides) that sits on such a staircase (a run of 1-tile
  * steps all going the same way, see `chainStair`) loses the half of its area that faces the corner, which
  * turns the staircase into a 45° outline. The 3/4 view is then redone per pixel column around those tiles:
- * the 16 px above a column's southern edge are lower facade, the 16 px above that upper facade, the rest
+ * the 16 px above a column's southern edge are lower facade, then storeys of 16 px each (the building's own facade
+ * height, up to `MAX_FACADE_ROWS`; the top one is the eave storey), the rest
  * roof, so the facades slide along the diagonal, and the roof gets a dark eave line along the cut.
  * Straight walls and real building corners are left alone. Physics still uses the tiles.
  */
 
-/** Tiles around a cut tile that are redrawn: the facade bands reach two tiles north of the southern edge. */
-const REACH = 2;
+/** Tiles around a cut tile that are redrawn: the facade bands reach this many tiles north of the southern edge. */
+const REACH = MAX_FACADE_ROWS;
 /** Margin (tiles) of the pixel window around the chunk. */
-const MARGIN = 3;
+const MARGIN = MAX_FACADE_ROWS + 1;
 /** Weight of the eave/edge colour on the roof and facade pixels along a cut. */
 const EAVE_ROOF = 0.45;
 const EAVE_WALL = 0.25;
@@ -104,6 +105,24 @@ export class BuildingEdges {
     return s;
   }
 
+  /** Facade rows of the wall next to (c, r), the row of a column's southern edge: counted up from the nearest street-level tile in that column (2 when there is none). */
+  private facadeRowsAt(c: number, r: number) {
+    for (const dr of [0, -1, 1, -2, 2])
+      if (buildingTile(this.tileAt(c, r + dr))?.part === 'lower') {
+        let rows = 1;
+        while (rows < MAX_FACADE_ROWS) {
+          const part = buildingTile(this.tileAt(c, r + dr - rows))?.part;
+          if (part === 'mid') rows++;
+          else {
+            if (part === 'upper') rows++;
+            break;
+          }
+        }
+        return Math.max(rows, 2);
+      }
+    return 2;
+  }
+
   /** Style index, wall tint and roof tint of the building tiles nearest to (c, r). */
   private lookNear(c: number, r: number) {
     let style: number | undefined;
@@ -182,12 +201,13 @@ export class BuildingEdges {
     for (let px = 0; px < pw; px++) {
       let run = 0;
       for (let py = ph - 1; py >= 0; py--) {
-        run = inside[py * pw + px] ? Math.min(TILE_SIZE * 2 + 1, run + 1) : 0;
+        run = inside[py * pw + px] ? Math.min(TILE_SIZE * MAX_FACADE_ROWS + 1, run + 1) : 0;
         below[py * pw + px] = run;
       }
     }
     const open = (wx: number, wy: number) => wx < 0 || wy < 0 || wx >= pw || wy >= ph || !inside[wy * pw + wx];
 
+    const rowsCache = new Map<number, number>();
     const tex = this.scene.textures.createCanvas(key, w, h)!;
     const img = tex.context.createImageData(w, h);
     const out = new Uint32Array(img.data.buffer);
@@ -217,7 +237,10 @@ export class BuildingEdges {
             const d = below[wy * pw + wx] - 1; // 0 on the southernmost building pixel of the column
             let id: number;
             let ty = y;
-            if (d < TILE_SIZE * 2) {
+            // Facade rows of the building whose wall this column belongs to, read off its tiles next to the edge.
+            const rb0 = Math.floor((y0 + py + d) / TILE_SIZE);
+            const rows = rowsCache.get(gc * 100000 + rb0) ?? (rowsCache.set(gc * 100000 + rb0, this.facadeRowsAt(gc, rb0)), rowsCache.get(gc * 100000 + rb0)!);
+            if (d < TILE_SIZE * rows) {
               // Facade: the tile that stands in this column next to the edge.
               const rb = Math.floor((y0 + py + d) / TILE_SIZE);
               let lower = -1;
@@ -232,13 +255,11 @@ export class BuildingEdges {
               const lowerTile = lower >= 0 ? buildingTile(lower)! : undefined;
               const style = lowerTile && lowerTile.index < BUILDING_STYLES.length ? lowerTile.index : near.style;
               const wall = lowerTile ? lowerTile.tint : near.wall;
-              if (d < TILE_SIZE) {
-                id = lower >= 0 ? lower : lowerWallId(BUILDING_STYLES[style], wall);
-                ty = TILE_SIZE - 1 - d;
-              } else {
-                id = upperWallId(BUILDING_STYLES[style], wall);
-                ty = TILE_SIZE * 2 - 1 - d;
-              }
+              const k = Math.floor(d / TILE_SIZE);
+              if (k === 0) id = lower >= 0 ? lower : lowerWallId(BUILDING_STYLES[style], wall);
+              else if (k === rows - 1) id = upperWallId(BUILDING_STYLES[style], wall);
+              else id = midWallId(BUILDING_STYLES[style], wall);
+              ty = TILE_SIZE * (k + 1) - 1 - d;
             } else {
               const near = this.lookNear(gc, gr);
               id = roofId(BUILDING_STYLES[near.style], near.roof);
@@ -246,7 +267,7 @@ export class BuildingEdges {
             let colour = this.texel(id, x, ty);
             // Edge line along the cut, on the building side of the diagonal.
             if (cut && (open(wx + 1, wy) || open(wx - 1, wy) || open(wx, wy + 1) || open(wx, wy - 1)))
-              colour = mix(colour, INK, d < TILE_SIZE * 2 ? EAVE_WALL : EAVE_ROOF);
+              colour = mix(colour, INK, d < TILE_SIZE * rows ? EAVE_WALL : EAVE_ROOF);
             out[py * w + px] = colour;
           }
       }

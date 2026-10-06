@@ -56,7 +56,10 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   Where the two open sides and the corner between them are all water (asphalt only, i.e. bridge decks), `diagRoadId` in
   `src/game/tiles.ts` picks `ROAD_ASPHALT_WATER_DIAG` instead: water on the cut side, rail baked in. `fenceBridges` skips those tiles and
   `TrackMap.surfaceAt` reports the water half as water.
-- Buildings are drawn in 3/4 view: the bottom row is the street-level facade, the row above is the upper facade, and the rest is roof.
+- Buildings are drawn in 3/4 view: the bottom row is the street-level facade (`lower`), then storeys of `mid` tiles, then the top storey with the eave (`upper`), and the rest is roof.
+  Facade rows (2 to `MAX_FACADE_ROWS` = 5) come from `building:levels` (else `height` / 3 m; untagged apartments 3, others 2) via `facadeRows` in
+  `scripts/lib/buildings.ts`, capped so a roof row stays where the building is deep enough. fetch-map's `facadeOf(c, r)` gives a tile's place in the facade
+  (rows south of it, and the facade height of the building at the southern end of that run); `BuildingEdges` reads the rows off the tiles beside a cut.
   Style comes from `scripts/lib/buildings.ts`. POI nodes put storefront facades on the nearest south-facing facade
   (`STOREFRONT_SEARCH_M`) or outdoor tables. Churches get a steeple decor tile.
   Landmarks matched by `name` in `buildingStyle`: Strykjärnet and Strykbrädan (Industrilandskapet) have their own styles

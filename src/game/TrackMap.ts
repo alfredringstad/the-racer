@@ -178,7 +178,7 @@ export class TrackMap {
     for (let id = 0; id < TILE_COUNT; id++) {
       const bt = buildingTile(id);
       if (bt?.part === 'lower' && bt.index >= BUILDING_STYLES.length) shopGids.add(id + this.firstgid);
-      else if (bt?.part === 'upper' && BUILDING_STYLES[bt.index] !== 'church') windowGids.add(id + this.firstgid);
+      else if ((bt?.part === 'upper' || bt?.part === 'mid') && BUILDING_STYLES[bt.index] !== 'church') windowGids.add(id + this.firstgid);
     }
     for (const id of LIB_GLASS) windowGids.add(id + this.firstgid);
     const glows: Glow[] = [];

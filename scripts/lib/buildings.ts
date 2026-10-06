@@ -2,7 +2,7 @@
 // tweak when a building or shop is drawn the wrong way.
 
 import { ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../../src/game/palette';
-import { ROOF_TINTS, WALL_TINTS, type BuildingStyle, type Facade } from '../../src/game/tiles';
+import { MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, type BuildingStyle, type Facade } from '../../src/game/tiles';
 
 type Tags = Record<string, string> | undefined;
 
@@ -134,4 +134,22 @@ export function roofTintOf(tags: Tags, style: BuildingStyle, r: number): number 
   }
   if (style !== 'residential') return 0;
   return ROOF_TINTS.indexOf(weighted(r, [['default', 0.55], ['black', 0.2], ['grey', 0.12], ['brown', 0.08], ['tile', 0.05]]));
+}
+
+// ---------------------------------------------------------------------------
+// Height
+// ---------------------------------------------------------------------------
+
+const METRES_PER_LEVEL = 3;
+
+/**
+ * Facade rows for a building: 2 (ground floor + top storey) up to `MAX_FACADE_ROWS`, from `building:levels` (else `height`).
+ * Untagged apartment blocks get 3. `maxDepth` is the building's deepest column in tiles; a roof row or two is kept when it fits.
+ */
+export function facadeRows(tags: Tags, maxDepth: number): number {
+  const levels = parseFloat(tags?.['building:levels'] ?? '');
+  const height = parseFloat(tags?.height ?? '');
+  const storeys = levels > 0 ? levels : height > 0 ? height / METRES_PER_LEVEL : undefined;
+  const want = storeys === undefined ? (tags?.building === 'apartments' ? 3 : 2) : storeys <= 2 ? 2 : storeys <= 4 ? 3 : storeys <= 6 ? 4 : 5;
+  return Math.min(want, MAX_FACADE_ROWS, Math.max(2, maxDepth - 1));
 }

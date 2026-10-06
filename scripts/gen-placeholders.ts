@@ -33,6 +33,7 @@ import {
   lowerWallId,
   roofId,
   upperWallId,
+  midWallId,
   type BuildingStyle,
   type Facade,
 } from '../src/game/tiles';
@@ -415,7 +416,7 @@ function recolour(t: TileCtx, from: [number, number] | [number, number, number |
 }
 
 /** Upper facade: eave at the top, windows below. */
-function wallUpper(t: TileCtx, style: BuildingStyle) {
+function wallUpper(t: TileCtx, style: BuildingStyle, mid = false) {
   const eave = {
     residential: P.roofDark, church: P.copperDark, civic: P.slateDark, industrial: P.tinDark, commercial: P.flatDark,
     strykjarnet: P.blackRoofDark, strykbradan: P.blackRoofDark, stadsbibliotek: P.brutalistDark,
@@ -482,8 +483,10 @@ function wallUpper(t: TileCtx, style: BuildingStyle) {
       t.px(wx + 1, 7, P.carGlass);
     }
   }
-  t.rect(0, 0, S16, 3, eave);
-  t.rect(0, 3, S16, 1, P.shadow);
+  if (!mid) {
+    t.rect(0, 0, S16, 3, eave);
+    t.rect(0, 3, S16, 1, P.shadow);
+  }
 }
 
 function awning(t: TileCtx, a: number, b: number) {
@@ -910,6 +913,7 @@ function drawTileset(): Img {
     roof(at(roofId(s)), s);
     for (const d of ROOF_DETAILS) roofDetail(at(roofDetailId(d, s)), s, d);
     wallUpper(at(upperWallId(s)), s);
+    wallUpper(at(midWallId(s)), s, true);
   }
   for (const f of FACADES) wallLower(at(lowerWallId(f)), f);
   // Tinted banks: the same art, with the style's wall or roof colours swapped for the tint's.
@@ -919,6 +923,9 @@ function drawTileset(): Img {
       const t = at(upperWallId(s, k));
       wallUpper(t, s);
       recolour(t, wallColours(s), base, dark);
+      const tm = at(midWallId(s, k));
+      wallUpper(tm, s, true);
+      recolour(tm, wallColours(s), base, dark);
     }
     for (const f of FACADES) {
       const t = at(lowerWallId(f, k));
