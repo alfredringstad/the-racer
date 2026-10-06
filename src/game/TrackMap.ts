@@ -8,7 +8,8 @@ import { BuildingEdges } from './BuildingEdges';
 import { RoadEdges } from './RoadEdges';
 import { GroundShapes } from './GroundShapes';
 import { VectorOverlay } from './VectorOverlay';
-import { SurfaceFields, fieldSurface, type Field } from './SurfaceField';
+import { SurfaceFields, fieldSurface, groundSurface, type Field } from './SurfaceField';
+import { Barriers } from './Barriers';
 import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from './ShapeIndex';
 
 const SURFACE_LIST = Object.keys(SURFACES) as Surface[];
@@ -122,6 +123,8 @@ export class TrackMap {
   readonly shapes: ShapeIndex;
   private readonly vectorOverlay: VectorOverlay;
   private readonly fields: SurfaceFields;
+  /** Fences, walls, hedges, bollards: thin solid lines (see Barriers). */
+  readonly barriers: Barriers;
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
@@ -160,6 +163,7 @@ export class TrackMap {
     this.buildingEdges = new BuildingEdges(scene, this.ground, this.firstgid, this.width, this.height);
     this.groundShapes = new GroundShapes(scene, data, this.ground, this.firstgid, this.width, this.height);
     this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
+    this.barriers = new Barriers(data);
     this.vectorOverlay = new VectorOverlay(scene);
     this.fields = new SurfaceFields(this.shapes, this.ground, this.firstgid, this.width, this.height);
     this.surfaces = new Uint8Array(this.width * this.height);
@@ -324,7 +328,7 @@ export class TrackMap {
   }
 
   isSolidAt(x: number, y: number) {
-    return SURFACES[this.surfaceAt(x, y)].solid;
+    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y);
   }
 
   spawn(): { x: number; y: number; heading: number } {

@@ -82,6 +82,11 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Entrances (`cache.extras`, `entrance=*` nodes): each one within `ENTRANCE_REACH_TILES` of a south-facing street-level tile gives that tile a door (`entranceAt`); about 50 of the 287 are on
   south walls, the rest are hidden by the 3/4 view. Houses use the `plain` lower facade (windows only) unless the tile has an entrance, or the building has none mapped and the tile hashes
   into `DOOR_SHARE`. Other styles keep their own doors. `STOREFRONTS` (tiles.ts) lists the shopfront facades (night glow).
+- Barriers (`cache.extras`, `barrier=*`): fences, walls (incl. retaining and city walls), hedges and guard rails as polylines, bollards and blocks as points, gates as either (layer `barriers`,
+  props `kind`, key `barrier:way/ID[#n]`, rule `barrier.osm`). fetch-map walks each line in 2 px steps and keeps only the runs on open ground (paving, grass, platform, bike lane, or a
+  square/car park no street crosses): a line over a road, water or a building is cut, so a mapped fence can't block a street. `Barriers` (src/game/Barriers.ts, owned by `TrackMap`) draws them per chunk
+  (depth 0.4, flat, under vehicles) and `TrackMap.isSolidAt` also asks `Barriers.solidAt`: a band of 2.5 px either side of a line (hedges 3), circles for bollards (3) and blocks (4); people are blocked
+  too. Gates are drawn but never solid (many are access gates across paths and drives). Top speed is under the band width per frame, so point probes don't tunnel except on lag spikes.
 - House-number plates: entrances with `addr:housenumber` + `addr:street` get a plate above their door (key `plate:node/ID`, `ax` = where across the tile it is centred); buildings without a plated
   entrance get one from their own `addr:*` tags on the street-level facade tile nearest the named street (`PLATE_REACH_TILES`; not at a corner, not on a storefront,
   not churches or landmarks; key `plate:way/ID`). Layer `plates`, point at the top-left of the facade tile, props `text`, `street`, `ax`, rule `plate.housenumber`. Street geometry comes from all `streetShapes`, including ones just off the map.

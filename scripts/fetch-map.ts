@@ -1642,6 +1642,54 @@ function buildMap(cache: Cache) {
     console.log(`House-number plates: ${plates.length} placed (${entrancePlates} at entrances), ${skipped} buildings with no facade near their street`);
   }
 
+  // Barriers (extras cache): fences, walls, hedges and rails as polylines, bollards and blocks as points, gates as either. Lines are cut where they
+  // cross a road, water or a building (a mapped fence across a street would block it), so only open ground keeps them.
+  const barriers: BarrierObj[] = [];
+  {
+    const openAt = (x: number, y: number) => {
+      const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+      const g = ground.get(c, r);
+      if (g === 'paving' || g === 'grass' || g === 'platform' || g === 'bikelane') return true;
+      return isRoad(g) && !!vecArea.get(c, r) && !roadStroked.get(c, r); // a square or car park that no street crosses
+    };
+    const dropped: Record<string, number> = {};
+    for (const e of cache.extras?.elements ?? []) {
+      const kind = barrierKind(e);
+      if (!kind) continue;
+      const osm = `${e.type}/${e.id}`;
+      if (e.type === 'node') {
+        const [x, y] = toTile(e).map((v) => v * TILE_SIZE);
+        if (openAt(x, y)) barriers.push({ key: `barrier:${osm}`, kind, osm, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+        else dropped[kind] = (dropped[kind] ?? 0) + 1;
+      } else if (e.type === 'way') {
+        const line = e.geometry.map((p) => px(toTile(p)));
+        // Walk the line in 2 px steps, keeping the runs that lie on open ground.
+        const runs: Vec[][] = [];
+        let run: Vec[] = [];
+        const flush = () => {
+          if (run.length > 1) runs.push(thinLine(run, 0.6));
+          run = [];
+        };
+        for (let i = 0; i + 1 < line.length; i++) {
+          const [a, b] = [line[i], line[i + 1]];
+          const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+          for (let k = 0; k <= n; k++) {
+            const x = a.x + ((b.x - a.x) * k) / n;
+            const y = a.y + ((b.y - a.y) * k) / n;
+            if (openAt(x, y)) run.push([x, y]);
+            else flush();
+          }
+        }
+        flush();
+        if (!runs.length) dropped[kind] = (dropped[kind] ?? 0) + 1;
+        runs.forEach((pts, i) => barriers.push({ key: `barrier:${osm}${runs.length > 1 ? `#${i}` : ''}`, kind, osm, points: pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec) }));
+      }
+    }
+    const counts: Record<string, number> = {};
+    for (const b of barriers) counts[b.kind] = (counts[b.kind] ?? 0) + 1;
+    console.log(`Barriers: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; wholly on road/water/building (dropped): ${JSON.stringify(dropped)}`);
+  }
+
   const tram = {
     tracks: tramTracks
       .map((w) => ({
@@ -1801,7 +1849,7 @@ function buildMap(cache: Cache) {
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -1874,7 +1922,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 19,
+    nextlayerid: 20,
     nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + m.roundabouts.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
@@ -2363,6 +2411,38 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
         })),
       },
       {
+        // Fences, walls, hedges, rails (polylines) and bollards, blocks (points); gates are either. The game draws them and makes all but gates solid (src/game/Barriers.ts).
+        id: 19,
+        name: 'barriers',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.barriers.map((b: BarrierObj, i) => {
+          const [o] = b.points ?? [[b.x!, b.y!]];
+          return {
+            id: 300000 + i,
+            name: '',
+            type: 'barrier',
+            x: o[0],
+            y: o[1],
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            ...(b.points ? { polyline: b.points.map((p) => ({ x: Math.round((p[0] - o[0]) * 10) / 10, y: Math.round((p[1] - o[1]) * 10) / 10 })) } : { point: true }),
+            properties: [
+              { name: 'key', type: 'string', value: b.key },
+              { name: 'rule', type: 'string', value: 'barrier.osm' },
+              { name: 'osm', type: 'string', value: b.osm },
+              { name: 'kind', type: 'string', value: b.kind },
+            ],
+          };
+        }),
+      },
+      {
         // Squares and car parks as polygons; the game draws them at pixel resolution (cobble or asphalt with a curb).
         id: 16,
         name: 'squareshapes',
@@ -2453,6 +2533,46 @@ interface HousePlate {
   /** Where the plate is centred across the tile, px (above the door when there is one). */
   ax: number;
   osm: string;
+}
+
+/** A barrier from the extras cache: a polyline (`points`) or a single point (`x`, `y`). */
+interface BarrierObj {
+  key: string;
+  kind: string;
+  osm: string;
+  points?: Vec[];
+  x?: number;
+  y?: number;
+}
+
+/** What the game draws for an OSM `barrier=*` element (undefined: not drawn). Gates and bollards also come as nodes. */
+function barrierKind(e: OsmElement): string | undefined {
+  const b = e.tags?.barrier;
+  if (!b) return undefined;
+  if (e.type === 'node') {
+    if (['gate', 'swing_gate', 'lift_gate', 'sliding_gate', 'kissing_gate'].includes(b)) return 'gate';
+    if (b === 'bollard') return 'bollard';
+    if (b === 'block' || b === 'jersey_barrier') return 'block';
+    return undefined;
+  }
+  if (e.type !== 'way') return undefined;
+  if (b === 'fence' || b === 'wall' || b === 'hedge' || b === 'retaining_wall' || b === 'guard_rail' || b === 'gate') return b;
+  return b === 'city_wall' ? 'wall' : undefined;
+}
+
+/** Douglas-Peucker: drops points that lie within `eps` of the line between their neighbours. */
+function thinLine(pts: Vec[], eps: number): Vec[] {
+  if (pts.length < 3) return pts;
+  const [a, b] = [pts[0], pts[pts.length - 1]];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  let far = 0;
+  let farD = -1;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = Math.abs((b[0] - a[0]) * (a[1] - pts[i][1]) - (a[0] - pts[i][0]) * (b[1] - a[1])) / len;
+    if (d > farD) (far = i), (farD = d);
+  }
+  if (farD <= eps) return [a, b];
+  return [...thinLine(pts.slice(0, far + 1), eps).slice(0, -1), ...thinLine(pts.slice(far), eps)];
 }
 
 /** An entrance node belongs to a facade tile if it lies within this many tiles of the tile's south edge. */
