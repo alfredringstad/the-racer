@@ -1,6 +1,8 @@
 // Cosy GBC/Pokémon-ish palette. Everything placeholder-drawn uses these colours,
 // so swapping a value here and re-running `npm run gen-placeholders -- --force`
 // recolours the whole game.
+import type { RoofTintName, WallTintName } from './tiles';
+
 export const PALETTE = {
   ink: 0x2b2a3a,
   shadow: 0x4a4658,
@@ -111,6 +113,28 @@ export const PALETTE = {
 
   sky: 0xe0f0d0,
 } as const;
+
+/** Wall colours of the building tints (see WALL_TINTS in tiles.ts): plaster and brick colours of Swedish town houses. */
+export const WALL_TINT_COLOURS: Record<WallTintName, { base: number; dark: number }> = {
+  cream: { base: PALETTE.wall, dark: PALETTE.wallDark },
+  yellow: { base: 0xf0d98a, dark: 0xcfb768 },
+  ochre: { base: 0xd9a04c, dark: 0xb67f32 },
+  white: { base: 0xf7f4ee, dark: 0xd6d1c6 },
+  salmon: { base: 0xe2a496, dark: 0xc08577 },
+  falu: { base: 0xa4413a, dark: 0x7f322c },
+  brick: { base: 0xb86a50, dark: 0x93503b },
+  grey: { base: 0xbfbfba, dark: 0x9b9b96 },
+  sage: { base: 0xb3c8a0, dark: 0x91a781 },
+};
+
+/** Roof colours of the building tints (see ROOF_TINTS in tiles.ts); `default` is each style's own roof. */
+export const ROOF_TINT_COLOURS: Record<Exclude<RoofTintName, 'default'>, { base: number; dark: number; light: number }> = {
+  black: { base: PALETTE.blackRoof, dark: PALETTE.blackRoofDark, light: PALETTE.blackRoofLight },
+  grey: { base: 0x8b8e96, dark: 0x6c6f78, light: 0xa9acb3 },
+  brown: { base: 0x7d5b47, dark: 0x5f4333, light: 0x9a755c },
+  copper: { base: PALETTE.copper, dark: PALETTE.copperDark, light: PALETTE.copperLight },
+  tile: { base: PALETTE.roof, dark: PALETTE.roofDark, light: PALETTE.roofLight },
+};
 
 export type PaletteKey = keyof typeof PALETTE;
 

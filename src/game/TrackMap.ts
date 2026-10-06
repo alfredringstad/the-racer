@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
-import { isBikeLaneId, LIB_GLASS, lowerWallId, surfaceOfTileId, T, TILE_SIZE, upperWallId, waterDiagWater, type Surface } from './tiles';
+import { BUILDING_STYLES, buildingTile, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
@@ -173,8 +173,13 @@ export class TrackMap {
     this.lamps = new PointIndex(lamps);
 
     // Night glows: every storefront, and some upper-floor windows.
-    const shopGids = new Set(['restaurant', 'cafe', 'bar', 'shop'].map((f) => lowerWallId(f as 'shop') + this.firstgid));
-    const windowGids = new Set((['residential', 'civic', 'commercial', 'industrial', 'strykjarnet', 'strykbradan', 'stadsbibliotek'] as const).map((st) => upperWallId(st) + this.firstgid));
+    const shopGids = new Set<number>();
+    const windowGids = new Set<number>();
+    for (let id = 0; id < TILE_COUNT; id++) {
+      const bt = buildingTile(id);
+      if (bt?.part === 'lower' && bt.index >= BUILDING_STYLES.length) shopGids.add(id + this.firstgid);
+      else if (bt?.part === 'upper' && BUILDING_STYLES[bt.index] !== 'church') windowGids.add(id + this.firstgid);
+    }
     for (const id of LIB_GLASS) windowGids.add(id + this.firstgid);
     const glows: Glow[] = [];
     for (let i = 0; i < this.ground.length; i++) {

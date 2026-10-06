@@ -1,4 +1,4 @@
-import { BUILDING_STYLES, FACADES, lowerWallId, roofId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS, upperWallId } from './tiles';
+import { BUILDING_STYLES, buildingTile, lowerWallId, roofId, surfaceOfTileId, T, TILE_SIZE, TILESET_COLUMNS, upperWallId } from './tiles';
 
 /**
  * Draws oblique building walls as 45° edges instead of tile staircases.
@@ -104,19 +104,23 @@ export class BuildingEdges {
     return s;
   }
 
-  /** Style index of the building tiles nearest to (c, r). */
-  private styleNear(c: number, r: number) {
-    for (let d = 0; d <= 4; d++)
+  /** Style index, wall tint and roof tint of the building tiles nearest to (c, r). */
+  private lookNear(c: number, r: number) {
+    let style: number | undefined;
+    let wall: number | undefined;
+    let roof: number | undefined;
+    for (let d = 0; d <= 4 && (style === undefined || wall === undefined || roof === undefined); d++)
       for (let dr = -d; dr <= d; dr++)
         for (let dc = -d; dc <= d; dc++) {
           if (Math.max(Math.abs(dr), Math.abs(dc)) !== d) continue;
-          const id = this.tileAt(c + dc, r + dr);
-          for (const base of [T.ROOF, T.WALL_UPPER, T.WALL_LOWER]) {
-            const i = id - base;
-            if (i >= 0 && i < BUILDING_STYLES.length) return i;
-          }
+          const bt = buildingTile(this.tileAt(c + dc, r + dr));
+          if (!bt) continue;
+          const isRoof = bt.part === 'roof' || bt.part === 'detail';
+          if (style === undefined && bt.index < BUILDING_STYLES.length && bt.part !== 'detail') style = bt.index;
+          if (isRoof) roof ??= bt.tint;
+          else wall ??= bt.tint;
         }
-    return 0;
+    return { style: style ?? 0, wall: wall ?? 0, roof: roof ?? 0 };
   }
 
   /** [dx, dy] of the two open sides when (c, r) is a convex corner tile on a staircase wall. */
@@ -219,20 +223,26 @@ export class BuildingEdges {
               let lower = -1;
               for (const dr of [0, -1, 1, -2, 2]) {
                 const cand = this.tileAt(gc, rb + dr);
-                if (cand >= T.WALL_LOWER && cand < T.WALL_LOWER + FACADES.length) {
+                if (buildingTile(cand)?.part === 'lower') {
                   lower = cand;
                   break;
                 }
               }
-              const style = lower >= 0 && lower - T.WALL_LOWER < BUILDING_STYLES.length ? lower - T.WALL_LOWER : this.styleNear(gc, rb);
+              const near = this.lookNear(gc, rb);
+              const lowerTile = lower >= 0 ? buildingTile(lower)! : undefined;
+              const style = lowerTile && lowerTile.index < BUILDING_STYLES.length ? lowerTile.index : near.style;
+              const wall = lowerTile ? lowerTile.tint : near.wall;
               if (d < TILE_SIZE) {
-                id = lower >= 0 ? lower : lowerWallId(BUILDING_STYLES[style]);
+                id = lower >= 0 ? lower : lowerWallId(BUILDING_STYLES[style], wall);
                 ty = TILE_SIZE - 1 - d;
               } else {
-                id = upperWallId(BUILDING_STYLES[style]);
+                id = upperWallId(BUILDING_STYLES[style], wall);
                 ty = TILE_SIZE * 2 - 1 - d;
               }
-            } else id = roofId(BUILDING_STYLES[this.styleNear(gc, gr)]);
+            } else {
+              const near = this.lookNear(gc, gr);
+              id = roofId(BUILDING_STYLES[near.style], near.roof);
+            }
             let colour = this.texel(id, x, ty);
             // Edge line along the cut, on the building side of the diagonal.
             if (cut && (open(wx + 1, wy) || open(wx - 1, wy) || open(wx, wy + 1) || open(wx, wy - 1)))

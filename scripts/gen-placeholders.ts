@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Img } from './lib/png';
-import { PALETTE as P } from '../src/game/palette';
+import { PALETTE as P, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
 import {
   BUILDING_STYLES,
   DIAG_INDEX,
@@ -25,6 +25,8 @@ import {
   TILESET_COLUMNS,
   TILESET_ROWS,
   ROOF_DETAILS,
+  ROOF_TINTS,
+  WALL_TINTS,
   roofDetailId,
   type RoofDetail,
   W,
@@ -66,6 +68,16 @@ class TileCtx {
   }
   pattern(x: number, y: number, rows: string[], colors: Record<string, number>) {
     rows.forEach((row, yy) => [...row].forEach((ch, xx) => colors[ch] !== undefined && this.px(x + xx, y + yy, colors[ch])));
+  }
+  /** Replace whole colours (0xRRGGBB) in this tile. */
+  recolour(map: Map<number, number>) {
+    for (let y = 0; y < S16; y++)
+      for (let x = 0; x < S16; x++) {
+        const i = ((this.oy + y) * this.img.width + this.ox + x) * 4;
+        const d = this.img.data;
+        const to = map.get((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+        if (to !== undefined && d[i + 3]) this.img.set(this.ox + x, this.oy + y, to);
+      }
   }
   /** Run `draw`, then restore every pixel where `keep(x, y)` is false (cheap masking). */
   masked(keep: (x: number, y: number) => boolean, draw: () => void) {
@@ -370,6 +382,36 @@ function libraryPart(t: TileCtx, part: number) {
       }
     }
   }
+}
+
+/** The wall colours of a style or facade that a wall tint replaces: [base, dark], or undefined when the art has no such wall (glass, timber, landmarks). */
+function wallColours(s: Facade): [number, number] | undefined {
+  switch (s) {
+    case 'residential': case 'restaurant': case 'cafe': case 'shop': return [P.wall, P.wallDark];
+    case 'church': case 'civic': return [P.stone, P.stoneDark];
+    case 'industrial': return [P.brick, P.brickDark];
+    default: return undefined;
+  }
+}
+
+/** The roof colours of a style that a roof tint replaces: [base, dark, light]. */
+function roofColours(s: BuildingStyle): [number, number, number | undefined] | undefined {
+  switch (s) {
+    case 'residential': return [P.roof, P.roofDark, P.roofLight];
+    case 'church': return [P.copper, P.copperDark, P.copperLight];
+    case 'civic': return [P.slate, P.slateDark, P.slateLight];
+    case 'industrial': return [P.tin, P.tinDark, P.tinLight];
+    case 'commercial': return [P.flat, P.flatDark, undefined];
+    default: return undefined;
+  }
+}
+
+/** Swaps a tile's source colours (base, dark, light) for a tint's; colours the tint does not cover (windows, shadows, ink) stay. */
+function recolour(t: TileCtx, from: [number, number] | [number, number, number | undefined] | undefined, base: number, dark: number, light?: number) {
+  if (!from) return;
+  const map = new Map<number, number>([[from[0], base], [from[1], dark]]);
+  if (from[2] !== undefined && light !== undefined) map.set(from[2], light);
+  t.recolour(map);
 }
 
 /** Upper facade: eave at the top, windows below. */
@@ -870,6 +912,33 @@ function drawTileset(): Img {
     wallUpper(at(upperWallId(s)), s);
   }
   for (const f of FACADES) wallLower(at(lowerWallId(f)), f);
+  // Tinted banks: the same art, with the style's wall or roof colours swapped for the tint's.
+  for (let k = 1; k < WALL_TINTS.length; k++) {
+    const { base, dark } = WALL_TINT_COLOURS[WALL_TINTS[k]];
+    for (const s of BUILDING_STYLES) {
+      const t = at(upperWallId(s, k));
+      wallUpper(t, s);
+      recolour(t, wallColours(s), base, dark);
+    }
+    for (const f of FACADES) {
+      const t = at(lowerWallId(f, k));
+      wallLower(t, f);
+      recolour(t, wallColours(f), base, dark);
+    }
+  }
+  for (let k = 1; k < ROOF_TINTS.length; k++) {
+    const { base, dark, light } = ROOF_TINT_COLOURS[ROOF_TINTS[k] as keyof typeof ROOF_TINT_COLOURS];
+    for (const s of BUILDING_STYLES) {
+      const t = at(roofId(s, k));
+      roof(t, s);
+      recolour(t, roofColours(s), base, dark, light);
+      for (const d of ROOF_DETAILS) {
+        const td = at(roofDetailId(d, s, k));
+        roofDetail(td, s, d);
+        recolour(td, roofColours(s), base, dark, light);
+      }
+    }
+  }
   for (let i = 0; i < LIB_COUNT; i++) libraryPart(at(T.LIBRARY + i), i);
   SHOPS.forEach((shop, slot) => shopFront(at, slot, shop));
   return img;

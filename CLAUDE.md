@@ -61,6 +61,12 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   (`STOREFRONT_SEARCH_M`) or outdoor tables. Churches get a steeple decor tile.
   Landmarks matched by `name` in `buildingStyle`: Strykjärnet and Strykbrädan (Industrilandskapet) have their own styles
   (`strykjarnet`, `strykbradan`): yellow plaster, white-framed windows, black roof.
+- Building colours: each building gets a wall tint and a roof tint (`wallTintOf`/`roofTintOf` in `scripts/lib/buildings.ts`): OSM `building:colour`/`roof:colour`
+  (CSS names or hex, snapped to the nearest tint), then `building:material`/`roof:material`, else a hash of the OSM id (plain houses only, weighted
+  plaster colours; civic/church/industrial/commercial stay as drawn unless tagged; landmarks never). Tint 0 = the style's own tiles; tints k > 0 are
+  banks of tiles from id 304 (rows 19–38), the same art recoloured in gen-placeholders (`recolour`, `wallColours`, `roofColours`). Names live in
+  `WALL_TINTS`/`ROOF_TINTS` (tiles.ts), colours in palette.ts. Use `buildingTile(id)` to decode any building tile id (part, style index, tint) instead of
+  range checks; `roofId/upperWallId/lowerWallId/roofDetailId` take the tint as last argument. `BuildingEdges` keeps the neighbours' tints when it redraws cut corners.
 - Named shops (`src/game/shops.ts`, `SHOPS`): 15 fictional shops along Drottninggatan, each standing in for a real one (its `osm` node sets the spot and the kind of shop; the name and icon are invented). The street runs north–south, so shop fronts face
   east/west and the 3/4 view never shows them; each shop is a decor strip (tileset rows 10–13, `T.SHOP + slot * SHOP_SPAN_MAX + part`)
   along the roof edge facing the street: striped awning plus a sign board with an icon (`SHOP_ICONS`) and the name in the 3×5 font, rotated. `facing` is the

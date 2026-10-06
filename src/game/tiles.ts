@@ -13,12 +13,13 @@
 //   row 7 : bridge railings (decor), id = BRIDGE_RAIL + mask (rail along each side whose bit is set: the side facing water)
 //   row 14 : bike lane autotiles (asphalt, tinted), id = BIKE_LANE + mask (bit set = road or bike lane continues that way; the other sides get a curb)
 //   row 15 : bike lane corners cut at 45°, id = BIKE_LANE_DIAG + DIAG_INDEX[mask] (paving on the cut side, 240–243) or BIKE_LANE_DIAG + 4 + ... (grass, 244–247)
+//   rows 19–38 : tinted walls and roofs, see TINT_START / buildingTile
 //   rows 10–13 : shop fronts (decor overlays on roof edges), id = SHOP + slot * SHOP_SPAN_MAX + part (part 0 = northmost tile)
 // Road mask is a 4-bit neighbour mask: N=1, E=2, S=4, W=8 (bit set = road continues that way).
 
 export const TILE_SIZE = 16;
 export const TILESET_COLUMNS = 16;
-export const TILESET_ROWS = 19;
+export const TILESET_ROWS = 39;
 
 export const N = 1;
 export const E = 2;
@@ -110,15 +111,70 @@ export type BuildingStyle = (typeof BUILDING_STYLES)[number];
 export const FACADES = [...BUILDING_STYLES, 'restaurant', 'cafe', 'bar', 'shop'] as const;
 export type Facade = (typeof FACADES)[number];
 
-export const roofId = (s: BuildingStyle) => T.ROOF + BUILDING_STYLES.indexOf(s);
-
 /** Roof tiles with a ridge cap, a chimney or a skylight on them: breaks up the big flat roofs of block-sized buildings. */
 export const ROOF_DETAILS = ['ridge', 'chimney', 'skylight'] as const;
 export type RoofDetail = (typeof ROOF_DETAILS)[number];
-export const roofDetailId = (d: RoofDetail, s: BuildingStyle) => T.ROOF_DETAIL + ROOF_DETAILS.indexOf(d) * BUILDING_STYLES.length + BUILDING_STYLES.indexOf(s);
 
-export const upperWallId = (s: BuildingStyle) => T.WALL_UPPER + BUILDING_STYLES.indexOf(s);
-export const lowerWallId = (f: Facade) => T.WALL_LOWER + FACADES.indexOf(f);
+/**
+ * Tints: a building's wall colour and roof colour are picked per building (OSM `building:colour`/`roof:colour` and the material
+ * tags, else a hash). Tint 0 is the style's own art (the tiles above); tint k > 0 lives in a bank of tiles after the library
+ * (ids from `TINT_START`): first the wall banks (`WALL_BANK` tiles each: 8 upper facades, then the 12 lower facades), then the
+ * roof banks (`ROOF_BANK` tiles each: 8 roofs, then the 3 details × 8 styles). Colours are in palette.ts.
+ */
+export const WALL_TINTS = ['cream', 'yellow', 'ochre', 'white', 'salmon', 'falu', 'brick', 'grey', 'sage'] as const;
+export type WallTintName = (typeof WALL_TINTS)[number];
+export const ROOF_TINTS = ['default', 'black', 'grey', 'brown', 'copper', 'tile'] as const;
+export type RoofTintName = (typeof ROOF_TINTS)[number];
+
+const STYLE_COUNT = BUILDING_STYLES.length;
+const WALL_BANK = STYLE_COUNT + FACADES.length;
+const ROOF_BANK = STYLE_COUNT * (1 + ROOF_DETAILS.length);
+const TINT_START = 304;
+const ROOF_TINT_START = TINT_START + (WALL_TINTS.length - 1) * WALL_BANK;
+export const TINT_END = ROOF_TINT_START + (ROOF_TINTS.length - 1) * ROOF_BANK;
+
+export const roofId = (s: BuildingStyle, tint = 0) =>
+  tint ? ROOF_TINT_START + (tint - 1) * ROOF_BANK + BUILDING_STYLES.indexOf(s) : T.ROOF + BUILDING_STYLES.indexOf(s);
+export const roofDetailId = (d: RoofDetail, s: BuildingStyle, tint = 0) => {
+  const i = ROOF_DETAILS.indexOf(d) * STYLE_COUNT + BUILDING_STYLES.indexOf(s);
+  return tint ? ROOF_TINT_START + (tint - 1) * ROOF_BANK + STYLE_COUNT + i : T.ROOF_DETAIL + i;
+};
+export const upperWallId = (s: BuildingStyle, tint = 0) =>
+  tint ? TINT_START + (tint - 1) * WALL_BANK + BUILDING_STYLES.indexOf(s) : T.WALL_UPPER + BUILDING_STYLES.indexOf(s);
+export const lowerWallId = (f: Facade, tint = 0) =>
+  tint ? TINT_START + (tint - 1) * WALL_BANK + STYLE_COUNT + FACADES.indexOf(f) : T.WALL_LOWER + FACADES.indexOf(f);
+
+/** What a building tile is, whichever bank it is in. `index` is a BUILDING_STYLES index, or a FACADES index for `lower`; `detail` indexes ROOF_DETAILS. */
+export interface BuildingTile {
+  part: 'roof' | 'detail' | 'upper' | 'lower';
+  index: number;
+  detail?: number;
+  /** Wall tint of a wall tile, roof tint of a roof tile (0 = the style's own colours). */
+  tint: number;
+}
+
+export function buildingTile(id: number): BuildingTile | undefined {
+  if (inRange(id, T.ROOF, STYLE_COUNT)) return { part: 'roof', index: id - T.ROOF, tint: 0 };
+  if (inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * STYLE_COUNT)) {
+    const i = id - T.ROOF_DETAIL;
+    return { part: 'detail', index: i % STYLE_COUNT, detail: Math.floor(i / STYLE_COUNT), tint: 0 };
+  }
+  if (inRange(id, T.WALL_UPPER, STYLE_COUNT)) return { part: 'upper', index: id - T.WALL_UPPER, tint: 0 };
+  if (inRange(id, T.WALL_LOWER, FACADES.length)) return { part: 'lower', index: id - T.WALL_LOWER, tint: 0 };
+  if (id >= TINT_START && id < ROOF_TINT_START) {
+    const o = id - TINT_START;
+    const tint = Math.floor(o / WALL_BANK) + 1;
+    const i = o % WALL_BANK;
+    return i < STYLE_COUNT ? { part: 'upper', index: i, tint } : { part: 'lower', index: i - STYLE_COUNT, tint };
+  }
+  if (id >= ROOF_TINT_START && id < TINT_END) {
+    const o = id - ROOF_TINT_START;
+    const tint = Math.floor(o / ROOF_BANK) + 1;
+    const i = o % ROOF_BANK;
+    return i < STYLE_COUNT ? { part: 'roof', index: i, tint } : { part: 'detail', index: (i - STYLE_COUNT) % STYLE_COUNT, detail: Math.floor((i - STYLE_COUNT) / STYLE_COUNT), tint };
+  }
+  return undefined;
+}
 
 export type Surface = 'grass' | 'paving' | 'asphalt' | 'cobble' | 'water' | 'building' | 'tree';
 
@@ -147,8 +203,7 @@ export function surfaceOfTileId(id: number): Surface | undefined {
   if (inRange(id, T.ROAD_ASPHALT, 16) || inRange(id, T.ROAD_ASPHALT_DIAG, 4) || inRange(id, T.ROAD_ASPHALT_WATER_DIAG, 4)) return 'asphalt';
   if (inRange(id, T.ROAD_COBBLE, 16) || inRange(id, T.ROAD_COBBLE_DIAG, 4)) return 'cobble';
   if (isBikeLaneId(id)) return 'asphalt';
-  if (inRange(id, T.ROOF, BUILDING_STYLES.length) || inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length) || inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return 'building';
-  if (inRange(id, T.WALL_LOWER, FACADES.length)) return 'building';
+  if (buildingTile(id)) return 'building';
   if (inRange(id, T.LIBRARY, LIB_COUNT)) return 'building';
   if (inRange(id, T.PLATFORM, 16)) return 'paving';
   if (isLindenId(id)) return 'tree';
@@ -185,13 +240,12 @@ export function tileName(id: number): string | undefined {
   if (inRange(id, T.ROAD_ASPHALT_DIAG, 4)) return `road-asphalt-diag-${DIAG_MASKS[id - T.ROAD_ASPHALT_DIAG]}`;
   if (inRange(id, T.ROAD_COBBLE_DIAG, 4)) return `road-cobble-diag-${DIAG_MASKS[id - T.ROAD_COBBLE_DIAG]}`;
   if (inRange(id, T.ROAD_ASPHALT_WATER_DIAG, 4)) return `road-asphalt-water-diag-${DIAG_MASKS[id - T.ROAD_ASPHALT_WATER_DIAG]}`;
-  if (inRange(id, T.ROOF, BUILDING_STYLES.length)) return `roof-${BUILDING_STYLES[id - T.ROOF]}`;
-  if (inRange(id, T.ROOF_DETAIL, ROOF_DETAILS.length * BUILDING_STYLES.length)) {
-    const i = id - T.ROOF_DETAIL;
-    return `roof-${ROOF_DETAILS[Math.floor(i / BUILDING_STYLES.length)]}-${BUILDING_STYLES[i % BUILDING_STYLES.length]}`;
+  const bt = buildingTile(id);
+  if (bt) {
+    const name = bt.part === 'roof' ? `roof-${BUILDING_STYLES[bt.index]}` : bt.part === 'detail' ? `roof-${ROOF_DETAILS[bt.detail!]}-${BUILDING_STYLES[bt.index]}` : bt.part === 'upper' ? `wall-upper-${BUILDING_STYLES[bt.index]}` : `wall-lower-${FACADES[bt.index]}`;
+    const tints = bt.part === 'roof' || bt.part === 'detail' ? ROOF_TINTS : WALL_TINTS;
+    return bt.tint ? `${name}-${tints[bt.tint]}` : name;
   }
-  if (inRange(id, T.WALL_UPPER, BUILDING_STYLES.length)) return `wall-upper-${BUILDING_STYLES[id - T.WALL_UPPER]}`;
-  if (inRange(id, T.WALL_LOWER, FACADES.length)) return `wall-lower-${FACADES[id - T.WALL_LOWER]}`;
   if (inRange(id, T.LIBRARY, LIB_COUNT)) return `library-${Object.keys(LIB)[id - T.LIBRARY].toLowerCase().replace(/_/g, '-')}`;
   if (inRange(id, T.PLATFORM, 16)) return `platform-${id - T.PLATFORM}`;
   if (inRange(id, T.SHOP, SHOP_SLOTS * SHOP_SPAN_MAX)) return `shop-${Math.floor((id - T.SHOP) / SHOP_SPAN_MAX)}-${(id - T.SHOP) % SHOP_SPAN_MAX}`;

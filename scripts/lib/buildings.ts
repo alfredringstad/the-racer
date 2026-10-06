@@ -1,7 +1,8 @@
 // Maps OSM tags to building styles and storefront facades. This is the place to
 // tweak when a building or shop is drawn the wrong way.
 
-import type { BuildingStyle, Facade } from '../../src/game/tiles';
+import { ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../../src/game/palette';
+import { ROOF_TINTS, WALL_TINTS, type BuildingStyle, type Facade } from '../../src/game/tiles';
 
 type Tags = Record<string, string> | undefined;
 
@@ -49,3 +50,88 @@ export const hasOutdoorSeating = (f: Facade | undefined) => f === 'restaurant' |
 export const POI_QUERY = `
   node["amenity"~"^(restaurant|fast_food|food_court|ice_cream|cafe|bar|pub|biergarten|nightclub|place_of_worship)$"];
   node["shop"];`;
+
+// ---------------------------------------------------------------------------
+// Wall and roof colours
+// ---------------------------------------------------------------------------
+
+/** CSS colour names that show up in OSM `building:colour` / `roof:colour`. */
+const CSS_COLOURS: Record<string, number> = {
+  white: 0xffffff, ivory: 0xfffff0, snow: 0xfffafa, beige: 0xf5f5dc, linen: 0xfaf0e6, lightyellow: 0xffffe0, yellow: 0xffff00,
+  gold: 0xffd700, khaki: 0xf0e68c, darkkhaki: 0xbdb76b, tan: 0xd2b48c, burlywood: 0xdeb887, wheat: 0xf5deb3, orange: 0xffa500,
+  peachpuff: 0xffdab9, salmon: 0xfa8072, pink: 0xffc0cb, rosybrown: 0xbc8f8f, lightcoral: 0xf08080, firebrick: 0xb22222,
+  red: 0xff0000, darkred: 0x8b0000, brown: 0xa52a2a, maroon: 0x800000, saddlebrown: 0x8b4513, sienna: 0xa0522d, chocolate: 0xd2691e,
+  lightgrey: 0xd3d3d3, lightgray: 0xd3d3d3, silver: 0xc0c0c0, grey: 0x808080, gray: 0x808080, darkgrey: 0xa9a9a9, darkgray: 0xa9a9a9,
+  dark_grey: 0x505050, dark_gray: 0x505050, dimgrey: 0x696969, dimgray: 0x696969, slategrey: 0x708090, slategray: 0x708090, black: 0x000000,
+  green: 0x008000, darkgreen: 0x006400, lightgreen: 0x90ee90, olive: 0x808000, teal: 0x008080, blue: 0x0000ff, lightblue: 0xadd8e6,
+};
+
+function parseColour(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const v = value.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(v)?.[1];
+  if (hex) return parseInt(hex.length === 3 ? [...hex].map((ch) => ch + ch).join('') : hex, 16);
+  return CSS_COLOURS[v];
+}
+
+const dist = (a: number, b: number) =>
+  Math.hypot(((a >> 16) & 255) - ((b >> 16) & 255), ((a >> 8) & 255) - ((b >> 8) & 255), (a & 255) - (b & 255));
+
+const nearest = <K extends string>(colour: number, candidates: [K, number][], maxDist = Infinity): K | undefined => {
+  let best: { k: K; d: number } | undefined;
+  for (const [k, c] of candidates) {
+    const d = dist(colour, c);
+    if (!best || d < best.d) best = { k, d };
+  }
+  return best && best.d <= maxDist ? best.k : undefined;
+};
+
+/** Pick by cumulative weight; `r` is in [0, 1). */
+function weighted<T>(r: number, options: [T, number][]): T {
+  let acc = 0;
+  for (const [v, w] of options) if (r < (acc += w)) return v;
+  return options[options.length - 1][0];
+}
+
+/** Styles whose walls take a tint; the landmarks keep their own colours. */
+const TINTED_WALLS = new Set<BuildingStyle>(['residential', 'church', 'civic', 'industrial', 'commercial']);
+
+/**
+ * Wall tint (index into WALL_TINTS, 0 = the style's own colours) for a building. `building:colour` wins, then
+ * `building:material`; without either, ordinary houses get a plaster colour by hash `r` (0–1), as a town of one
+ * colour would look off.
+ */
+export function wallTintOf(tags: Tags, style: BuildingStyle, r: number): number {
+  if (!TINTED_WALLS.has(style)) return 0;
+  const walls = WALL_TINTS.map((k) => [k, WALL_TINT_COLOURS[k].base] as [(typeof WALL_TINTS)[number], number]);
+  const colour = parseColour(tags?.['building:colour']);
+  if (colour !== undefined) return WALL_TINTS.indexOf(nearest(colour, walls)!);
+  switch (tags?.['building:material']) {
+    case 'brick': return WALL_TINTS.indexOf('brick');
+    case 'stone': case 'concrete': case 'cement_block': return WALL_TINTS.indexOf('grey');
+    case 'wood': case 'timber_framing': return WALL_TINTS.indexOf('falu');
+  }
+  if (style !== 'residential') return 0;
+  return WALL_TINTS.indexOf(
+    weighted(r, [['cream', 0.3], ['yellow', 0.18], ['white', 0.12], ['ochre', 0.08], ['grey', 0.08], ['salmon', 0.07], ['falu', 0.07], ['brick', 0.05], ['sage', 0.05]]),
+  );
+}
+
+/** Roof tint (index into ROOF_TINTS, 0 = the style's own roof) for a building: `roof:colour`, then `roof:material`, else a hash `r` for houses. */
+export function roofTintOf(tags: Tags, style: BuildingStyle, r: number): number {
+  if (!TINTED_WALLS.has(style)) return 0;
+  const roofs = (['black', 'grey', 'brown', 'copper', 'tile'] as const).map((k) => [k, ROOF_TINT_COLOURS[k].base] as [(typeof ROOF_TINTS)[number], number]);
+  const colour = parseColour(tags?.['roof:colour']);
+  if (colour !== undefined) {
+    const k = nearest(colour, roofs, 140); // white and the like: no matching roof tint
+    if (k) return ROOF_TINTS.indexOf(k);
+  }
+  switch (tags?.['roof:material']) {
+    case 'copper': return ROOF_TINTS.indexOf('copper');
+    case 'roof_tiles': return ROOF_TINTS.indexOf('tile');
+    case 'metal': case 'tar_paper': return ROOF_TINTS.indexOf('black');
+    case 'concrete': case 'stone': return ROOF_TINTS.indexOf('grey');
+  }
+  if (style !== 'residential') return 0;
+  return ROOF_TINTS.indexOf(weighted(r, [['default', 0.55], ['black', 0.2], ['grey', 0.12], ['brown', 0.08], ['tile', 0.05]]));
+}
