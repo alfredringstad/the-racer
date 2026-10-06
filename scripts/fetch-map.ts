@@ -227,7 +227,9 @@ const STATUE_SQUARES = ['Moa Martinssons Plats'];
  * Ground nothing may enter: the paved strip between two arms of the canal by Dalsgatan is the ramp down to an underground garage (flag 31;
  * not in OSM). The paving tiles connected to `at`, within `rows` tile rows of it, become a low flat-roofed building, so it is obvious nothing can enter.
  */
-const BLOCKED_STRIPS: { at: LatLon; rows: number; why: string }[] = [{ at: { lat: 58.5871411, lon: 16.1847331 }, rows: 8, why: 'garage ramp' }];
+const BLOCKED_STRIPS: { at: LatLon; rows: number; why: string }[] = [
+  // Parked (flag 31 stays open): the garage ramp strip as a low building looked bad. { at: { lat: 58.5871411, lon: 16.1847331 }, rows: 8, why: 'garage ramp' },
+];
 
 /** OSM way of the Rådhuset (town hall); Gull-Olle stands on its roof. */
 const RADHUSET_WAY = 285809156;
