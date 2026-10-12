@@ -1,6 +1,6 @@
 import { PALETTE } from './palette';
 import { T, TILE_SIZE, TILESET_COLUMNS } from './tiles';
-import { CURB_DEPTH, DRAWN, LEVEL, MARGIN, OVER_WATER, ROAD_TILE, distance, type Field } from './SurfaceField';
+import { CURB_DEPTH, DRAWN, LEVEL, MARGIN, OVER_WATER, ROAD_TILE, WATERSIDE, distance, type Field } from './SurfaceField';
 
 /**
  * Roads and bike lanes that run at an angle to the tile grid. Tiles can only draw them as a staircase, so the generator
@@ -46,6 +46,10 @@ export class VectorOverlay {
     for (let i = 0; i < unpaved.length; i++) unpaved[i] = field[i] & (LEVEL | ROAD_TILE) ? 0 : 1;
     // Curb band by distance to the nearest unpaved pixel (3-4 chamfer: 3 per step, 4 diagonal; ≤ 4 is 1 px, ≤ 8 is 2 px, ≤ 12 is 3 px).
     const edge = distance(unpaved, pw, ph);
+    // Railing only where the nearest uncovered pixel is water (a deck's end on a quay has curbs, not rails, along the land edge).
+    const wet = new Uint8Array(pw * ph);
+    for (let i = 0; i < wet.length; i++) wet[i] = field[i] & WATERSIDE ? 1 : 0;
+    const wetEdge = distance(wet, pw, ph);
     // Gravel has no curb: its edge is a ragged, darker rim of the same pebbles.
     const gravelEdge = [0.4, 0.2, 0.07].map((t) => mix(abgr(PALETTE.gravelDark), INK, t));
     const profiles = BASES.map((base) => (base === undefined ? gravelEdge : [this.texel(base + 14, 8, 0), this.texel(base + 14, 8, 1), this.texel(base + 14, 8, 2)]));
@@ -61,8 +65,10 @@ export class VectorOverlay {
         const surface = this.texel(level === GRAVEL_LEVEL ? T.GRAVEL : BASES[level - 1]! + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
         // Over water the edge is a railing (lit top rail, dark rail, shadow on the deck), as on the tile bridges; elsewhere a curb.
-        const edgeProfile = v & OVER_WATER ? RAIL : profile;
-        data[y * w + x] = band > CURB_DEPTH ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
+        const rail = v & OVER_WATER && wetEdge[(y + MARGIN) * pw + x + MARGIN] <= e + 1;
+        const edgeProfile = rail ? RAIL : profile;
+        // A walkway meets land flush (it is only a deck over water): no curb along an edge that isn't water.
+        data[y * w + x] = band > CURB_DEPTH || (level === 1 && !rail) ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
         drawn++;
       }
     if (!drawn) return undefined;

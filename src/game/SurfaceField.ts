@@ -39,6 +39,7 @@ export const DECK = 8; // on a bridge deck
 export const DRAWN = 16; // inside the chunk and has a surface of its own
 export const OVER_WATER = 32; // drawn over water as a deck (railing at its edge), not a shore pixel
 export const ROAD_TILE = 64; // the tile under it is a road or tile lane
+export const WATERSIDE = 128; // an uncovered pixel that is water (the railing of a deck runs along these, not along other edges)
 
 export interface Field {
   x0: number;
@@ -201,13 +202,14 @@ export class SurfaceFields {
           const kind = ground ? ground.fin[y * w + x] : -1;
           const shore = k === 3 && !deck[i] && level > 1 && kind >= 0 && kind !== WATER;
           // A walkway (level 1) is only drawn over water; everything else on open ground, and over water as a deck or shore pixel.
-          // A deck pixel the outlines call water on a land tile (the shoreline cuts the quay tile) is drawn too: a walkway is otherwise skipped on land.
-          if (k === 0 && (wedge[i] || (deck[i] && kind === WATER))) v |= DRAWN | OVER_WATER;
+          // A deck pixel the outlines call water or grass on a land tile (the shoreline cuts the quay tile; a grass strip at the end of a deck) is drawn too: a walkway is otherwise skipped on land.
+          if (k === 0 && (wedge[i] || (deck[i] && (kind === WATER || kind === GRASS)))) v |= DRAWN | OVER_WATER;
           else if (k === 0 ? level > 1 : k === 3 && (deck[i] === 1 || shore)) {
             v |= DRAWN;
             if (k === 3 && !shore) v |= OVER_WATER;
           }
         }
+        if (!level && (k === 3 || (ground && x >= 0 && y >= 0 && x < w && y < h && ground.fin[y * w + x] === WATER))) v |= WATERSIDE;
         data[i] = v;
       }
     return { x0, y0, w, h, pw, ph, data, ground };
