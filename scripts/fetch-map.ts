@@ -405,6 +405,28 @@ interface StreetShape {
 }
 
 /** Direction of travel along an OSM way: roundabouts are one-way unless tagged otherwise. */
+/** `straightenLines` only moves near-axis chains, so two ways sharing an end node can come out apart (a straightened bridge and the oblique path
+ *  that continues it: a sideways jog in the lane). Every shared end node is put where the way that moved furthest from the node's original position put it. */
+function weldEnds(ways: OsmWay[], raw: Vec[][], lines: Vec[][]): Vec[][] {
+  const ends = new Map<number, { line: number; end: 0 | 1; moved: number; at: Vec }[]>();
+  ways.forEach((w, i) => {
+    if (!w.nodes || lines[i].length < 2) return;
+    for (const end of [0, 1] as const) {
+      const from = raw[i][end ? raw[i].length - 1 : 0];
+      const at = lines[i][end ? lines[i].length - 1 : 0];
+      const n = w.nodes[end ? w.nodes.length - 1 : 0];
+      ends.set(n, [...(ends.get(n) ?? []), { line: i, end, moved: Math.hypot(at[0] - from[0], at[1] - from[1]), at }]);
+    }
+  });
+  const out = lines.map((l) => l.map((p) => [...p] as Vec));
+  for (const group of ends.values()) {
+    if (group.length < 2) continue;
+    const best = group.reduce((a, b) => (b.moved > a.moved ? b : a));
+    for (const e of group) out[e.line][e.end ? out[e.line].length - 1 : 0] = [...best.at] as Vec;
+  }
+  return out;
+}
+
 /** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
  *  units, along its tangent) until the centre and both corners of the end are on land, at most `BRIDGE_EXTEND_PX`, plus a little under the quay. */
 const BRIDGE_EXTEND_PX = 48;
@@ -1068,7 +1090,8 @@ function buildMap(cache: Cache) {
   const lanes: VectorLane[] = [];
   const laneVector = new Grid<boolean>(cols, rows, false);
   const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
-  const bikeLines = straightenLines(bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
+  const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
+  const bikeLines = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw));
   bikeWays.forEach((w, wi) => {
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
