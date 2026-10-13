@@ -701,6 +701,20 @@ function bigTree(t: TileCtx, qx: number, qy: number) {
     }
 }
 
+/** A crown drawn into a tile of a larger canopy: the tile sits at (`ox`, `oy`) px inside a canopy of radius `radius` centred at (`cx`, `cy`). */
+function crown(t: TileCtx, ox: number, oy: number, cx: number, cy: number, radius: number, seed: number) {
+  for (let y = 0; y < S16; y++)
+    for (let x = 0; x < S16; x++) {
+      const gx = ox + x - cx;
+      const gy = oy + y - cy;
+      const d = Math.hypot(gx, gy);
+      const r = radius + Math.sin(Math.atan2(gy, gx) * 6 + seed) * radius * 0.08;
+      if (d >= r) continue;
+      const shade = gx + gy > radius * 0.6 ? P.treeDark : gx + gy < -radius * 0.8 ? P.treeLight : P.tree;
+      t.px(x, y, d > r - 1.2 ? P.treeDark : hash(ox + x, oy + y, seed + 5) < 0.08 ? P.treeLight : shade);
+    }
+}
+
 /**
  * Linden (lind): rounder, fuller crown than the generic tree, lime-green with pale leaf clusters on the lit side.
  * Variants differ in outline lumps, size and where the clusters sit. 32×32 canopy over four tiles.
@@ -965,6 +979,9 @@ function drawTileset(): Img {
   bigTree(at(T.TREE_TR), 1, 0);
   bigTree(at(T.TREE_BL), 0, 1);
   bigTree(at(T.TREE_BR), 1, 1);
+  crown(at(T.TREE_TINY), 0, 0, 7.5, 8, 4.8, 1);
+  crown(at(T.TREE_MID), 0, 0, 7.5, 7.5, 8, 2);
+  for (let i = 0; i < 9; i++) crown(at(T.TREE_HUGE + i), (i % 3) * S16, Math.floor(i / 3) * S16, 23.5, 23.5, 22.5, 3);
   for (let v = 0; v < LINDEN_VARIANTS; v++)
     for (let part = 0; part < 4; part++) lindenBig(at(lindenId(v, part)), part % 2, part >> 1, v);
   lindenSmall(at(T.LINDEN_SMALL));

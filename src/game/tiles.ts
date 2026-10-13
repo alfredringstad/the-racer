@@ -39,6 +39,9 @@ export const T = {
   TREE_TR: 9,
   TREE_BL: 10,
   TREE_BR: 11,
+  TREE_TINY: 132, // decor, one-tile bush (woods)
+  TREE_MID: 133, // decor, one-tile tree that fills its tile (woods)
+  TREE_HUGE: 134, // decor, 3×3 crown in 134–142, row by row (woods)
   STOP_SIGN: 12, // decor, tram stop sign; not solid
   STATUE: 13, // decor, bronze statue on a plinth (Moa Martinsson); solid
   GULL_OLLE: 14, // decor on the Rådhuset roof, the golden statue Gull-Olle
@@ -278,8 +281,11 @@ export function surfaceOfTileId(id: number): Surface | undefined {
     case T.TREE_TR:
     case T.TREE_BL:
     case T.TREE_BR:
+    case T.TREE_TINY:
+    case T.TREE_MID:
       return 'tree';
   }
+  if (inRange(id, T.TREE_HUGE, 9)) return 'tree';
   return undefined; // e.g. CAFE_TABLES: decor that doesn't change the ground
 }
 

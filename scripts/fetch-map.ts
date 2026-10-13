@@ -233,6 +233,8 @@ const SIGN_LAMP_GAP_M = 1.5;
 const STOP_PAVEMENT_TREES = [3014684706, 3014684708, 3014684711, 3014684713, 3014684714, 3014684715, 3014684717, 3014684718, 3014684719, 3014684720, 3014684722, 3014684723, 3014684724, 3014684725, 3014684726, 3014684727];
 /** Spacing of trees along natural=tree_row, in metres. */
 const TREE_ROW_SPACING_M = 7;
+/** Small `natural=wood`/`landuse=forest` areas (islets, tree clumps) are packed solid with trees; bigger ones are parks and keep their lawns. */
+const WOODLAND_MAX_M2 = 3000;
 
 function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
   let inside = false;
@@ -397,7 +399,7 @@ const isDrawnRoad = (highway: string | undefined, tags?: Record<string, string>)
 /** Tram/bus-only streets are highway=service but are real streets in the city centre. */
 const isTransitStreet = (w: OsmElement) =>
   w.tags?.highway === 'service' && (!!w.tags.embedded_rails || ['yes', 'designated'].includes(w.tags.bus ?? '') || w.tags.psv === 'designated');
-type TreePart = 'small' | 'TL' | 'TR' | 'BL' | 'BR';
+type TreePart = 'small' | 'TL' | 'TR' | 'BL' | 'BR' | 'tiny' | 'mid' | 'H0' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7' | 'H8';
 interface StreetShape {
   name: string;
   kind: 'street' | 'square';
@@ -595,7 +597,7 @@ function onewayOf(tags: Record<string, string>): number {
 }
 /** Trees within this distance of a Promenaden street (the alleys along it) are lindens. */
 const LINDEN_REACH_M = 14;
-const TREE_TILE: Record<TreePart, number> = { small: T.TREE_SMALL, TL: T.TREE_TL, TR: T.TREE_TR, BL: T.TREE_BL, BR: T.TREE_BR };
+const TREE_TILE: Record<TreePart, number> = { small: T.TREE_SMALL, TL: T.TREE_TL, TR: T.TREE_TR, BL: T.TREE_BL, BR: T.TREE_BR, tiny: T.TREE_TINY, mid: T.TREE_MID, H0: T.TREE_HUGE, H1: T.TREE_HUGE + 1, H2: T.TREE_HUGE + 2, H3: T.TREE_HUGE + 3, H4: T.TREE_HUGE + 4, H5: T.TREE_HUGE + 5, H6: T.TREE_HUGE + 6, H7: T.TREE_HUGE + 7, H8: T.TREE_HUGE + 8 };
 interface ParkingLot {
   el: OsmElement;
   key: string;
@@ -1829,6 +1831,42 @@ function buildMap(cache: Cache) {
     if (el.type === 'node' && tag(el, 'natural') === 'tree') plant(toTile(el));
     if (el.type === 'way' && tag(el, 'natural') === 'tree_row')
       samplePolyline(el.geometry.map(toTile), TREE_ROW_SPACING_M / METRES_PER_TILE).forEach(plant);
+  }
+  // Small woods and wooded islets: packed with trees of mixed sizes so no grass shows. Big crowns (3×3, then 2×2) go on a jittered grid first, then
+  // every tile still free inside the outline gets a one-tile tree or bush.
+  for (const el of els) {
+    if (tag(el, 'natural') !== 'wood' && tag(el, 'landuse') !== 'forest') continue;
+    const rings = ringsOf(el);
+    if (!rings.length) continue;
+    const area = Math.abs(rings.reduce((sum, ring) => sum + ring.reduce((a, [x, y], i) => a + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0) / 2, 0));
+    if (area * METRES_PER_TILE * METRES_PER_TILE > WOODLAND_MAX_M2) continue;
+    const xs = rings.flat().map(([x]) => x);
+    const ys = rings.flat().map(([, y]) => y);
+    const c0 = Math.floor(Math.min(...xs));
+    const c1 = Math.ceil(Math.max(...xs));
+    const r0 = Math.floor(Math.min(...ys));
+    const r1 = Math.ceil(Math.max(...ys));
+    const inside = (x: number, y: number) => rings.filter((ring) => pointInPolygon(x, y, ring)).length % 2 === 1;
+    const crown = (c: number, r: number, n: number, parts: (i: number) => TreePart) => {
+      for (let i = 0; i < n * n; i++) if (!open(c + (i % n), r + Math.floor(i / n))) return;
+      for (let i = 0; i < n * n; i++) trees.set(c + (i % n), r + Math.floor(i / n), parts(i));
+    };
+    const huge = (i: number) => `H${i}` as TreePart;
+    const big = (i: number) => (['TL', 'TR', 'BL', 'BR'] as const)[i];
+    for (const [n, step, seed] of [[3, 3, 7], [2, 2, 8]] as const)
+      for (let r = r0 - 1; r <= r1; r += step)
+        for (let c = c0 - 1; c <= c1; c += step) {
+          const cc = c + Math.floor(hash(c, r, seed) * 2);
+          const rr = r + Math.floor(hash(c, r, seed + 10) * 2);
+          if (!inside(cc + n / 2, rr + n / 2) || hash(cc, rr, seed + 20) > 0.8) continue;
+          crown(cc, rr, n, n === 3 ? huge : big);
+        }
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        if (![[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.1, 0.9], [0.9, 0.9]].some(([dx, dy]) => inside(c + dx, r + dy)) || trees.get(c, r) || !open(c, r)) continue;
+        const h = hash(c, r, 9);
+        trees.set(c, r, h < 0.5 ? 'mid' : h < 0.8 ? 'small' : 'tiny');
+      }
   }
   // Sprinkle a few extra trees into parks so lawns don't look bare.
   for (let r = 2; r < rows - 2; r++)
