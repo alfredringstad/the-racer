@@ -19,9 +19,13 @@ import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
 import { CarTraffic } from '../game/CarTraffic';
 import { GameAudio } from '../game/GameAudio';
+
 import { Flags, type FlagContext } from '../game/Flags';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
 import type { DriveInput } from '../game/input';
+
+/** Sound is switched off for now. Set to true to bring GameAudio back, and add "M MUTE" to the help text again. */
+const AUDIO_ENABLED = false;
 
 const SKID_POOL = 600;
 const SKID_SLIP = 22; // px/s of sideways speed before tyres leave marks
@@ -157,7 +161,7 @@ export class RaceScene extends Phaser.Scene {
     this.cyclists = new CyclistTraffic(this, mapData, this.crowd, this.trams, this.track);
     this.traffic = new CarTraffic(this, mapData, this.crowd, this.trams, this.track, this.cyclists);
     this.cyclists.cars = this.traffic;
-    this.audio = this.attract ? undefined : new GameAudio(this, this.car);
+    this.audio = this.attract || !AUDIO_ENABLED ? undefined : new GameAudio(this, this.car);
     this.traffic.onHonk = (x, y) => this.audio?.honk(x, y, this.car);
     this.controls = new Controls(this);
 
@@ -306,7 +310,7 @@ export class RaceScene extends Phaser.Scene {
     const credit = this.text(2, height - 8, '(C) OPENSTREETMAP CONTRIBUTORS').setAlpha(0.7);
     this.add.image(0, height - 9, 'px').setOrigin(0).setDisplaySize(credit.width + 4, 9).setTint(PALETTE.uiBg).setAlpha(0.5).setScrollFactor(0).setDepth(99);
 
-    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nM MUTE  G COORDS${import.meta.env.DEV ? '  F FLAG' : ''}\nR RESET  C CREDITS`);
+    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS${import.meta.env.DEV ? '  F FLAG' : ''}\nR RESET  C CREDITS`);
     hint.setX(Math.round((width - hint.width) / 2)).setCenterAlign();
     const box = this.add.image(hint.x - 4, hint.y - 3, 'px').setOrigin(0).setDisplaySize(hint.width + 8, hint.height + 5)
       .setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(99);
