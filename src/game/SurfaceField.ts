@@ -32,7 +32,12 @@ export const COVER = [
   { kind: 'lane', surface: 'asphalt' },
   { kind: 'cobble', surface: 'cobble' },
   { kind: 'asphalt', surface: 'asphalt' },
+  { kind: 'steps', surface: 'paving' },
 ] as const;
+/** Steps rank last in COVER (so they have a level of their own) but only stamp over open ground and footways, never over a road, lane or gravel. */
+const STEPS_LEVEL = 7;
+/** Tread stripe length along a flight of steps, px. */
+const TREAD_PX = 3;
 
 // Bits of a field value.
 export const LEVEL = 7; // mask: COVER index + 1
@@ -51,6 +56,8 @@ export interface Field {
   pw: number;
   ph: number;
   data: Uint8Array;
+  /** Per pixel, 1 = riser line, 2 = lit nosing of a tread, 0 elsewhere (undefined when the chunk has no steps). */
+  treads?: Uint8Array;
   /** The grass/paving/water outlines' per-pixel kinds (undefined when no tile of the chunk is a boundary tile). */
   ground?: GroundData;
 }
@@ -92,6 +99,7 @@ export class SurfaceFields {
     const cover = new Uint8Array(pw * ph);
     const deck = new Uint8Array(pw * ph);
     let any = false;
+    let treads: Uint8Array | undefined;
     const levelOf = (kind: string) => COVER.findIndex((c) => c.kind === kind) + 1;
     const order = [...ids].sort((a, b) => levelOf(this.shapes.segments[a].kind) - levelOf(this.shapes.segments[b].kind));
     for (const i of order) {
@@ -106,6 +114,16 @@ export class SurfaceFields {
         for (let px = px0; px <= px1; px++)
           if (segmentDist(s, px + 0.5, py + 0.5) <= s.half) {
             const ci = (py - y0 + pm) * pw + px - x0 + pm;
+            if (level === STEPS_LEVEL) {
+              if (cover[ci] > 2 && cover[ci] !== STEPS_LEVEL) continue;
+              // Treads run across the flight: stripes by distance along it from its first end.
+              const dx = s.bx - s.ax;
+              const dy = s.by - s.ay;
+              const along = ((px + 0.5 - s.ax) * dx + (py + 0.5 - s.ay) * dy) / (Math.hypot(dx, dy) || 1);
+              const phase = ((Math.floor(along) % TREAD_PX) + TREAD_PX) % TREAD_PX;
+              treads ??= new Uint8Array(pw * ph);
+              treads[ci] = phase === 0 ? 1 : phase === 1 ? 2 : 0;
+            }
             if (cover[ci] < level) cover[ci] = level;
             if (s.bridge) deck[ci] = 1;
             any = true;
@@ -213,7 +231,7 @@ export class SurfaceFields {
         if (!level && (k === 3 || (ground && x >= 0 && y >= 0 && x < w && y < h && ground.fin[y * w + x] === WATER))) v |= WATERSIDE;
         data[i] = v;
       }
-    return { x0, y0, w, h, pw, ph, data, ground };
+    return { x0, y0, w, h, pw, ph, data, treads, ground };
   }
 }
 

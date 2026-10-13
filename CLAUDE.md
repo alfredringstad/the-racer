@@ -52,6 +52,10 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Paved footways: `highway=footway|path` ways that aren't bike ways, unpaved, bridges, tunnels, crossings or private (~275 on the map) are `footway` shapes in `roadshapes` (`FOOTWAY_M` 2 m, or the `width` tag),
   paving strips over open ground only (cover level between walkway and gravel, paving surface, no curb, a faint darker rim in VectorOverlay), so a path across grass shows and over paving is invisible.
   Like gravel they change nothing in `ground`, are left out of marking clipping and the validation, and `TrackMap.vectorSurface` ignores them (the pixel field decides).
+  A footway/path with `bridge` that crosses no water (`crossesWater` in fetch-map; a footbridge over a ditch or slope, e.g. in Strömparken) is one of these strips too, not a `walkway` deck (decks are only drawn over water).
+- Steps: `highway=steps` ways (~30 on the map) are `steps` shapes in `roadshapes` (`STEPS_M` 2 m or the `width` tag; key `steps:way/ID#n`), over open ground only, like footways but drawn with tread stripes:
+  `SurfaceField` gives them level 7 (last in `COVER`, but they stamp only over open ground and footways, never over roads, lanes or gravel) and fills `Field.treads` (riser line / lit nosing every 3 px along the flight from its first
+  end); `VectorOverlay` paints them with a dark rim. Paving surface for physics; left out of marking clipping and validation. Steps on a bridge over water are not drawn (the walkway decks cover that).
 - Bike lanes: `highway=cycleway` ways, `path`/`footway` with `bicycle=designated`, and plain paved `highway=path` ways (`isBikeWay` in
   fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) are vector lanes (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`),
   drawn by the game from their centreline (see `VectorOverlay`/`SurfaceField` below), flush with roads, tinted (`PALETTE.bikeLane`), surface

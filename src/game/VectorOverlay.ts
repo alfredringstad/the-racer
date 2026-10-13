@@ -12,7 +12,8 @@ import { CURB_DEPTH, DRAWN, LEVEL, MARGIN, OVER_WATER, ROAD_TILE, WATERSIDE, dis
  */
 
 /** Base tile of each cover kind (same order as COVER in SurfaceField): its row 14 holds the curb texels, row 15 the surface texture. Gravel has its own texture tile and no curb. */
-const BASES = [T.PAVING - 15, T.PAVING - 15, undefined, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT];
+const BASES = [T.PAVING - 15, T.PAVING - 15, undefined, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT, T.PAVING - 15];
+const STEPS_LEVEL = 7;
 const FOOTWAY_LEVEL = 2;
 const GRAVEL_LEVEL = 3;
 const BIKE_LEVEL = 4;
@@ -44,7 +45,7 @@ export class VectorOverlay {
 
   /** Paints what the field says is drawn: surface texture with a curb (or a railing over water) along its edge. */
   drawChunk(key: string, f: Field): Phaser.GameObjects.Image | undefined {
-    const { x0, y0, w, h, pw, ph, data: field } = f;
+    const { x0, y0, w, h, pw, ph, data: field, treads } = f;
     // Paved = covered or a road tile; the curb runs along its edge where the other side is open ground or a building, not along a road.
     const unpaved = new Uint8Array(pw * ph);
     for (let i = 0; i < unpaved.length; i++) unpaved[i] = field[i] & (LEVEL | ROAD_TILE) ? 0 : 1;
@@ -89,6 +90,13 @@ export class VectorOverlay {
         const rail = v & OVER_WATER && wetEdge[(y + MARGIN) * pw + x + MARGIN] <= e + 1;
         const edgeProfile = rail ? RAIL : profile;
         // A walkway meets land flush (it is only a deck over water): no curb along an edge that isn't water.
+        if (level === STEPS_LEVEL) {
+          // Flight of steps: paving with a dark riser line and a lit nosing per tread, a handrail-dark rim on both sides.
+          const t = treads?.[(y + MARGIN) * pw + x + MARGIN] ?? 0;
+          data[y * w + x] = band === 1 ? mix(surface, INK, 0.45) : t === 1 ? mix(surface, INK, 0.35) : t === 2 ? mix(surface, LIGHT, 0.4) : surface;
+          drawn++;
+          continue;
+        }
         data[y * w + x] = level === FOOTWAY_LEVEL ? (band === 1 ? mix(surface, INK, 0.18) : surface) : band > CURB_DEPTH || (level === 1 && !rail) ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
         drawn++;
       }
@@ -106,6 +114,7 @@ export class VectorOverlay {
 const abgr = (hex: number) => (255 << 24) | ((hex & 0xff) << 16) | (hex & 0xff00) | ((hex >> 16) & 0xff);
 /** Edge colour of gravel, 0xAABBGGRR (the palette's ink). */
 const INK = abgr(PALETTE.ink);
+const LIGHT = abgr(PALETTE.cobbleLight);
 /** Bridge railing bands, outermost first. */
 const RAIL = [abgr(PALETTE.railDark), abgr(PALETTE.ink), abgr(PALETTE.shadow)];
 

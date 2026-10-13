@@ -265,7 +265,7 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
 export function snapZebras(map: TiledMapLike, hand: Set<TiledObj> = new Set()): number {
   const ground = map.layers.find((l) => l.name === 'ground')?.data;
   if (!ground || !map.width) return 0;
-  const shapes = new ShapeIndex(shapesOfMap(map as Parameters<typeof shapesOfMap>[0]).filter((sh) => sh.kind !== 'lane' && sh.kind !== 'walkway' && sh.kind !== 'footway'), islandsOfMap(map as Parameters<typeof islandsOfMap>[0]), areasOfMap(map as Parameters<typeof areasOfMap>[0]));
+  const shapes = new ShapeIndex(shapesOfMap(map as Parameters<typeof shapesOfMap>[0]).filter((sh) => sh.kind !== 'lane' && sh.kind !== 'walkway' && sh.kind !== 'footway' && sh.kind !== 'steps'), islandsOfMap(map as Parameters<typeof islandsOfMap>[0]), areasOfMap(map as Parameters<typeof areasOfMap>[0]));
   let moved = 0;
   for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? [])
     if (o.type === 'zebra') {

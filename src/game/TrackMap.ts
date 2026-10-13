@@ -323,7 +323,7 @@ export class TrackMap {
   private vectorSurface(x: number, y: number): Surface | undefined {
     const kind = this.shapes.kindAt(x, y);
     // Gravel paths are narrow: the tile stays open ground (paving/grass) so the pixel field decides, as for water.
-    return kind === 'cobble' ? 'cobble' : kind === 'walkway' ? 'paving' : kind === 'gravel' || kind === 'footway' ? undefined : kind ? 'asphalt' : undefined;
+    return kind === 'cobble' ? 'cobble' : kind === 'walkway' ? 'paving' : kind === 'gravel' || kind === 'footway' || kind === 'steps' ? undefined : kind ? 'asphalt' : undefined;
   }
 
   /** Is there a bike lane tile at this pixel? */

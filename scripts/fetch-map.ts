@@ -118,6 +118,8 @@ const GRAVEL_MIN_TILES = 1.25;
 const GRAVEL_MAX_TILES = 3;
 /** Paved footways (sidewalks, park and courtyard paths): a paving strip this wide (m, or the `width` tag) over open ground. */
 const FOOTWAY_M = 2;
+/** Flights of steps: width (m) when OSM gives none. */
+const STEPS_M = 2;
 const FOOTWAY_MIN_TILES = 0.75;
 const FOOTWAY_MAX_TILES = 3;
 /** Pedestrian refuges (`crossing:island=yes`): two pieces in the middle of the road, one either side of the crossing's gap; px. */
@@ -183,7 +185,7 @@ export interface VectorRoad {
   endNormal?: Vec;
   key: string;
   osm: string;
-  kind: 'asphalt' | 'cobble' | 'walkway' | 'footway' | 'gravel';
+  kind: 'asphalt' | 'cobble' | 'walkway' | 'footway' | 'gravel' | 'steps';
   highway: string;
   points: Vec[];
   widthPx: number;
@@ -1405,7 +1407,7 @@ function buildMap(cache: Cache) {
   const footWays = els.filter(
     (w): w is OsmWay =>
       w.type === 'way' && ['footway', 'path'].includes(w.tags?.highway ?? '') && !UNPAVED.has(w.tags?.surface ?? '') && !isBikeWay(w) &&
-      !['crossing', 'traffic_island'].includes(tag(w, 'footway') ?? '') && !tag(w, 'bridge') && !tag(w, 'tunnel') && !tag(w, 'indoor') && tag(w, 'area') !== 'yes' &&
+      !['crossing', 'traffic_island'].includes(tag(w, 'footway') ?? '') && (!tag(w, 'bridge') || !crossesWater(w)) && !tag(w, 'tunnel') && !tag(w, 'indoor') && tag(w, 'area') !== 'yes' &&
       !underground(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
   );
   const footRaw = footWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
@@ -1431,7 +1433,7 @@ function buildMap(cache: Cache) {
   // footbridges, as vector walkway decks drawn over the water with railings.
   {
     const walkWays = els.filter(
-      (w): w is OsmWay => w.type === 'way' && (tag(w, 'highway') === 'footway' || tag(w, 'highway') === 'path') && !!tag(w, 'bridge') && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !isBikeWay(w) && !underground(w),
+      (w): w is OsmWay => w.type === 'way' && (tag(w, 'highway') === 'footway' || tag(w, 'highway') === 'path') && !!tag(w, 'bridge') && crossesWater(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !isBikeWay(w) && !underground(w),
     );
     const walkLines = straightenLines(walkWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
     let walkShapes = 0;
@@ -1460,6 +1462,17 @@ function buildMap(cache: Cache) {
   let removedSpecks = 0;
   const floodFillComponent = (startC: number, startR: number): [number, Vec[]] => {
     const stack = [[startC, startR]];
+  // A footbridge (or flight of steps) that crosses no water is a path over a ditch or a slope: a walkway deck is only drawn over water, so it would vanish. It is drawn as a plain footway instead.
+  const crossesWater = (w: OsmWay) => {
+    const pts = w.geometry.map(toTile);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2));
+      for (let k = 0; k <= n; k++) if (ground.get(Math.floor(ax + ((bx - ax) * k) / n), Math.floor(ay + ((by - ay) * k) / n)) === 'water') return true;
+    }
+    return false;
+  };
     const cells: Vec[] = [];
     while (stack.length) {
       const [c, r] = stack.pop()!;
@@ -1485,6 +1498,29 @@ function buildMap(cache: Cache) {
         if (size < MIN_ROAD_COMPONENT_SIZE) {
           // Remove this isolated component by reverting to paving (neutral safe choice).
           for (const [cc, rr] of cells) {
+  // Steps (highway=steps): a flight of stairs is a short strip with treads across it (kind `steps`), over open ground only. Steps on a bridge over water are part of the walkway decks below.
+  const stepWays = els.filter(
+    (w): w is OsmWay =>
+      w.type === 'way' && tag(w, 'highway') === 'steps' && w.geometry?.length >= 2 && (!tag(w, 'bridge') || !crossesWater(w)) && !tag(w, 'tunnel') && !tag(w, 'indoor') &&
+      !underground(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
+  );
+  stepWays.forEach((w) => {
+    const line = w.geometry.map(toTile);
+    if (!line.some(([x, y]) => x >= 0 && y >= 0 && x <= cols && y <= rows)) return;
+    const width = Math.min(FOOTWAY_MAX_TILES, Math.max(FOOTWAY_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || STEPS_M) / METRES_PER_TILE));
+    vectorRoads.push({
+      flatStart: true,
+      flatEnd: true,
+      key: `steps:way/${w.id}#${vectorRoads.length}`,
+      osm: `way/${w.id}`,
+      kind: 'steps',
+      highway: 'steps',
+      widthPx: Math.round(width * TILE_SIZE * 10) / 10,
+      points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+    });
+  });
+  console.log(`Steps: ${vectorRoads.filter((r) => r.kind === 'steps').length} flights (${stepWays.length} ways)`);
+
             ground.set(cc, rr, 'paving');
             removedSpecks++;
           }
@@ -2122,7 +2158,7 @@ function buildMap(cache: Cache) {
       // Bus stop nodes sit on the carriageway in OSM: the sign stands at the nearest kerb instead.
       // The tile test is a tile coarse; the vector carriageway edge is exact. Push the sign out from any road shape it stands on (to its kerb plus a margin), nearest first.
       if (kind === 'busstop') {
-        const roads = vectorRoads.filter((v) => v.kind !== 'walkway' && v.kind !== 'footway' && v.kind !== 'gravel' && !v.bridge);
+        const roads = vectorRoads.filter((v) => v.kind !== 'walkway' && v.kind !== 'footway' && v.kind !== 'steps' && v.kind !== 'gravel' && !v.bridge);
         for (let iter = 0; iter < 6; iter++) {
           let worst: { d: number; need: number; nx: number; ny: number } | undefined;
           for (const v of roads)
@@ -2378,7 +2414,7 @@ function buildMap(cache: Cache) {
   {
     const ways = new Map<number, OsmWay>();
     for (const w of els) if (w.type === 'way') ways.set(w.id, w);
-    const conflicts = validateShapes([...vectorRoads.filter((v) => v.kind !== 'footway'), ...lanes], ways, (x, y) => ground.get(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)) === 'water').filter((c) => c.at[0] >= 0 && c.at[1] >= 0 && c.at[0] <= cols * TILE_SIZE && c.at[1] <= rows * TILE_SIZE);
+    const conflicts = validateShapes([...vectorRoads.filter((v) => v.kind !== 'footway' && v.kind !== 'steps'), ...lanes], ways, (x, y) => ground.get(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)) === 'water').filter((c) => c.at[0] >= 0 && c.at[1] >= 0 && c.at[0] <= cols * TILE_SIZE && c.at[1] <= rows * TILE_SIZE);
     writeFileSync('data/map-conflicts.json', JSON.stringify(conflicts, null, 1) + '\n');
     console.log(`Validation: ${conflicts.length} shape conflicts (data/map-conflicts.json)`);
   }
