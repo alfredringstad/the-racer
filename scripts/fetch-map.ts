@@ -940,17 +940,20 @@ function buildMap(cache: Cache) {
     return b.dormers && horiz && before < total - 1 && hash(c, r, 71) < 0.4 ? 'dormer' : 'dark';
   };
 
-  // A `service` way that mostly lies inside a building or a car park (not a parking aisle: those are meant to) would carve into it, so it is left out.
+  // A `service` way that mostly lies inside a building or a car park would carve into it, so it is left out. Parking aisles are only tested against car parks:
+  // the lot is painted asphalt anyway and `layoutLot` makes its own aisles, so a drawn aisle would only take stalls away.
   const buriedService = new Set<number>();
   {
-    const covers = els
-      .filter((e): e is OsmWay => e.type === 'way' && !!e.geometry?.length && (!!tag(e, 'building') || tag(e, 'amenity') === 'parking'))
-      .map((e) => e.geometry.map(toTile));
+    const ring = (e: OsmWay) => e.geometry.map(toTile);
+    const polys = els.filter((e): e is OsmWay => e.type === 'way' && !!e.geometry?.length);
+    const parkings = polys.filter((e) => tag(e, 'amenity') === 'parking').map(ring);
+    const covers = [...polys.filter((e) => !!tag(e, 'building')).map(ring), ...parkings];
     for (const w of els) {
-      if (w.type !== 'way' || tag(w, 'highway') !== 'service' || tag(w, 'service') === 'parking_aisle' || !w.geometry || w.geometry.length < 2) continue;
+      if (w.type !== 'way' || tag(w, 'highway') !== 'service' || !w.geometry || w.geometry.length < 2) continue;
+      const among = tag(w, 'service') === 'parking_aisle' ? parkings : covers;
       const pts = w.geometry.map(toTile);
       const mids = pts.slice(1).map(([x, y], k) => [(x + pts[k][0]) / 2, (y + pts[k][1]) / 2]);
-      if (mids.filter(([x, y]) => covers.some((poly) => pointInPolygon(x, y, poly))).length > mids.length / 2) buriedService.add(w.id);
+      if (mids.filter(([x, y]) => among.some((poly) => pointInPolygon(x, y, poly))).length > mids.length / 2) buriedService.add(w.id);
     }
     console.log(`Service ways left out (inside buildings or car parks): ${buriedService.size}`);
   }
