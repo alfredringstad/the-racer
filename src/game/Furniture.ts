@@ -39,6 +39,7 @@ const SOLID: Record<string, { half: number; r: number }> = {
   stele: { half: 0, r: 2.5 },
   monument: { half: 0, r: 3 },
   picnic: { half: 2, r: 3 },
+  playground: { half: 0, r: 4 },
 };
 /** Swedish names of the kinds of art, for the sign when a work has no title. */
 const ART_NAMES: Record<string, string> = { statue: 'STATY', sculpture: 'SKULPTUR', stele: 'MINNESSTEN', monument: 'MONUMENT' };
@@ -267,6 +268,23 @@ function draw(p: Piece, px: Px) {
       px(x + 2, y - 11, P.gold, 1, 3);
       px(x, y, P.ink, 1, 1);
       break;
+    case 'playground': {
+      // A sandpit with a wooden rim and a swing set behind it (a frame, two seats on chains); mirrored on half of them by position.
+      const flip = noise(x, y) < 0.5 ? 1 : -1;
+      shadow(px, x, y, 12, 9);
+      px(x - 5, y - 1, P.wood, 11, 6); // the rim
+      px(x - 4, y, P.gravelLight, 9, 4); // sand
+      px(x - 2 * flip, y + 1, P.woodDark, 2, 1); // a bucket and a spade, more or less
+      px(x + 2 * flip, y + 2, P.awningRed, 1, 1);
+      px(x - 5, y - 8, P.awningBlue, 11, 1); // the swing frame's top bar
+      px(x - 5, y - 8, P.ink, 1, 8);
+      px(x + 5, y - 8, P.ink, 1, 8);
+      for (const sx of [-2, 2]) {
+        px(x + sx, y - 7, P.stoneDark, 1, 4); // chain
+        px(x + sx - 1, y - 3, P.awningRed, 3, 1); // seat
+      }
+      break;
+    }
     case 'picnic':
       shadow(px, x, y, 9, 7);
       px(x - 4, y - 3, P.wood, 8, 1); // bench behind

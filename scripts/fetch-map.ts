@@ -3474,6 +3474,7 @@ function furnitureKind(e: OsmElement): string | undefined {
   if (t.historic === 'monument') return 'monument';
   if (t.man_made === 'flagpole') return 'flagpole';
   if (t.leisure === 'picnic_table') return 'picnic';
+  if (t.leisure === 'playground') return 'playground';
   return undefined;
 }
 

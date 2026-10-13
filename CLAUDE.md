@@ -104,7 +104,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   (depth 0.4, flat, under vehicles) and `TrackMap.isSolidAt` also asks `Barriers.solidAt`: a band of 2.5 px either side of a line (hedges 3), circles for bollards (3) and blocks (4); people are blocked
   too. Gates are drawn but never solid (many are access gates across paths and drives). Top speed is under the band width per frame, so point probes don't tunnel except on lag spikes.
 - Street furniture (`cache.extras`): benches, bins (`waste_basket`/`waste_disposal`), shelters, bike racks, post boxes, recycling, fountains (+ drinking water), vending machines, charging stations,
-  flagpoles and picnic tables (`furnitureKind` in fetch-map; layer `furniture`, points with `kind`, `horizontal`, optional `length`/`backrest`, key `furniture:node/ID`, rule `furniture.osm`).
+  flagpoles, picnic tables and playgrounds (`leisure=playground` nodes: a sandpit with a swing set, solid; `furnitureKind` in fetch-map; layer `furniture`, points with `kind`, `horizontal`, optional `length`/`backrest`, key `furniture:node/ID`, rule `furniture.osm`).
   Only on open ground (same test as barriers); areas (bike racks, bench ways, fountains) become their centre, `length` = long side. `horizontal` comes from the nearest platform tiles' run, else the nearest
   street's direction, so benches and shelters lie along them. `Furniture` (src/game/Furniture.ts, owned by `TrackMap`, chunk decorator in RaceScene, depth 0.45) draws each kind as a tiny pixel sprite and
   makes everything but bike racks solid (capsules/circles in `SOLID`, via the `SegmentGrid` shared with `Barriers`). Drawn flat under vehicles; no night glow yet.
