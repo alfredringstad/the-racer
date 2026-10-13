@@ -271,6 +271,10 @@ a small circle-vs-box test in `Car.collides`.
 - `src/editor/edits.ts` is the single edit model and `applyEdits()` implementation, shared by fetch-map (applied
   to the Tiled JSON right before it's written) and the editor (preview). Positions are lat/lon via `mapGeo(map)`.
   Added objects get key `edit:<id>`.
+- Buildings in the editor (layer `buildings`, key `building:way/ID`, rule `building.osm`): every building is a polygon (its OSM outline) with props `style`, `wallTint`/`roofTint` (as generated), `floors`, `roofShape`, `dormers` and
+  `cells` (the tiles it ended up with, run-length text, `encodeCells`/`parseCells` in edits.ts). Edits: `set` with `wall`/`roof` (tint indices) re-tints the finished tiles in `applyEdits` (`retintBuildingTile`), so colours preview live;
+  `set` with `floors`/`roofShape`/`dormers`, op `reshape` (`cells.add/remove`, tile middles as lat/lon) and op `remove` are read by fetch-map from the log (`buildingEdits`, after the spike/dent tidying and before facades are laid out), so they need Rebuild.
+- OSM inspector: `GET /__editor/osm` (vite.config.ts) serves the raw cache; `src/editor/OsmOverlay.ts` projects it, draws it by category over the map and lists the elements (with tags) under the cursor, plus the tile id there.
 - The log is for analysis as well as replay. Each edit stores `reason`, optional `note`, and a `source` snapshot
   (rule/osm/type). Don't drop those fields.
 

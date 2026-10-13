@@ -9,10 +9,10 @@
 
 import { Projection } from '../../scripts/lib/geo';
 import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from '../game/ShapeIndex';
-import { bikeLaneId, diagRoadId, E, N, S, T, W, isBikeLaneId, roadPixel, surfaceOfTileId } from '../game/tiles';
+import { bikeLaneId, diagRoadId, E, N, S, T, W, isBikeLaneId, retintBuildingTile, roadPixel, surfaceOfTileId } from '../game/tiles';
 
-export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground' | 'parking';
-export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint';
+export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground' | 'parking' | 'buildings';
+export type EditOp = 'remove' | 'move' | 'rotate' | 'add' | 'set' | 'paint' | 'reshape';
 
 /** Why a correction was made. This is what makes the log analysable. */
 export const EDIT_REASONS = {
@@ -52,8 +52,17 @@ export interface Edit {
   add?: { type: string; at: LatLon; props: Record<string, PropValue>; /** further points, for polyline objects such as zebra crossings: `at` is the first point */ line?: LatLon[] };
   /** paint (layer `ground`): a stroke of ground through these points, `width` tiles wide (default 1): sidewalks, straightened roads. */
   paint?: { tile: PaintTile; points: LatLon[]; width?: number };
-  /** set: properties to change on the target. On a `parking` lot, `slots: true|false` says whether it gets painted stalls (read by fetch-map, which regenerates them). */
+  /**
+   * set: properties to change on the target. On a `parking` lot, `slots: true|false` says whether it gets painted stalls (read by fetch-map, which regenerates them).
+   * On a `buildings` object: `wall`/`roof` (tint indices, applied to the tiles right here), `floors` (facade rows) and `roofShape`
+   * (`plain|flat|gabled|hipped|skillion`) and `dormers`, which fetch-map reads.
+   */
   set?: Record<string, PropValue>;
+  /**
+   * reshape (layer `buildings`): tiles (given by their middle point) added to / taken from the target building. Read by fetch-map before
+   * the facades are laid out, so the map must be rebuilt to see it.
+   */
+  cells?: { add?: LatLon[]; remove?: LatLon[] };
   reason: EditReason;
   note?: string;
   /** Provenance of the target when the edit was made: survives even if the feature is regenerated differently. */
@@ -267,6 +276,39 @@ export function snapZebras(map: TiledMapLike, hand: Set<TiledObj> = new Set()): 
   return moved;
 }
 
+/** The tiles of a building: `cells` is run-length text, rows separated by `;` as `row:col+len,col+len` (see fetch-map). */
+export function parseCells(text: string | undefined): [number, number][] {
+  const out: [number, number][] = [];
+  for (const row of (text ?? '').split(';')) {
+    const [r, runs] = row.split(':');
+    if (!runs) continue;
+    for (const run of runs.split(',')) {
+      const [c, n] = run.split('+').map(Number);
+      for (let k = 0; k < n; k++) out.push([c + k, Number(r)]);
+    }
+  }
+  return out;
+}
+
+export function encodeCells(cells: [number, number][]): string {
+  const rows = new Map<number, number[]>();
+  for (const [c, r] of cells) (rows.get(r) ?? rows.set(r, []).get(r)!).push(c);
+  return [...rows.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([r, cs]) => {
+      cs.sort((a, b) => a - b);
+      const runs: string[] = [];
+      for (let i = 0; i < cs.length; ) {
+        let j = i;
+        while (j + 1 < cs.length && cs[j + 1] === cs[j] + 1) j++;
+        runs.push(`${cs[i]}+${j - i + 1}`);
+        i = j + 1;
+      }
+      return `${r}:${runs.join(',')}`;
+    })
+    .join(';');
+}
+
 export interface ApplyReport {
   applied: Edit[];
   /** Zebra crossings whose ends were snapped to the road edge. */
@@ -356,7 +398,17 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
         x: Math.round((cx + (q.x - cx) * cos - (q.y - cy) * sin) * 10) / 10,
         y: Math.round((cy + (q.x - cx) * sin + (q.y - cy) * cos) * 10) / 10,
       }));
-    } else if (e.op === 'set' && e.set) for (const [k, v] of Object.entries(e.set)) setProp(obj, k, v);
+    } else if (e.op === 'set' && e.set) {
+      for (const [k, v] of Object.entries(e.set)) setProp(obj, k, v);
+      if (e.layer === 'buildings' && (typeof e.set.wall === 'number' || typeof e.set.roof === 'number')) {
+        const ground = map.layers.find((l) => l.name === 'ground')?.data;
+        if (ground && map.width)
+          for (const [c, r] of parseCells(propOf<string>(obj, 'cells'))) {
+            const i = r * map.width + c;
+            if (ground[i] > 0) ground[i] = retintBuildingTile(ground[i] - 1, e.set.wall as number | undefined, e.set.roof as number | undefined) + 1;
+          }
+      }
+    }
     report.applied.push(e);
   }
   report.zebrasSnapped = snapZebras(map, hand);

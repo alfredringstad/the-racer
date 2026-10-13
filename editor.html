@@ -46,6 +46,14 @@
       #lots .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
       #lots .lot-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
       #lots button { padding: 2px 7px; font-size: 11px; }
+      h3 { font-size: 12px; margin: 10px 0 4px; color: var(--muted); }
+      .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .chip { width: 26px; height: 22px; padding: 0; border-radius: 4px; font-size: 9px; }
+      .chip.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+      .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+      #osm-hover details { border-bottom: 1px solid var(--line); padding: 2px 0; font-size: 12px; }
+      #osm-hover summary { cursor: pointer; }
+      #osm-hover .tags { padding: 2px 0 4px 14px; color: var(--muted); word-break: break-all; font: 11px/1.35 ui-monospace, monospace; }
       kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
       #log { white-space: pre-wrap; font: 11px/1.35 ui-monospace, monospace; color: var(--muted); max-height: 160px; overflow-y: auto; }
     </style>
@@ -62,13 +70,19 @@
         <label><input type="checkbox" data-layer="signs" checked /> Road signs</label>
         <label><input type="checkbox" data-layer="markings" checked /> Road markings</label>
         <label><input type="checkbox" data-layer="parking" checked /> Parking lots</label>
+        <label><input type="checkbox" data-layer="buildings" checked /> Buildings (outlines, select to recolour or reshape)</label>
+
+        <h2>OSM data</h2>
+        <label><input type="checkbox" id="osm-on" /> Show the raw OpenStreetMap elements</label>
+        <div id="osm-cats" style="margin-left:18px"></div>
+        <div id="osm-hover" style="margin-top:6px"></div>
 
         <h2>Reason</h2>
         <div id="reasons"></div>
         <input id="note" type="text" placeholder="Note (optional)" style="margin-top: 6px" />
 
         <h2>Selected</h2>
-        <div id="selected" class="muted">Click a lamp, sign or marking.</div>
+        <div id="selected" class="muted">Click a lamp, sign, marking, parking lot or building.</div>
 
         <h2>Parking lots</h2>
         <div class="muted" style="margin-bottom:6px">Green gets painted stalls, orange doesn’t, blue is untagged asphalt that might be a car park. Yes/No for each, then save and rebuild.</div>

@@ -19,7 +19,7 @@ import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
 import { buildMarkings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
 import { buildSigns, type Sign } from './lib/signs';
-import { applyEdits, parseEditLog } from '../src/editor/edits';
+import { applyEdits, encodeCells, parseEditLog, type Edit } from '../src/editor/edits';
 import { signFrame } from '../src/game/signs';
 import { buildTramRoutes } from './lib/tram-routes';
 import { validateShapes } from './lib/validate';
@@ -45,6 +45,7 @@ const PREVIEW_FILE = resolve(ROOT, 'data/map-preview.png');
 /** Map-editor corrections, one JSON edit per line. */
 /** The edit log; `EDITS_FILE=path` builds the map with another log (e.g. to see what the edits change). */
 const EDITS_FILE = process.env.EDITS_FILE ? resolve(process.env.EDITS_FILE) : resolve(ROOT, 'data/edits/log.jsonl');
+const readEdits = (): Edit[] => (existsSync(EDITS_FILE) ? parseEditLog(readFileSync(EDITS_FILE, 'utf8')) : []);
 
 /** Metres per 16px tile. The car sprite is 16px, so this also sets how big streets feel. */
 const METRES_PER_TILE = 2.25;
@@ -666,13 +667,16 @@ function buildMap(cache: Cache) {
   }
   // Buildings: remember which building owns each tile so styles apply per building.
   const buildingAt = new Grid<number>(cols, rows, -1);
-  const buildings: { el: OsmElement; style: BuildingStyle; wallTint: number; roofTint: number; floors: number; roofShape?: RoofShape; dormers: boolean; cells: Vec[] }[] = [];
+  const buildings: { el: OsmElement; key: string; ring: Vec[]; style: BuildingStyle; wallTint: number; roofTint: number; floors: number; roofShape?: RoofShape; dormers: boolean; cells: Vec[] }[] = [];
+  // Map-editor edits on buildings (layer `buildings`): `remove` drops one, `reshape` adds/removes tiles, `set` changes floors and roof (colours are applied to the finished tiles by applyEdits).
+  const buildingEdits = readEdits().filter((e) => e.layer === 'buildings' && e.target);
+  const omittedByEdit = new Set(buildingEdits.filter((e) => e.op === 'remove').map((e) => e.target));
   for (const el of els) {
-    if (OMIT_BUILDINGS.has(el.id)) continue;
+    if (OMIT_BUILDINGS.has(el.id) || omittedByEdit.has(`building:${el.type}/${el.id}`)) continue;
     if (!tag(el, 'building') || ['roof', 'carport'].includes(tag(el, 'building')!) || underground(el)) continue;
     const rings = ringsOf(el);
     if (!rings.length) continue;
-    const b = { el, style: 'residential' as BuildingStyle, wallTint: 0, roofTint: 0, floors: 2, roofShape: undefined as RoofShape | undefined, dormers: false, cells: [] as Vec[] };
+    const b = { el, key: `building:${el.type}/${el.id}`, ring: rings[0], style: 'residential' as BuildingStyle, wallTint: 0, roofTint: 0, floors: 2, roofShape: undefined as RoofShape | undefined, dormers: false, cells: [] as Vec[] };
     fillRings(ground, rings, (c, r) => {
       ground.set(c, r, 'building');
       buildingAt.set(c, r, buildings.length);
@@ -713,6 +717,33 @@ function buildMap(cache: Cache) {
     }
     console.log(`Building outlines: trimmed ${drop.length} spike tiles, filled ${fill.length} dents`);
   }
+  // Hand-reshaped footprints (after the tidying, so it can't undo them): tiles are given by their middle point.
+  {
+    const byKey = new Map(buildings.map((b, i) => [b.key, i]));
+    let added = 0;
+    let removed = 0;
+    for (const e of buildingEdits) {
+      const id = e.op === 'reshape' ? byKey.get(e.target!) : undefined;
+      if (id === undefined || !e.cells) continue;
+      for (const ll of e.cells.add ?? []) {
+        const [c, r] = toTile(ll).map(Math.floor);
+        if (!ground.inBounds(c, r) || ground.get(c, r) === 'building' || ground.get(c, r) === 'water') continue;
+        ground.set(c, r, 'building');
+        buildingAt.set(c, r, id);
+        buildings[id].cells.push([c, r]);
+        added++;
+      }
+      for (const ll of e.cells.remove ?? []) {
+        const [c, r] = toTile(ll).map(Math.floor);
+        if (!ground.inBounds(c, r) || buildingAt.get(c, r) !== id || ground.get(c, r) !== 'building') continue;
+        ground.set(c, r, 'paving');
+        buildingAt.set(c, r, -1);
+        buildings[id].cells = buildings[id].cells.filter(([cc, rr]) => cc !== c || rr !== r);
+        removed++;
+      }
+    }
+    if (added || removed) console.log(`Building edits: ${added} tiles added, ${removed} removed by hand; ${omittedByEdit.size} buildings omitted`);
+  }
   // Points of interest: nodes, plus buildings that are themselves tagged as a shop/restaurant.
   const pois: { tags: Record<string, string>; at: Vec; id?: number }[] = els
     .filter((e): e is OsmNode => e.type === 'node' && !!(e.tags?.amenity || e.tags?.shop))
@@ -737,6 +768,12 @@ function buildMap(cache: Cache) {
     const rs = b.cells.map(([, r]) => r);
     const span = (v: number[]) => (v.length ? Math.max(...v) - Math.min(...v) + 1 : 0);
     ({ shape: b.roofShape, dormers: b.dormers } = roofLookOf(b.el.tags, b.style, Math.min(span(cs), span(rs)), hash(b.el.id % 65521, 0, 43)));
+    for (const e of buildingEdits) {
+      if (e.op !== 'set' || e.target !== b.key || !e.set) continue;
+      if (typeof e.set.floors === 'number') b.floors = Math.max(2, Math.min(MAX_FACADE_ROWS, Math.round(e.set.floors)));
+      if (typeof e.set.roofShape === 'string') b.roofShape = e.set.roofShape === 'plain' ? undefined : (e.set.roofShape as RoofShape);
+      if (typeof e.set.dormers === 'boolean') b.dormers = e.set.dormers;
+    }
     if (b.cells.length && poiFacade(b.el.tags)) {
       const cx = b.cells.reduce((a, [c]) => a + c, 0) / b.cells.length;
       const cy = b.cells.reduce((a, [, r]) => a + r, 0) / b.cells.length;
@@ -2242,7 +2279,7 @@ function buildMap(cache: Cache) {
   // Parking stalls: on plain asphalt tiles of the lot that no road, bike lane or decor covers. Surface car parks get them
   // by default; the editor's yes/no decisions (layer `parking`, op `set`, `slots`) override that for any lot or asphalt square.
   const decisions = new Map<string, boolean>();
-  for (const e of existsSync(EDITS_FILE) ? parseEditLog(readFileSync(EDITS_FILE, 'utf8')) : [])
+  for (const e of readEdits())
     if (e.layer === 'parking' && e.op === 'set' && e.target && typeof e.set?.slots === 'boolean') decisions.set(e.target, e.set.slots);
   let lotsWithSlots = 0;
   for (const [i, lot] of lots.entries()) {
@@ -2315,7 +2352,7 @@ function buildMap(cache: Cache) {
     console.log(`Validation: ${conflicts.length} shape conflicts (data/map-conflicts.json)`);
   }
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances, buildings, buildingAt };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -2681,6 +2718,48 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'access', type: 'string', value: lot.el.tags?.access ?? '' },
             ],
           };
+        }),
+      },
+      {
+        // Every building as its OSM outline plus the tiles it ended up with, for the map editor (colours, floors, roof, hand-reshaping).
+        // `cells` is run-length text (see encodeCells); `wallTint`/`roofTint` index WALL_TINTS/ROOF_TINTS as generated (editor overrides arrive as `wall`/`roof`).
+        id: 30,
+        name: 'buildings',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.buildings.flatMap((b, i) => {
+          const cells = b.cells.filter(([c, r]) => m.buildingAt.get(c, r) === i && m.ground.get(c, r) === 'building');
+          if (!cells.length) return [];
+          const pts = b.ring.slice(0, -1).map(([c, r]) => ({ x: Math.round(c * TILE_SIZE * 10) / 10, y: Math.round(r * TILE_SIZE * 10) / 10 }));
+          const tags = b.el.tags ?? {};
+          return [{
+            id: 1_000_000 + i,
+            name: tags.name ?? '',
+            type: 'building',
+            x: pts[0].x,
+            y: pts[0].y,
+            width: 0,
+            height: 0,
+            rotation: 0,
+            visible: true,
+            polygon: pts.map((q) => ({ x: Math.round((q.x - pts[0].x) * 10) / 10, y: Math.round((q.y - pts[0].y) * 10) / 10 })),
+            properties: [
+              { name: 'key', type: 'string', value: b.key },
+              { name: 'rule', type: 'string', value: 'building.osm' },
+              { name: 'osm', type: 'string', value: `${b.el.type}/${b.el.id}` },
+              { name: 'style', type: 'string', value: b.style },
+              { name: 'wallTint', type: 'int', value: b.wallTint },
+              { name: 'roofTint', type: 'int', value: b.roofTint },
+              { name: 'floors', type: 'int', value: b.floors },
+              { name: 'roofShape', type: 'string', value: b.roofShape ?? 'plain' },
+              { name: 'dormers', type: 'bool', value: b.dormers },
+              { name: 'cells', type: 'string', value: encodeCells(cells) },
+            ],
+          }];
         }),
       },
       {
@@ -3242,7 +3321,7 @@ async function main() {
   const tiled = toTiled(m, cache);
   // Map-editor corrections, re-applied on every rebuild (see src/editor/edits.ts). This also snaps every
   // zebra crossing to its road's edges, so it runs even without an edit log.
-  const edits = existsSync(EDITS_FILE) ? parseEditLog(readFileSync(EDITS_FILE, 'utf8')) : [];
+  const edits = readEdits();
   const report = applyEdits(tiled, edits);
   console.log(`Edits: ${report.applied.length} applied, ${report.orphaned.length} orphaned (target no longer generated)`);
   console.log(`Zebra crossings snapped to the road edge: ${report.zebrasSnapped}`);

@@ -14,6 +14,7 @@ const FLAGS_FILE = resolve(FLAGS_DIR, 'flags.jsonl');
  *   GET  /__editor/edits    the edit log (JSONL)
  *   POST /__editor/edits    append edits (JSON array) to data/edits/log.jsonl
  *   POST /__editor/rebuild  run scripts/fetch-map.ts so the map includes all edits
+ *   GET  /__editor/osm      the raw OSM elements behind the map (data/osm-cache.json + osm-extras.json)
  *   GET  /__editor/flags    the in-game flags (JSONL)
  *   POST /__editor/flag     save a flag ({flag, png: data URL}) to data/flags/flags.jsonl + <id>.png
  * Only exists in `npm run dev`; the built game has no editor.
@@ -46,6 +47,14 @@ function mapEditorApi(): Plugin {
           res.statusCode = 400;
           res.end(JSON.stringify({ error: (e as Error).message }));
         }
+      });
+      // The raw OSM elements the map was built from (main cache + extras), for the editor's OSM overlay.
+      server.middlewares.use('/__editor/osm', (_req, res) => {
+        res.setHeader('content-type', 'application/json');
+        const read = (file: string) => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined);
+        const main = read(resolve(ROOT, 'data/osm-cache.json'));
+        const extras = read(resolve(ROOT, 'data/osm-extras.json'));
+        res.end(JSON.stringify({ elements: main?.features?.elements ?? [], extras: extras?.response?.elements ?? [] }));
       });
       server.middlewares.use('/__editor/flags', (_req, res) => {
         res.setHeader('content-type', 'text/plain');

@@ -209,6 +209,26 @@ export function buildingTile(id: number): BuildingTile | undefined {
   return undefined;
 }
 
+/**
+ * The same building tile in other colours: `wall` re-tints wall tiles, `roof` roof tiles (either may be undefined to leave that part alone).
+ * Anything that isn't a building tile comes back unchanged. Used by the map editor's colour overrides.
+ */
+export function retintBuildingTile(id: number, wall?: number, roof?: number): number {
+  const bt = buildingTile(id);
+  if (!bt) return id;
+  const tint = isRoofPart(bt.part) ? roof : wall;
+  if (tint === undefined || tint === bt.tint) return id;
+  const style = BUILDING_STYLES[bt.index];
+  switch (bt.part) {
+    case 'roof': return roofId(style, tint);
+    case 'detail': return roofDetailId(ROOF_DETAILS[bt.detail!], style, tint);
+    case 'slope': return slopeId(ROOF_SLOPES[bt.detail!], style, tint);
+    case 'upper': return upperWallId(style, tint);
+    case 'mid': return midWallId(style, tint);
+    case 'lower': return lowerWallId(FACADES[bt.index], tint);
+  }
+}
+
 export type Surface = 'grass' | 'paving' | 'asphalt' | 'cobble' | 'gravel' | 'water' | 'building' | 'tree';
 
 const inRange = (id: number, start: number, count: number) => id >= start && id < start + count;
