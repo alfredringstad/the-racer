@@ -282,11 +282,6 @@ screenshots, fix, then set `status` to `done` (add the commit).
   `registry.score`. Coin and pad art is drawn in code (placeholder). Future missions should follow the same shape: own class, ticked
   from `RaceScene.update`.
 
-- Power-ups (`src/game/PowerUps.ts`): bubbles spawn on asphalt/cobble/paving 270–650 px from the car (never in view) and despawn
-  beyond 950 px. Effects (turbo, vinterdäck, skydd, strålkastare (night only), spöke) are re-applied every frame onto `Car`
-  (`mods`, `shielded`, `ghost`, `lightBoost`), so they stack with `VehicleSpec` tuning. To add one, add a `PowerUpDef` to `DEFS`
-  (7×7 icon, weight, `apply`) and make `Car`/the scene read whatever new field it sets. Off for boats and attract mode.
-
 ## Phaser 4 gotchas found so far
 - `RetroFont.Parse` returns the whole cache entry `{data, texture, frame}`, despite its typings. Pass it straight to
   `cache.bitmapFont.add`.

@@ -19,7 +19,6 @@ import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
 import { Flags, type FlagContext } from '../game/Flags';
 import { CoinRun } from '../game/CoinRun';
-import { PowerUps } from '../game/PowerUps';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
 import type { DriveInput } from '../game/input';
 
@@ -74,7 +73,6 @@ export class RaceScene extends Phaser.Scene {
   private crowd!: Crowd;
   private cyclists!: CyclistTraffic;
   private coinRun?: CoinRun;
-  private powerUps?: PowerUps;
   /** Running behind the title screen: no player, no HUD, the camera tours the city. */
   private attract = false;
   /** Where this race started (unset in attract mode). */
@@ -172,7 +170,6 @@ export class RaceScene extends Phaser.Scene {
 
     this.createHud();
     this.coinRun = !COIN_RUN_ENABLED || this.attract || vehicle.onWater ? undefined : new CoinRun(this, this.track, mapData, this.car);
-    this.powerUps = this.attract || vehicle.onWater ? undefined : new PowerUps(this, this.track, this.car);
 
     this.input.keyboard!.on('keydown-C', () => {
       this.scene.pause();
@@ -342,13 +339,11 @@ export class RaceScene extends Phaser.Scene {
     if (this.attract) this.updateAttractCamera(delta);
     const input = this.attract ? IDLE_INPUT : this.controls.read();
     this.trams.update(delta, car);
-    this.powerUps?.update(time, delta, this.lighting.isNight);
     car.update(input, delta, time);
     // Knocking someone over costs a little speed.
     const view = this.cameras.main.worldView;
     const night = this.lighting.night;
-    // A ghost (power-up) is invisible to pedestrians and cyclists: they neither dodge nor get hit.
-    const hazard = this.attract ? this.attractHazard() : car.ghost ? { x: car.x, y: car.y, vx: 0, vy: 0, heading: car.heading, speed: 0, spec: car.spec } : car;
+    const hazard = this.attract ? this.attractHazard() : car;
     if (this.crowd.update(delta, view, hazard, night) + this.cyclists.update(delta, view, hazard, night) > 0) {
       car.vx *= 0.8;
       car.vy *= 0.8;
@@ -369,7 +364,7 @@ export class RaceScene extends Phaser.Scene {
 
     // Lamp posts draw over the car when it's behind (north of) them, under it otherwise.
     for (const pole of this.track.poleSprites) pole.setDepth(pole.y > car.y ? 11 : 9.5);
-    this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights, this.powerUps?.lights);
+    this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights);
 
     if (car.spec.wake) {
       if (Math.abs(car.forwardSpeed) > WAKE_SPEED && !car.underBridge) this.dropWake();

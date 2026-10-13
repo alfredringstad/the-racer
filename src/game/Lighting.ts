@@ -44,13 +44,6 @@ const REACH = 96;
 /** Seconds for a full dusk/dawn transition. */
 const TRANSITION_S = 2.2;
 
-/** A coloured point of light (power-up pickups). */
-export interface PointLight {
-  x: number;
-  y: number;
-  color: number;
-}
-
 /** What the lighting needs to know about an NPC tram. */
 export interface TramLights {
   front: { x: number; y: number; angle: number };
@@ -105,7 +98,7 @@ export class NightLighting {
     this.target = this.target ? 0 : 1;
   }
 
-  update(dtMs: number, car: Car, braking: boolean, trams: readonly TramLights[] = [], bikes: readonly BikeLights[] = [], glows: readonly PointLight[] = []) {
+  update(dtMs: number, car: Car, braking: boolean, trams: readonly TramLights[] = [], bikes: readonly BikeLights[] = []) {
     const step = dtMs / 1000 / TRANSITION_S;
     this.night = this.target > this.night ? Math.min(this.target, this.night + step) : Math.max(this.target, this.night - step);
     const visible = this.night > 0.001;
@@ -198,13 +191,6 @@ export class NightLighting {
       stamp(gm, 'light-small', b.x - bc * 6, b.y - bs * 6, TAIL_LIGHT, 0.6 * n, { scale: 0.25 });
     }
 
-    // Power-up pickups glow in their own colour.
-    for (const g of glows) {
-      if (g.x < x0 || g.x > x1 || g.y < y0 || g.y > y1) continue;
-      stamp(lm, 'light-small', g.x, g.y, g.color, 0.8 * n, { scale: 1.6 });
-      stamp(gm, 'light-small', g.x, g.y, g.color, 0.6 * n, { scale: 0.5 });
-    }
-
     // Vehicle: headlight beam ahead, tail lights behind (brighter when braking). Boats get lanterns.
     const c = Math.cos(car.heading);
     const s = Math.sin(car.heading);
@@ -218,14 +204,13 @@ export class NightLighting {
     }
     // Two beams, one from each headlight, angled slightly outwards.
     const lampOffset = car.spec.halfWidth - 1;
-    const boost = car.lightBoost;
     for (const side of [-1, 1])
       stamp(lm, 'light-cone', car.x + c * front - s * side * lampOffset, car.y + s * front + c * side * lampOffset, HEADLIGHT, HEADLIGHT_INTENSITY * n, {
         originX: 0,
         originY: 0.5,
         rotation: car.heading + side * Phaser.Math.DegToRad(HEADLIGHT_TOE_OUT),
-        scaleX: HEADLIGHT_SCALE_X * boost,
-        scaleY: HEADLIGHT_SCALE_Y * (1 + (boost - 1) * 0.6),
+        scaleX: HEADLIGHT_SCALE_X,
+        scaleY: HEADLIGHT_SCALE_Y,
       });
     stamp(lm, 'light-small', car.x, car.y, HEADLIGHT, VEHICLE_AURA * n, { scale: 1.5 });
     for (const side of [-1, 1]) {
