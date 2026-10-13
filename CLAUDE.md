@@ -129,6 +129,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   with open ground on that side (`SHOP_SEARCH_TILES`) and warns if it can't; those OSM nodes skip the generic awning. Art is in
   `shopFront` (gen-placeholders). They glow at night (`TrackMap` glows). To add one, append to `SHOPS` (max `SHOP_SLOTS`; name must fit next to the icon: ~8
   chars for span 3, ~12 for span 4; the generator throws if not), then `gen-placeholders -- --force --only=tiles` and `fetch-map`.
+- Tree placement (`plant`/`open` in fetch-map): OSM `natural=tree` nodes, `tree_row`s and the random lawn sprinkles only go on open grass/paving, and not under a gravel path, steps, boardwalk or (over grass) footway shape
+  (`onPath`, `PATH_TREE_MARGIN_PX`), since those are drawn over `ground` without changing it; trees on sidewalks are fine.
 - Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
   generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
   variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.

@@ -122,6 +122,8 @@ const GRAVEL_MAX_TILES = 3;
 const FOOTWAY_M = GRAVEL_PATH_M;
 /** Flights of steps: width (m) when OSM gives none. */
 const STEPS_M = GRAVEL_PATH_M;
+/** Trees keep this far (px) from the edge of a path drawn over open ground. */
+const PATH_TREE_MARGIN_PX = 4;
 /** A boardwalk end snaps to the end of a path it joins when within this many px. */
 const BOARDWALK_SNAP_PX = 12;
 const FOOTWAY_MIN_TILES = GRAVEL_MIN_TILES;
@@ -1735,9 +1737,27 @@ function buildMap(cache: Cache) {
 
   // Trees: mapped single trees and tree rows, only on open (non-road) ground.
   // Big 2×2 trees where there's room, a small one otherwise.
+  // Gravel paths, footways, steps and boardwalks are drawn over the ground without changing it, so a tile under one is kept free of trees (centre within half the width + `PATH_TREE_MARGIN_PX`).
+  const pathSegs = vectorRoads
+    .filter((v) => v.kind === 'gravel' || v.kind === 'footway' || v.kind === 'steps' || v.kind === 'boardwalk')
+    .flatMap((v) => v.points.slice(1).map((q, i) => ({ a: v.points[i], b: q, reach: v.widthPx / 2 + PATH_TREE_MARGIN_PX, grassOnly: v.kind === 'footway' })));
+  const onPath = (c: number, r: number) => {
+    const px = (c + 0.5) * TILE_SIZE;
+    const py = (r + 0.5) * TILE_SIZE;
+    const onGrass = ground.get(c, r) === 'grass'; // a footway over paving is just paving: trees stand on sidewalks
+    for (const { a, b, reach, grassOnly } of pathSegs) {
+      if (grassOnly && !onGrass) continue;
+      if (px < Math.min(a[0], b[0]) - reach || px > Math.max(a[0], b[0]) + reach || py < Math.min(a[1], b[1]) - reach || py > Math.max(a[1], b[1]) + reach) continue;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy) <= reach) return true;
+    }
+    return false;
+  };
   const open = (c: number, r: number) => {
     const g = ground.get(c, r);
-    return (g === 'grass' || g === 'paving') && !trees.get(c, r) && !laneVector.get(c, r);
+    return (g === 'grass' || g === 'paving') && !trees.get(c, r) && !laneVector.get(c, r) && !onPath(c, r);
   };
   // Alleys along the Promenaden streets: polylines in tile space (main carriageways only, not the service lanes).
   const promenadeLines = els
@@ -1783,7 +1803,7 @@ function buildMap(cache: Cache) {
       if (hash(c, r, 3) > 0.012) continue;
       let lawn = true;
       for (let dr = -1; dr <= 2 && lawn; dr++)
-        for (let dc = -1; dc <= 2 && lawn; dc++) lawn = ground.get(c + dc, r + dr) === 'grass' && !trees.get(c + dc, r + dr);
+        for (let dc = -1; dc <= 2 && lawn; dc++) lawn = ground.get(c + dc, r + dr) === 'grass' && !trees.get(c + dc, r + dr) && !onPath(c + dc, r + dr);
       if (lawn) plant([c + 1, r + 1]);
     }
 
