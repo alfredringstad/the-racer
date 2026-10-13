@@ -161,7 +161,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   (ends within 2 px, only checked at plain two-way joints; three or more ways meeting hide the ends under the crossing street) or lie inside its carriageway. Straightening, simplifying
   and bridge extension move points independently, which is how two ways stop meeting (flag 36); `weldEnds` (fetch-map) puts the shared end of streets, bike lanes and gravel paths where the way that
   straightening moved furthest put it (roads win over lanes; only at nodes no other drawn way passes through), and `extendBridgeEnds` only extends an end that touches no other
-  street or bike way (`deadEnds`; a neighbour continues from the others). New rules go in `validateShapes`; fix a conflict in the generator, not with another pixel rule in `SurfaceField`.
+  street or bike way (`deadEnds`; a neighbour continues from the others). `snapLooseEnds` runs a loose street or lane end that stops up to 6 px short of another carriageway on to its edge (only when it approaches it). Rules: `ends-apart` (above),
+  `deck-in-water` (a bridge end that touches no other way with water at its centre or a corner and land within 48 px ahead; a pier further out is fine) and `near-miss` (a loose,
+  non-bridge end that stops 0.5–6 px short of a carriageway it runs towards). New rules go in `validateShapes`; fix a conflict in the generator, not with another pixel rule in `SurfaceField`.
   The map has 0 conflicts: keep it that way (fetch-map prints the count).
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.

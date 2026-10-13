@@ -431,6 +431,50 @@ function weldEnds(ways: OsmWay[], raw: Vec[][], lines: Vec[][], usage: Map<numbe
   return out;
 }
 
+/** A loose end (no other drawn way at its node) that stops a few px short of another street's carriageway leaves a sliver of paving between them: it is run on
+ *  along its own direction until it reaches the carriageway edge (plus a pixel). `targets` are the streets it may run into (lines in tiles, `half` in px). */
+const SNAP_REACH_PX = 6;
+function snapLooseEnds(ways: OsmWay[], lines: Vec[][], usage: Map<number, number>, targets: { way: OsmWay; line: Vec[]; half: number }[]): Vec[][] {
+  const out = lines.map((l) => l.map((p) => [...p] as Vec));
+  /** Distance (px) from a point (tiles) to the nearest carriageway edge of the other streets. */
+  const gapTo = (w: OsmWay, p: Vec, dir: Vec): number => {
+    let best = Infinity;
+    for (const t of targets) {
+      if (t.way === w || t.way.tags?.bridge) continue;
+      for (let k = 1; k < t.line.length; k++) {
+        const [ax, ay] = t.line[k - 1];
+        const [bx, by] = t.line[k];
+        const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1e-9;
+        const u = Math.max(0, Math.min(1, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / l2));
+        const [qx, qy] = [ax + u * (bx - ax), ay + u * (by - ay)];
+        if ((qx - p[0]) * dir[0] + (qy - p[1]) * dir[1] <= 0) continue; // the street runs away from the target, not into it
+        best = Math.min(best, Math.hypot(p[0] - qx, p[1] - qy) * TILE_SIZE - t.half);
+      }
+    }
+    return best;
+  };
+  ways.forEach((w, i) => {
+    const line = out[i];
+    if (!w.nodes || line.length < 2 || w.tags?.bridge) return;
+    for (const end of [0, 1] as const) {
+      if ((usage.get(w.nodes[end ? w.nodes.length - 1 : 0]) ?? 0) > 1) continue;
+      const at = line[end ? line.length - 1 : 0];
+      const next = line[end ? line.length - 2 : 1];
+      const l = Math.hypot(at[0] - next[0], at[1] - next[1]) || 1;
+      const dir: Vec = [(at[0] - next[0]) / l, (at[1] - next[1]) / l];
+      if (gapTo(w, at, dir) > SNAP_REACH_PX) continue;
+      // Run on until the end is inside the carriageway (an oblique approach needs several steps); a path nearly parallel to the road never gets there, and stays as it was.
+      const to: Vec = [at[0], at[1]];
+      for (let step = 0, gap = gapTo(w, to, dir); gap > 0.5 && step < 12; step++, gap = gapTo(w, to, dir)) {
+        to[0] += (dir[0] * (gap + 1)) / TILE_SIZE;
+        to[1] += (dir[1] * (gap + 1)) / TILE_SIZE;
+      }
+      if (gapTo(w, to, dir) <= 0.5 && Math.hypot(to[0] - at[0], to[1] - at[1]) * TILE_SIZE <= 4 * SNAP_REACH_PX) [at[0], at[1]] = to;
+    }
+  });
+  return out;
+}
+
 /** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
  *  units, along its tangent) until the centre and both corners of the end are on land, at most `BRIDGE_EXTEND_PX`, plus a little under the quay. */
 const BRIDGE_EXTEND_PX = 48;
@@ -795,7 +839,9 @@ function buildMap(cache: Cache) {
   const drawnAtNode = new Map<number, number>();
   for (const w of [...roads, ...bikeWays]) for (const n of new Set(w.nodes ?? [])) drawnAtNode.set(n, (drawnAtNode.get(n) ?? 0) + 1);
   const roadRaw = roads.map((w) => w.geometry.map(toTile));
-  weldEnds(roads, roadRaw, straightenLines(roadRaw), drawnAtNode).forEach((line, i) => straightRoad.set(roads[i], line));
+  const roadHalf = roads.map((w) => (roadWidth(w.tags!) * TILE_SIZE) / 2);
+  const weldedRoads = weldEnds(roads, roadRaw, straightenLines(roadRaw), drawnAtNode);
+  snapLooseEnds(roads, weldedRoads, drawnAtNode, roads.map((w, i) => ({ way: w, line: weldedRoads[i], half: roadHalf[i] }))).forEach((line, i) => straightRoad.set(roads[i], line));
   const roadEnds = new Map<number, Vec>();
   for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const [n, k] of [[w.nodes[0], 0], [w.nodes[w.nodes.length - 1], -1]] as const) roadEnds.set(n, straightRoad.get(w)!.at(k)!);
   const roadKind = (w: OsmWay): 'asphalt' | 'cobble' => {
@@ -1104,7 +1150,8 @@ function buildMap(cache: Cache) {
   const lanes: VectorLane[] = [];
   const laneVector = new Grid<boolean>(cols, rows, false);
   const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
-  const bikeLines = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
+  const bikeWelded = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
+  const bikeLines = snapLooseEnds(bikeWays, bikeWelded, drawnAtNode, roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] })));
   bikeWays.forEach((w, wi) => {
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
@@ -2142,9 +2189,9 @@ function buildMap(cache: Cache) {
   {
     const ways = new Map<number, OsmWay>();
     for (const w of els) if (w.type === 'way') ways.set(w.id, w);
-    const conflicts = validateShapes([...vectorRoads, ...lanes], ways).filter((c) => c.at[0] >= 0 && c.at[1] >= 0 && c.at[0] <= cols * TILE_SIZE && c.at[1] <= rows * TILE_SIZE);
+    const conflicts = validateShapes([...vectorRoads, ...lanes], ways, (x, y) => ground.get(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)) === 'water').filter((c) => c.at[0] >= 0 && c.at[1] >= 0 && c.at[0] <= cols * TILE_SIZE && c.at[1] <= rows * TILE_SIZE);
     writeFileSync('data/map-conflicts.json', JSON.stringify(conflicts, null, 1) + '\n');
-    console.log(`Validation: ${conflicts.length} shape ends don't meet the shape they share an OSM node with (data/map-conflicts.json)`);
+    console.log(`Validation: ${conflicts.length} shape conflicts (data/map-conflicts.json)`);
   }
 
   return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances };
