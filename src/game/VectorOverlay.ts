@@ -12,11 +12,12 @@ import { CURB_DEPTH, DRAWN, LEVEL, MARGIN, OVER_WATER, ROAD_TILE, WATERSIDE, dis
  */
 
 /** Base tile of each cover kind (same order as COVER in SurfaceField): its row 14 holds the curb texels, row 15 the surface texture. Gravel has its own texture tile and no curb. */
-const BASES = [T.PAVING - 15, undefined, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT];
-const GRAVEL_LEVEL = 2;
-const BIKE_LEVEL = 3;
-const COBBLE_LEVEL = 4;
-const ASPHALT_LEVEL = 5;
+const BASES = [T.PAVING - 15, T.PAVING - 15, undefined, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT];
+const FOOTWAY_LEVEL = 2;
+const GRAVEL_LEVEL = 3;
+const BIKE_LEVEL = 4;
+const COBBLE_LEVEL = 5;
+const ASPHALT_LEVEL = 6;
 
 export class VectorOverlay {
   private readonly pixels: Uint8ClampedArray;
@@ -88,7 +89,7 @@ export class VectorOverlay {
         const rail = v & OVER_WATER && wetEdge[(y + MARGIN) * pw + x + MARGIN] <= e + 1;
         const edgeProfile = rail ? RAIL : profile;
         // A walkway meets land flush (it is only a deck over water): no curb along an edge that isn't water.
-        data[y * w + x] = band > CURB_DEPTH || (level === 1 && !rail) ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
+        data[y * w + x] = level === FOOTWAY_LEVEL ? (band === 1 ? mix(surface, INK, 0.18) : surface) : band > CURB_DEPTH || (level === 1 && !rail) ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
         drawn++;
       }
     if (!drawn) return undefined;

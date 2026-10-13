@@ -7,7 +7,7 @@
     <style>
       :root {
         --bg: #1b1f2a;
-        --panel: #262b3a;
+        --panel: rgba(38, 43, 58, 0.94);
         --line: #3a4054;
         --text: #e8e2d2;
         --muted: #a39c8c;
@@ -17,26 +17,41 @@
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
-      #app { display: flex; height: 100%; }
-      #map { flex: 1; min-width: 0; position: relative; }
+      #map { position: absolute; inset: 0; }
       #map canvas { image-rendering: pixelated; display: block; }
-      #status { position: absolute; left: 8px; bottom: 8px; background: rgba(27, 31, 42, 0.85); padding: 4px 8px; border-radius: 4px; font-size: 12px; color: var(--muted); pointer-events: none; }
-      #panel { width: 320px; flex: none; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 12px 14px 24px; }
+      #status { position: fixed; left: 12px; bottom: 12px; background: var(--panel); padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--muted); pointer-events: none; }
+
+      /* Floating pieces: toolbar on top, popovers under it, cards at the sides */
+      .float { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); backdrop-filter: blur(6px); }
+      #toolbar { top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 5px; z-index: 20; max-width: calc(100vw - 24px); white-space: nowrap; overflow-x: auto; }
+      #toolbar .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+      #toolbar button { border-color: transparent; background: transparent; }
+      #toolbar button:hover:not(:disabled), #toolbar button.open { background: var(--bg); border-color: var(--line); }
+      #toolbar button.primary { background: var(--accent); }
+      #toolbar .badge { background: var(--accent); color: #2b2a3a; border-radius: 8px; padding: 0 5px; font-size: 11px; font-weight: 600; margin-left: 4px; }
+      .pop { display: none; top: 62px; width: 320px; max-height: calc(100vh - 90px); overflow-y: auto; padding: 10px 12px; z-index: 19; }
+      .pop.open { display: block; }
+      .card { padding: 10px 12px; z-index: 10; overflow-y: auto; top: 62px; max-height: calc(100vh - 80px); }
+      #inspector { right: 12px; width: 320px; }
+      #osm-card { left: 12px; width: 290px; }
+      #osm-card:not(.on) #osm-body { display: none; }
+
       h1 { font-size: 15px; margin: 0 0 4px; }
-      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 16px 0 6px; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 6px; }
+      .pop h2:not(:first-child) { margin-top: 14px; }
       label { display: block; margin: 2px 0; cursor: pointer; }
       input[type='text'], select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 6px; font: inherit; }
-      button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; }
+      button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: inherit; cursor: pointer; }
       button:hover:not(:disabled) { border-color: var(--accent); }
       button:disabled { opacity: 0.45; cursor: default; }
       button.primary { background: var(--accent); color: #2b2a3a; border-color: var(--accent); font-weight: 600; }
-      .row { display: flex; gap: 6px; flex-wrap: wrap; }
+      .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
       .muted { color: var(--muted); }
-      .kv { display: grid; grid-template-columns: 72px 1fr; gap: 2px 8px; word-break: break-all; }
+      .kv { display: grid; grid-template-columns: 72px 1fr; gap: 2px 8px; word-break: break-all; margin: 0; }
       .kv dt { color: var(--muted); }
       .kv dd { margin: 0; }
       a { color: var(--accent); }
-      #edits { list-style: none; padding: 0; margin: 0; max-height: 220px; overflow-y: auto; }
+      #edits { list-style: none; padding: 0; margin: 0; max-height: 280px; overflow-y: auto; }
       #edits li { padding: 3px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
       #edits li .op { font-weight: 600; }
       #edits li.saved { color: var(--muted); }
@@ -46,87 +61,135 @@
       #lots .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
       #lots .lot-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
       #lots button { padding: 2px 7px; font-size: 11px; }
+      kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
+      #log { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 24px)); white-space: pre-wrap; font: 11px/1.35 ui-monospace, monospace; color: var(--text); max-height: 160px; overflow-y: auto; z-index: 15; }
+      #log:empty { display: none; }
+      #draw-hint { display: none; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 6px 12px; z-index: 16; max-width: min(640px, calc(100vw - 24px)); }
+      body.painting #draw-hint { display: block; }
+      body.painting #log { bottom: 56px; }
+      details summary { cursor: pointer; color: var(--muted); }
       h3 { font-size: 12px; margin: 10px 0 4px; color: var(--muted); }
       .chips { display: flex; flex-wrap: wrap; gap: 4px; }
       .chip { width: 26px; height: 22px; padding: 0; border-radius: 4px; font-size: 9px; }
       .chip.on { outline: 2px solid var(--accent); outline-offset: 1px; }
       .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
       #osm-hover details { border-bottom: 1px solid var(--line); padding: 2px 0; font-size: 12px; }
-      #osm-hover summary { cursor: pointer; }
+      #osm-hover summary { cursor: pointer; color: var(--text); }
       #osm-hover .tags { padding: 2px 0 4px 14px; color: var(--muted); word-break: break-all; font: 11px/1.35 ui-monospace, monospace; }
-      kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 11px; }
-      #log { white-space: pre-wrap; font: 11px/1.35 ui-monospace, monospace; color: var(--muted); max-height: 160px; overflow-y: auto; }
     </style>
   </head>
   <body>
-    <div id="app">
-      <div id="map"><div id="status"></div></div>
-      <aside id="panel">
-        <h1>Map editor</h1>
-        <div class="muted">Corrections are saved to <code>data/edits/log.jsonl</code> and re-applied on every map rebuild.</div>
+    <div id="map"><div id="status"></div></div>
 
-        <h2>Layers</h2>
-        <label><input type="checkbox" data-layer="lights" checked /> Street lamps</label>
-        <label><input type="checkbox" data-layer="signs" checked /> Road signs</label>
-        <label><input type="checkbox" data-layer="markings" checked /> Road markings</label>
-        <label><input type="checkbox" data-layer="parking" checked /> Parking lots</label>
-        <label><input type="checkbox" data-layer="buildings" checked /> Buildings (outlines, select to recolour or reshape)</label>
-
-        <h2>OSM data</h2>
-        <label><input type="checkbox" id="osm-on" /> Show the raw OpenStreetMap elements</label>
-        <div id="osm-cats" style="margin-left:18px"></div>
-        <div id="osm-hover" style="margin-top:6px"></div>
-
-        <h2>Reason</h2>
-        <div id="reasons"></div>
-        <input id="note" type="text" placeholder="Note (optional)" style="margin-top: 6px" />
-
-        <h2>Selected</h2>
-        <div id="selected" class="muted">Click a lamp, sign, marking, parking lot or building.</div>
-
-        <h2>Parking lots</h2>
-        <div class="muted" style="margin-bottom:6px">Green gets painted stalls, orange doesn’t, blue is untagged asphalt that might be a car park. Yes/No for each, then save and rebuild.</div>
-        <select id="lot-filter" style="margin-bottom:4px">
-          <option value="all">All lots</option>
-          <option value="stalls">Getting stalls</option>
-          <option value="skipped">Skipped</option>
-          <option value="candidate">Untagged candidates</option>
-          <option value="changed">Changed, not rebuilt</option>
-        </select>
-        <div id="lot-summary" class="muted"></div>
-        <ul id="lots"></ul>
-
-        <h2>Add</h2>
-        <div class="row" style="margin-bottom: 6px">
-          <select id="add-sign" style="flex: 1"></select>
-        </div>
-        <div class="muted"><kbd>L</kbd> lamp · <kbd>K</kbd> the sign above, at the cursor</div>
-
-        <h2>Paint ground</h2>
-        <div class="row">
-          <select id="paint-tile"></select>
-          <label>width <input id="paint-width" type="number" min="1" max="12" value="1" style="width: 3.5em" /></label>
-        </div>
-        <div class="row" style="margin-top: 6px"><button id="draw-sidewalk">Paint ground</button></div>
-        <div id="draw-hint" class="muted" style="margin-top:4px"></div>
-
-        <h2>Edits this session</h2>
-        <ul id="edits"></ul>
-        <div class="row" style="margin-top: 8px">
-          <button id="undo">Undo</button>
-          <button id="save" class="primary">Save</button>
-          <button id="rebuild">Rebuild map</button>
-        </div>
-        <div id="log"></div>
-
-        <h2>Keys</h2>
-        <div class="muted">
-          Drag empty space or <kbd>arrows</kbd> to pan · wheel to zoom<br />
-          Click to select (lots too) · drag the selection to move it · <kbd>Q</kbd>/<kbd>E</kbd> rotate a marking · <kbd>Enter</kbd> confirm, <kbd>Esc</kbd> cancel<br />
-          <kbd>Del</kbd> remove · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save
-        </div>
-      </aside>
+    <div id="toolbar" class="float">
+      <button data-pop="pop-layers">Layers</button>
+      <button data-pop="pop-add">Add &amp; paint</button>
+      <button data-pop="pop-lots">Parking lots</button>
+      <span class="sep"></span>
+      <button id="undo" title="Ctrl+Z">Undo</button>
+      <button data-pop="pop-edits">Edits<span class="badge" id="edits-count" hidden></span></button>
+      <button id="save" class="primary" title="Ctrl+S">Save</button>
+      <button id="rebuild">Rebuild map</button>
+      <span class="sep"></span>
+      <button data-pop="pop-help" title="Keys">?</button>
     </div>
+
+    <div id="pop-layers" class="pop float">
+      <h2>Layers</h2>
+      <label><input type="checkbox" data-layer="lights" checked /> Street lamps</label>
+      <label><input type="checkbox" data-layer="signs" checked /> Road signs</label>
+      <label><input type="checkbox" data-layer="markings" checked /> Road markings</label>
+      <label><input type="checkbox" data-layer="parking" checked /> Parking lots</label>
+      <label><input type="checkbox" data-layer="buildings" checked /> Buildings (outlines)</label>
+    </div>
+
+    <div id="pop-add" class="pop float">
+      <h2>Add</h2>
+      <select id="add-sign"></select>
+      <div class="muted" style="margin-top:4px"><kbd>L</kbd> lamp · <kbd>K</kbd> the sign above, at the cursor</div>
+      <h2>Paint ground</h2>
+      <div class="row">
+        <select id="paint-tile" style="width:auto"></select>
+        <label>width <input id="paint-width" type="number" min="1" max="12" value="1" style="width: 3.5em" /></label>
+      </div>
+      <div class="row" style="margin-top: 6px"><button id="draw-sidewalk">Paint ground</button></div>
+      <div class="muted" style="margin-top:4px"><kbd>W</kbd> to start. Paints over water, grass, paving and roads (road edges are re-tiled); buildings are left alone.</div>
+    </div>
+
+    <div id="pop-lots" class="pop float">
+      <h2>Parking lots</h2>
+      <div class="muted" style="margin-bottom:6px">Green gets painted stalls, orange doesn’t, blue is untagged asphalt that might be a car park. Yes/No for each, then save and rebuild.</div>
+      <select id="lot-filter" style="margin-bottom:4px">
+        <option value="all">All lots</option>
+        <option value="stalls">Getting stalls</option>
+        <option value="skipped">Skipped</option>
+        <option value="candidate">Untagged candidates</option>
+        <option value="changed">Changed, not rebuilt</option>
+      </select>
+      <div id="lot-summary" class="muted"></div>
+      <ul id="lots"></ul>
+    </div>
+
+    <div id="pop-edits" class="pop float">
+      <h2>Edits this session</h2>
+      <div class="muted" style="margin-bottom:6px">Saved to <code>data/edits/log.jsonl</code> and re-applied on every rebuild.</div>
+      <ul id="edits"></ul>
+    </div>
+
+    <div id="pop-help" class="pop float">
+      <h2>Keys</h2>
+      <div class="muted">
+        Drag empty space or <kbd>arrows</kbd> to pan · wheel to zoom<br />
+        Click to select (lots and buildings too) · drag the selection to move it · <kbd>Q</kbd>/<kbd>E</kbd> rotate a marking · <kbd>Enter</kbd> confirm, <kbd>Esc</kbd> cancel<br />
+        <kbd>Del</kbd> remove · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>S</kbd> save
+      </div>
+    </div>
+
+    <aside id="osm-card" class="card float">
+      <label style="margin:0"><input type="checkbox" id="osm-on" /> <b>OSM data</b> <span class="muted">raw elements, inspect</span></label>
+      <div id="osm-body">
+        <div id="osm-cats" style="margin:4px 0 6px 18px"></div>
+        <div id="osm-hover"></div>
+      </div>
+    </aside>
+
+    <aside id="inspector" class="card float">
+      <h2>Selected</h2>
+      <div id="selected" class="muted">Click a lamp, sign, marking, parking lot or building.</div>
+      <details style="margin-top:10px">
+        <summary>Reason &amp; note for the next edit</summary>
+        <div id="reasons" style="margin-top:6px"></div>
+        <input id="note" type="text" placeholder="Note (optional)" style="margin-top: 6px" />
+      </details>
+    </aside>
+
+    <div id="draw-hint" class="float"></div>
+    <div id="log" class="float"></div>
+
+    <script>
+      // Popovers: one open at a time, anchored under their button; a click anywhere else closes them.
+      const pops = [...document.querySelectorAll('.pop')];
+      const closeAll = () => {
+        pops.forEach((p) => p.classList.remove('open'));
+        document.querySelectorAll('[data-pop]').forEach((b) => b.classList.remove('open'));
+      };
+      for (const b of document.querySelectorAll('[data-pop]'))
+        b.addEventListener('click', () => {
+          const pop = document.getElementById(b.dataset.pop);
+          const wasOpen = pop.classList.contains('open');
+          closeAll();
+          if (wasOpen) return;
+          pop.classList.add('open');
+          b.classList.add('open');
+          const r = b.getBoundingClientRect();
+          pop.style.left = `${Math.max(12, Math.min(innerWidth - pop.offsetWidth - 12, r.left))}px`;
+          pop.style.top = `${document.getElementById('toolbar').getBoundingClientRect().bottom + 8}px`;
+        });
+      document.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest('.pop, #toolbar')) closeAll();
+      });
+      document.getElementById('osm-on').addEventListener('change', (e) => document.getElementById('osm-card').classList.toggle('on', e.target.checked));
+    </script>
     <script type="module" src="/src/editor/main.ts"></script>
   </body>
 </html>

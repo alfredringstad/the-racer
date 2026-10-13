@@ -829,6 +829,7 @@ export class EditorScene extends Phaser.Scene {
         .map(([k, label]) => `<label><input type="radio" name="reason" value="${k}" ${k === shown ? 'checked' : ''}/> ${label}</label>`)
         .join('') +
       `<div class="muted" style="margin-top:4px">${this.reasonOverride ? 'Applies to the next edit only.' : 'Default per action: remove → doesn’t exist, move → wrong position, add → missing, change → wrong value.'}</div>`;
+    document.body.classList.toggle('painting', !!this.stroke);
     ($('draw-sidewalk') as HTMLButtonElement).textContent = this.stroke ? `Finish painting (${this.stroke.length} points)` : 'Paint ground';
     $('draw-hint').innerHTML = this.stroke ? 'Click to add points (snapped to tiles, <kbd>Shift</kbd> locks to a straight line) · <kbd>Enter</kbd> confirm · <kbd>Backspace</kbd> undo point · <kbd>Esc</kbd> cancel' : '<kbd>W</kbd> to start. Paints over water, grass, paving and roads (road edges are re-tiled); buildings are left alone.';
     const p = this.selected;
@@ -894,6 +895,9 @@ export class EditorScene extends Phaser.Scene {
       .reverse()
       .map(({ e, saved }) => `<li class="${saved ? 'saved' : ''}"><span class="op">${e.op}</span> ${e.layer} · ${short(e)}<br><span class="muted">${EDIT_REASONS[e.reason]}${e.note ? ` — ${e.note}` : ''}${saved ? ' · saved' : ''}</span></li>`)
       .join('');
+    const count = $('edits-count');
+    count.textContent = String(this.pending.length);
+    count.hidden = !this.pending.length;
     ($('save') as HTMLButtonElement).disabled = !this.pending.length;
     ($('save') as HTMLButtonElement).textContent = this.pending.length ? `Save (${this.pending.length})` : 'Saved';
     ($('undo') as HTMLButtonElement).disabled = !this.pending.length;
