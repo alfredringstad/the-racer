@@ -156,6 +156,11 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   arm (`reach`: half-width / sin θ, so oblique junctions get more room than square ones; capped for forks), not by the widest road's half-width.
   Dashed lines are then also clipped against every crossing road's carriageway (`clipAtCrossings`, keys of later pieces get `#n`), and a stop
   line is dropped when it would fall inside the box of the junction at the other end of a short stretch.
+- Validation (`scripts/lib/validate.ts`, run at the end of `buildMap`): checks the emitted road and lane shapes against each other before anything is drawn and writes
+  `data/map-conflicts.json` (committed). Rule `ends-apart`: where an end of one way's shape sits on an OSM node another way's shape also uses, it must continue the other
+  (ends within 2 px, only checked at plain two-way joints; three or more ways meeting hide the ends under the crossing street) or lie inside its carriageway. Straightening, simplifying
+  and bridge extension move points independently, which is how two ways stop meeting (flag 36); `weldEnds` in fetch-map is the fix for bike lanes. New rules go in `validateShapes`;
+  fix a conflict in the generator, not with another pixel rule in `SurfaceField`. 16 are left on the map (most are small road/gravel ends and bridge extensions).
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 

@@ -22,6 +22,7 @@ import { buildSigns, type Sign } from './lib/signs';
 import { applyEdits, parseEditLog } from '../src/editor/edits';
 import { signFrame } from '../src/game/signs';
 import { buildTramRoutes } from './lib/tram-routes';
+import { validateShapes } from './lib/validate';
 import { dominantGridAngle, Projection, relationRings, type Vec } from './lib/geo';
 import { straightenLines } from './lib/straighten';
 import { simplifyLine } from './lib/simplify';
@@ -2123,6 +2124,15 @@ function buildMap(cache: Cache) {
   const signCounts: Record<string, number> = {};
   for (const sg of roadSigns) signCounts[sg.kind] = (signCounts[sg.kind] ?? 0) + 1;
   console.log('Road signs:', Object.entries(signCounts).map(([k, v]) => `${k} ${v}`).join(', '));
+
+  // Validation: conflicts between the emitted shapes, reported before anything is rendered.
+  {
+    const ways = new Map<number, OsmWay>();
+    for (const w of els) if (w.type === 'way') ways.set(w.id, w);
+    const conflicts = validateShapes([...vectorRoads, ...lanes], ways).filter((c) => c.at[0] >= 0 && c.at[1] >= 0 && c.at[0] <= cols * TILE_SIZE && c.at[1] <= rows * TILE_SIZE);
+    writeFileSync('data/map-conflicts.json', JSON.stringify(conflicts, null, 1) + '\n');
+    console.log(`Validation: ${conflicts.length} shape ends don't meet the shape they share an OSM node with (data/map-conflicts.json)`);
+  }
 
   return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances };
 }
