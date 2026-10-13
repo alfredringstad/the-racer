@@ -91,8 +91,14 @@ export class VectorOverlay {
         const edgeProfile = rail ? RAIL : profile;
         // A walkway meets land flush (it is only a deck over water): no curb along an edge that isn't water.
         if (level === STEPS_LEVEL) {
-          // Flight of steps: paving with a dark riser line and a lit nosing per tread, a handrail-dark rim on both sides.
           const t = treads?.[(y + MARGIN) * pw + x + MARGIN] ?? 0;
+          if (t >= 3) {
+            // Boardwalk: planks across the deck, a dark handrail along each edge with its lit top inside it and a shadow on the planks.
+            data[y * w + x] = band === 1 ? WOOD_RAIL : band === 2 ? WOOD_RAIL_LIT : t === 3 ? WOOD_SEAM : band === 3 ? mix(t === 4 ? PLANK_A : PLANK_B, INK, 0.3) : t === 4 ? PLANK_A : PLANK_B;
+            drawn++;
+            continue;
+          }
+          // Flight of steps: paving with a dark riser line and a lit nosing per tread, a handrail-dark rim on both sides.
           data[y * w + x] = band === 1 ? mix(surface, INK, 0.45) : t === 1 ? mix(surface, INK, 0.35) : t === 2 ? mix(surface, LIGHT, 0.4) : surface;
           drawn++;
           continue;
@@ -115,6 +121,11 @@ const abgr = (hex: number) => (255 << 24) | ((hex & 0xff) << 16) | (hex & 0xff00
 /** Edge colour of gravel, 0xAABBGGRR (the palette's ink). */
 const INK = abgr(PALETTE.ink);
 const LIGHT = abgr(PALETTE.cobbleLight);
+const PLANK_A = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.3);
+const PLANK_B = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.18);
+const WOOD_SEAM = mix(abgr(PALETTE.woodDark), INK, 0.35);
+const WOOD_RAIL = mix(abgr(PALETTE.woodDark), INK, 0.2);
+const WOOD_RAIL_LIT = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.5);
 /** Bridge railing bands, outermost first. */
 const RAIL = [abgr(PALETTE.railDark), abgr(PALETTE.ink), abgr(PALETTE.shadow)];
 

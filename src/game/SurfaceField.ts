@@ -38,6 +38,8 @@ export const COVER = [
 const STEPS_LEVEL = 7;
 /** Tread stripe length along a flight of steps, px. */
 const TREAD_PX = 3;
+/** Plank width along a boardwalk, px. */
+const PLANK_PX = 4;
 
 // Bits of a field value.
 export const LEVEL = 7; // mask: COVER index + 1
@@ -56,7 +58,7 @@ export interface Field {
   pw: number;
   ph: number;
   data: Uint8Array;
-  /** Per pixel, 1 = riser line, 2 = lit nosing of a tread, 0 elsewhere (undefined when the chunk has no steps). */
+  /** Per pixel, 1 = riser line, 2 = lit nosing of a tread, 3 = plank seam, 4/5 = plank (boardwalks), 0 elsewhere (undefined when the chunk has no steps). */
   treads?: Uint8Array;
   /** The grass/paving/water outlines' per-pixel kinds (undefined when no tile of the chunk is a boundary tile). */
   ground?: GroundData;
@@ -100,7 +102,7 @@ export class SurfaceFields {
     const deck = new Uint8Array(pw * ph);
     let any = false;
     let treads: Uint8Array | undefined;
-    const levelOf = (kind: string) => COVER.findIndex((c) => c.kind === kind) + 1;
+    const levelOf = (kind: string) => (kind === 'boardwalk' ? STEPS_LEVEL : COVER.findIndex((c) => c.kind === kind) + 1);
     const order = [...ids].sort((a, b) => levelOf(this.shapes.segments[a].kind) - levelOf(this.shapes.segments[b].kind));
     for (const i of order) {
       const s = this.shapes.segments[i];
@@ -115,14 +117,19 @@ export class SurfaceFields {
           if (segmentDist(s, px + 0.5, py + 0.5) <= s.half) {
             const ci = (py - y0 + pm) * pw + px - x0 + pm;
             if (level === STEPS_LEVEL) {
-              if (cover[ci] > 2 && cover[ci] !== STEPS_LEVEL) continue;
+              // A boardwalk also covers the gravel path it continues (their ends overlap); steps do not.
+              if (cover[ci] > (s.kind === 'boardwalk' ? 3 : 2) && cover[ci] !== STEPS_LEVEL) continue;
               // Treads run across the flight: stripes by distance along it from its first end.
               const dx = s.bx - s.ax;
               const dy = s.by - s.ay;
               const along = ((px + 0.5 - s.ax) * dx + (py + 0.5 - s.ay) * dy) / (Math.hypot(dx, dy) || 1);
               const phase = ((Math.floor(along) % TREAD_PX) + TREAD_PX) % TREAD_PX;
               treads ??= new Uint8Array(pw * ph);
-              treads[ci] = phase === 0 ? 1 : phase === 1 ? 2 : 0;
+              if (s.kind === 'boardwalk') {
+                // Planks lie across the deck, 4 px each, alternating in shade; 3 = seam, 4/5 = plank.
+                const plank = Math.floor(along / PLANK_PX);
+                treads[ci] = ((along % PLANK_PX) + PLANK_PX) % PLANK_PX < 1 ? 3 : (plank & 1) === 0 ? 4 : 5;
+              } else treads[ci] = phase === 0 ? 1 : phase === 1 ? 2 : 0;
             }
             if (cover[ci] < level) cover[ci] = level;
             if (s.bridge) deck[ci] = 1;

@@ -30,7 +30,7 @@ export class RoadMarkings {
   constructor(map: TiledMap) {
     const ground = map.layers.find((l) => l.name === 'ground')?.data ?? [];
     const idAt = (c: number, r: number) => (c < 0 || r < 0 || c >= map.width || r >= map.height ? undefined : ground[r * map.width + c] - 1);
-    this.shapes = new ShapeIndex(shapesOfMap(map).filter((sh) => sh.kind !== 'lane' && sh.kind !== 'walkway' && sh.kind !== 'gravel' && sh.kind !== 'footway' && sh.kind !== 'steps'), islandsOfMap(map), areasOfMap(map));
+    this.shapes = new ShapeIndex(shapesOfMap(map).filter((sh) => sh.kind !== 'lane' && sh.kind !== 'walkway' && sh.kind !== 'gravel' && sh.kind !== 'footway' && sh.kind !== 'steps' && sh.kind !== 'boardwalk'), islandsOfMap(map), areasOfMap(map));
     const shapes = this.shapes;
     this.onRoad = (x, y) => roadPixel(idAt, x, y) || shapes.contains(x, y);
     for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? []) {

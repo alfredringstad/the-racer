@@ -31,7 +31,7 @@ export interface Segment {
 
 const CELL = 128;
 /** Which kind wins where shapes overlap. */
-const RANK = (kind: string) => (kind === 'asphalt' ? 6 : kind === 'cobble' ? 5 : kind === 'lane' ? 4 : kind === 'gravel' ? 3 : kind === 'footway' || kind === 'steps' ? 2 : 1);
+const RANK = (kind: string) => (kind === 'asphalt' ? 6 : kind === 'cobble' ? 5 : kind === 'lane' ? 4 : kind === 'gravel' ? 3 : kind === 'footway' || kind === 'steps' || kind === 'boardwalk' ? 2 : 1);
 
 export function segmentDist(s: Segment, x: number, y: number) {
   const dx = s.bx - s.ax;
