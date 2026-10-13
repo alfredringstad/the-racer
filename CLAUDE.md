@@ -94,6 +94,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   tiles from the end of the mid-storey tiles, every roof tint included). The ridge runs along the roof's longer side, through the middle of each tile's own run across it
   (L-shaped roofs get a ridge per wing); hipped ridges end in a lit and a shaded tile; a skillion's high edge is a ridge. Flat roofs use the commercial gravel roof.
   Shading is a blend over the tinted style roof (gen-placeholders `roofSlope`). Pitched roofs get no chimney/ridge detail tiles. `BuildingEdges` keeps a roof tile's own piece.
+- Underground: `underground()` in fetch-map skips ways with `location=underground`, `parking=underground` or a negative `layer`, unless `location=surface` (two apartment blocks mapped at `layer=-1` below a bridge). Paved footways are only skipped for `tunnel`/`indoor`/`covered`/`location=underground`.
 - Entrances (`cache.extras`, `entrance=*` nodes): each one within `ENTRANCE_REACH_TILES` of a south-facing street-level tile gives that tile a door (`entranceAt`); about 50 of the 287 are on
   south walls, the rest are hidden by the 3/4 view. Houses use the `plain` lower facade (windows only) unless the tile has an entrance, or the building has none mapped and the tile hashes
   into `DOOR_SHARE`. Other styles keep their own doors. `STOREFRONTS` (tiles.ts) lists the shopfront facades (night glow).

@@ -690,8 +690,9 @@ function buildMap(cache: Cache) {
 
   const els = features.elements;
   const tag = (el: OsmElement, k: string) => el.tags?.[k];
+  // A negative layer alone means underground, unless the way says `location=surface` (buildings mapped below a bridge or ramp).
   const underground = (el: OsmElement) =>
-    tag(el, 'location') === 'underground' || Number(tag(el, 'layer') ?? 0) < 0 || tag(el, 'parking') === 'underground';
+    tag(el, 'location') === 'underground' || (Number(tag(el, 'layer') ?? 0) < 0 && tag(el, 'location') !== 'surface') || tag(el, 'parking') === 'underground';
 
   // Paint order: later passes win. The same outlines are kept (`areaShapes`) for the game, which draws the grass/paving/water
   // boundary from them at pixel resolution instead of as a staircase of tiles.
