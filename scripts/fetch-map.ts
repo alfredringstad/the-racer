@@ -212,10 +212,10 @@ const LAMP_MIN_GAP_M = 11;
 const LAMP_CURB_OFFSET_M = 0.9;
 /** Road signs keep at least this far from lamp posts, in metres. */
 const SIGN_LAMP_GAP_M = 1.5;
-/** Resecentrum tram stop: a row of `natural=tree` nodes along the south edge of platform D1 stands on a narrow pavement between the tram road and
+/** Resecentrum tram stop: a row of `natural=tree` nodes (from west of platform D1 to past its east end) stands on a narrow pavement between the tram road and
  *  Norra Promenaden, with a fence towards the car lanes. OSM has only the trees; the road shapes close that gap into asphalt, so the generator emits
- *  the pavement (an island carved out of the roads) and the fence (a barrier) between the two carriageways. Node ids of the row's trees at the platform. */
-const STOP_PAVEMENT_TREES = [3014684715, 3014684717, 3014684718, 3014684719, 3014684720, 3014684722];
+ *  the pavement (an island carved out of the roads) and the fence (a barrier) between the two carriageways. Node ids of the row's trees. */
+const STOP_PAVEMENT_TREES = [3014684706, 3014684708, 3014684711, 3014684713, 3014684714, 3014684715, 3014684717, 3014684718, 3014684719, 3014684720, 3014684722, 3014684723, 3014684724, 3014684725, 3014684726, 3014684727];
 /** Spacing of trees along natural=tree_row, in metres. */
 const TREE_ROW_SPACING_M = 7;
 
@@ -1119,8 +1119,7 @@ function buildMap(cache: Cache) {
   }
 
   // Tree-lined pavement beside the Resecentrum tram stop (see STOP_PAVEMENT_TREES): the strip between the carriageways north and south of the tree row.
-  let stopFence: Vec | undefined;
-  let stopFenceEnd: Vec | undefined;
+  let stopFence: Vec[] | undefined;
   {
     const trees = els
       .flatMap((e) => (e.type === 'node' && STOP_PAVEMENT_TREES.includes(e.id) ? [toTile(e).map((v) => v * TILE_SIZE) as Vec] : []))
@@ -1137,21 +1136,29 @@ function buildMap(cache: Cache) {
         }
         return undefined;
       };
-      let north = -Infinity;
-      let south = Infinity;
-      for (const x of [x0, (x0 + x1) / 2, x1])
+      // The strip between the carriageways at x (undefined where there is none), sampled along the row so the island follows the road edges.
+      const stripAt = (x: number): [number, number] | undefined => {
+        let north = -Infinity;
+        let south = Infinity;
         for (const road of vectorRoads) {
           const y = road.kind === 'asphalt' && !road.bridge ? centreAt(road, x) : undefined;
           if (y === undefined) continue;
-          if (y < yTree) north = Math.max(north, y + road.widthPx / 2);
+          if (y < yTree + 6) north = Math.max(north, y + road.widthPx / 2);
           else south = Math.min(south, y - road.widthPx / 2);
         }
-      if (south - north > 3 && south - north < 40) {
+        return south - north > 3 && south - north < 40 ? [north, south] : undefined;
+      };
+      const samples: { x: number; north: number; south: number }[] = [];
+      for (let x = x0; x <= x1 + 4; x += 4) {
+        const strip = stripAt(Math.min(x, x1));
+        if (strip) samples.push({ x: Math.min(x, x1), north: strip[0], south: strip[1] });
+      }
+      if (samples.length > 1) {
         const r = (v: number) => Math.round(v * 10) / 10;
-        islands.push({ key: `island:node/${STOP_PAVEMENT_TREES[0]}`, osm: STOP_PAVEMENT_TREES.map((n) => `node/${n}`).join(' '), rule: 'stop.pavement', points: [[x0, north], [x1, north], [x1, south], [x0, south]].map(([x, y]) => [r(x), r(y)] as Vec) });
-        stopFence = [r(x0), r(south - 1)];
-        stopFenceEnd = [r(x1), r(south - 1)];
-      } else console.log(`Stop pavement: roads ${north}..${south} don't leave a strip, skipped`);
+        const poly = [...thinLine(samples.map((p) => [p.x, p.north] as Vec), 0.6), ...thinLine(samples.map((p) => [p.x, p.south] as Vec), 0.6).reverse()];
+        islands.push({ key: `island:node/${STOP_PAVEMENT_TREES[0]}`, osm: STOP_PAVEMENT_TREES.map((n) => `node/${n}`).join(' '), rule: 'stop.pavement', points: poly.map(([x, y]) => [r(x), r(y)] as Vec) });
+        stopFence = samples.map((p) => [r(p.x), r(p.south - 1)] as Vec);
+      } else console.log('Stop pavement: no strip between the roads, skipped');
     }
   }
 
@@ -1993,7 +2000,7 @@ function buildMap(cache: Cache) {
         runs.forEach((pts, i) => barriers.push({ key: `barrier:${osm}${runs.length > 1 ? `#${i}` : ''}`, kind, osm, points: pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec) }));
       }
     }
-    if (stopFence && stopFenceEnd) barriers.push({ key: `barrier:node/${STOP_PAVEMENT_TREES[0]}`, kind: 'fence', osm: STOP_PAVEMENT_TREES.map((n) => `node/${n}`).join(' '), points: [stopFence, stopFenceEnd] });
+    if (stopFence) barriers.push({ key: `barrier:node/${STOP_PAVEMENT_TREES[0]}`, kind: 'fence', osm: STOP_PAVEMENT_TREES.map((n) => `node/${n}`).join(' '), points: thinLine(stopFence, 0.6) });
     const counts: Record<string, number> = {};
     for (const b of barriers) counts[b.kind] = (counts[b.kind] ?? 0) + 1;
     console.log(`Barriers: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; wholly on road/water/building (dropped): ${JSON.stringify(dropped)}`);

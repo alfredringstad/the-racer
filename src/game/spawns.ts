@@ -14,7 +14,7 @@ export interface StartPlace {
 }
 
 export const START_PLACES: readonly StartPlace[] = [
-  { name: 'RESECENTRUM', lat: 58.595958, lon: 16.182695, headingDeg: 180 }, // Norra Promenaden, by the station
+  { name: 'RESECENTRUM', lat: 58.595945, lon: 16.182701, headingDeg: 180 }, // Norra Promenaden, by the station
   { name: 'RÅDHUSET', lat: 58.592197, lon: 16.18615, headingDeg: 0 }, // Nya Rådstugugatan, by the city hall
   { name: 'GAMLA TORGET', lat: 58.588379, lon: 16.185907, headingDeg: -178 }, // the old market square by Motala ström
   { name: 'INDUSTRILANDSKAPET', lat: 58.587857, lon: 16.181171, headingDeg: -107 }, // Kvarngatan at Holmentorget
