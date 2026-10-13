@@ -254,7 +254,7 @@ export class Crowd {
   }
 
   /** Random walkable spot in a ring around (cx, cy), outside `minR`. At night, close to a street lamp. */
-  private spot(cx: number, cy: number, minR: number, maxR: number): Pt | undefined {
+  private spot(cx: number, cy: number, minR: number, maxR: number, seen?: Phaser.Geom.Rectangle): Pt | undefined {
     const lamps = this.rand() < this.night ? this.track.lamps.query(cx - maxR, cy - maxR, cx + maxR, cy + maxR) : [];
     for (let i = 0; i < 12; i++) {
       const a = this.rand() * Math.PI * 2;
@@ -270,6 +270,7 @@ export class Crowd {
       const y = Math.round(oy + Math.sin(a) * r);
       const s = this.track.surfaceAt(x, y);
       if (!this.walkable(x, y) || this.zebraAt(x, y)) continue;
+      if (seen?.contains(x, y)) continue; // lamps just off screen reach onto it
       if (s === 'grass' && this.rand() > 0.3) continue; // mostly on sidewalks and squares
       return { x, y };
     }
@@ -293,7 +294,7 @@ export class Crowd {
     if (first) this.filled = true;
     if (!this.filled) return 0;
     for (let n = 0; n < (first ? target : 2) && this.people.length < target; n++) {
-      const s = this.spot(cx, cy, first ? 0 : offscreen, ACTIVE_RADIUS);
+      const s = this.spot(cx, cy, first ? 0 : offscreen, ACTIVE_RADIUS, first ? undefined : Phaser.Geom.Rectangle.Inflate(Phaser.Geom.Rectangle.Clone(view), 12, 12));
       if (s) this.addGroup(s.x, s.y, 'walk', DIRS[Math.floor(this.rand() * 4)]);
     }
     if (this.people.length > target + 2) this.sendHome(view, offscreen, false);
@@ -350,6 +351,7 @@ export class Crowd {
         const x = Math.round(s.x + Math.cos(a) * r);
         const y = Math.round(s.y + Math.sin(a) * r);
         if (!this.walkable(x, y) || this.zebraAt(x, y)) continue;
+        if (!first && view.contains(x, y)) continue;
         const p = this.addGroup(x, y, 'wait', DIRS[Math.floor(this.rand() * 4)], i);
         p.timer = 2 + this.rand() * 6;
         waiting++;

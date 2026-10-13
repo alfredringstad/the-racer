@@ -229,7 +229,7 @@ export class CyclistTraffic {
     c.t = 0;
   }
 
-  private spawn(cx: number, cy: number, minR: number, maxR: number) {
+  private spawn(cx: number, cy: number, minR: number, maxR: number, seen?: Phaser.Geom.Rectangle) {
     // Street points in the ring around the camera (not random streets across the whole map,
     // which would rarely land near it).
     const near: Node[] = [];
@@ -268,6 +268,11 @@ export class CyclistTraffic {
       };
       c.sprite.setData('variant', v);
       const lp = this.lanePoint(c);
+      if (seen?.contains(lp.x, lp.y)) {
+        c.sprite.destroy();
+        c.shadow.destroy();
+        continue;
+      }
       c.x = lp.x;
       c.y = lp.y;
       c.heading = Math.atan2(lp.dy, lp.dx);
@@ -332,7 +337,7 @@ export class CyclistTraffic {
     const first = !this.filled && view.contains(player.x, player.y);
     if (first) this.filled = true;
     if (!this.filled) return 0;
-    for (let n = 0; n < (first ? target : 1) && this.riders.length < target; n++) this.spawn(cx, cy, first ? 0 : offscreen, ACTIVE_RADIUS);
+    for (let n = 0; n < (first ? target : 1) && this.riders.length < target; n++) this.spawn(cx, cy, first ? 0 : offscreen, ACTIVE_RADIUS, first ? undefined : Phaser.Geom.Rectangle.Inflate(Phaser.Geom.Rectangle.Clone(view), 32, 32));
 
     let bumps = 0;
     for (let i = this.riders.length - 1; i >= 0; i--) {

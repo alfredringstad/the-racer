@@ -250,7 +250,7 @@ export class CarTraffic {
     return straight && this.rand() < 0.6 ? straight : legal[Math.floor(this.rand() * legal.length)];
   }
 
-  private spawn(cx: number, cy: number, minR: number, maxR: number, player: CrowdHazard) {
+  private spawn(cx: number, cy: number, minR: number, maxR: number, player: CrowdHazard, seen?: Phaser.Geom.Rectangle) {
     const near: { s: number; i: number }[] = [];
     this.streets.forEach((st, s) =>
       st.pts.forEach((p, i) => {
@@ -269,6 +269,7 @@ export class CarTraffic {
       // Not on top of anyone.
       if (this.cars.some((o) => Math.hypot(o.x - lp.x, o.y - lp.y) < 30) || Math.hypot(player.x - lp.x, player.y - lp.y) < 30) continue;
       if (this.track?.isSolidAt(lp.x, lp.y)) continue;
+      if (seen?.contains(lp.x, lp.y)) continue; // the point along the segment can be on screen even when its node is not
       const [lo, hi] = this.streets[s].cruise;
       const paint = model.paints[Math.floor(this.rand() * model.paints.length)];
       c.next = this.choose(c);
@@ -342,7 +343,7 @@ export class CarTraffic {
     const first = !this.filled && view.contains(player.x, player.y);
     if (first) this.filled = true;
     if (!this.filled) return;
-    for (let n = 0; n < (first ? target : 1) && this.cars.length < target; n++) this.spawn(cx, cy, first ? 40 : offscreen, ACTIVE_RADIUS, player);
+    for (let n = 0; n < (first ? target : 1) && this.cars.length < target; n++) this.spawn(cx, cy, first ? 40 : offscreen, ACTIVE_RADIUS, player, first ? undefined : Phaser.Geom.Rectangle.Inflate(Phaser.Geom.Rectangle.Clone(view), 48, 48));
 
     for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) this.collideCars(this.cars[i], this.cars[j]);
     for (let i = this.cars.length - 1; i >= 0; i--) {
