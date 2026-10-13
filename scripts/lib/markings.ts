@@ -41,7 +41,7 @@ export type Marking = Provenance &
 const NO_PAINT_HIGHWAYS = new Set(['pedestrian', 'living_street', 'service', 'track']);
 const MAJOR = new Set(['primary', 'secondary', 'tertiary', 'trunk', 'motorway']);
 /** Streets whose centre line is a double solid line (review across the map; add names here). */
-const SOLID_CENTRE_STREETS = /^(Kungsgatan|(Norra|Södra|Östra|Västra)? ?Promenaden)$/i;
+const SOLID_CENTRE_STREETS = /^(Kungsgatan|(Södra|Östra|Västra)? ?Promenaden)$/i;
 const DOUBLE_LINE_HALF_GAP = 1.5; // px either side of the centreline
 const COBBLE =new Set(['sett', 'cobblestone', 'unhewn_cobblestone', 'paving_stones', 'stone']);
 const MARKED_CROSSINGS = new Set(['marked', 'zebra', 'traffic_signals', 'uncontrolled']);
