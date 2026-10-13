@@ -10,6 +10,7 @@ import { VectorOverlay } from './VectorOverlay';
 import { SurfaceFields, fieldSurface, groundSurface, type Field } from './SurfaceField';
 import { Barriers } from './Barriers';
 import { Furniture } from './Furniture';
+import { ParkedCars } from './ParkedCars';
 import { Entrances } from './Entrances';
 import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from './ShapeIndex';
 
@@ -127,6 +128,7 @@ export class TrackMap {
   readonly barriers: Barriers;
   /** Benches, bins, shelters, post boxes...: small objects, the sturdy ones solid (see Furniture). */
   readonly furniture: Furniture;
+  readonly parkedCars: ParkedCars;
   /** Stoops and canopies at doors, and their night lights (see Entrances). */
   readonly entrances: Entrances;
   private readonly chunks = new Map<string, Chunk>();
@@ -168,6 +170,7 @@ export class TrackMap {
     this.shapes = new ShapeIndex(shapesOfMap(data), islandsOfMap(data), areasOfMap(data));
     this.barriers = new Barriers(data);
     this.furniture = new Furniture(data);
+    this.parkedCars = new ParkedCars(data);
     this.entrances = new Entrances(data);
     this.vectorOverlay = new VectorOverlay(scene);
     this.fields = new SurfaceFields(this.shapes, this.ground, this.firstgid, this.width, this.height);
@@ -337,7 +340,7 @@ export class TrackMap {
   }
 
   isSolidAt(x: number, y: number) {
-    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
+    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || this.parkedCars.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
   }
 
   spawn(): { x: number; y: number; heading: number } {

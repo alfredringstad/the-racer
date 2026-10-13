@@ -151,6 +151,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   panel lists them with Yes/No buttons; a decision is a `set` edit on layer `parking` with `slots: true|false`. Unlike other edits,
   `fetch-map` reads these *before* laying out stalls (`decisions` in `buildMap`), so a rebuild is needed to repaint; `applyEdits`
   only records the decision as the lot's `slots` property for the editor preview. Default: tagged `parking=surface`/untagged → yes.
+- Parked cars (`src/game/ParkedCars.ts`, owned by `TrackMap`, chunk decorator in RaceScene, depth 9.6 + shadow at 9): every `slots` row is read at runtime (no map change). Each lot (a 160 px cell of the map)
+  gets its own fill level (`FILL_MIN`..`FILL_MAX`), each stall is taken by position hash, the car picks one of `CAR_PAINTS` (palette.ts; the hatchback sprite recoloured into `parked-car-N` canvas textures
+  once) and parks nose-in or nose-out (`NOSE_OUT`) with a little slack in the stall. About 1900 cars. Drawn at 1.2× so they fit the 14 px stalls. Solid for everything as oriented boxes (`solidAt`, via `TrackMap.isSolidAt`).
 - Road markings (`scripts/lib/markings.ts`): lines, stop lines and turn arrows keep clear of a junction by what the other roads occupy of the
   arm (`reach`: half-width / sin θ, so oblique junctions get more room than square ones; capped for forks), not by the widest road's half-width.
   Dashed lines are then also clipped against every crossing road's carriageway (`clipAtCrossings`, keys of later pieces get `#n`), and a stop

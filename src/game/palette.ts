@@ -141,4 +141,17 @@ export const ROOF_TINT_COLOURS: Record<Exclude<RoofTintName, 'default'>, { base:
 
 export type PaletteKey = keyof typeof PALETTE;
 
+/** Paint jobs of the parked cars: body and darker cabin/roof colour. The hatchback's own red is the first. */
+export const CAR_PAINTS: readonly { body: number; dark: number }[] = [
+  { body: PALETTE.carBody, dark: PALETTE.carDark },
+  { body: 0x4f7fc4, dark: 0x395f9b },
+  { body: 0xe8e4da, dark: 0xbdb8aa },
+  { body: 0x4a4a58, dark: 0x34343f },
+  { body: 0x9ea2ac, dark: 0x7b7f8a },
+  { body: 0x3f8a64, dark: 0x2d6a4b },
+  { body: 0xe2b64a, dark: 0xb88f33 },
+  { body: 0x2f3a5c, dark: 0x1f2740 },
+  { body: 0xb9b3a0, dark: 0x948e7c },
+];
+
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
