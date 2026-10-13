@@ -893,6 +893,20 @@ function buildMap(cache: Cache) {
       const l = Math.hypot(nx, ny);
       return l > 0.3 ? { flat: true, normal: [nx / l, ny / l] } : { flat: true };
     }
+    // A junction of three or more where one street of the same kind and width carries on from this one with a gentle bend (a roundabout ring
+    // passing an entrance, a street bending at a crossing): the two are cut along the bisector like a plain bend, otherwise the squared
+    // ends leave a wedge on the outside of the turn that shows as a bump in whatever lies there (the island of a roundabout).
+    const carry = others.filter((o) => {
+      if (roadKind(o) !== roadKind(w) || roadWidth(o.tags!) !== roadWidth(w.tags!)) return false;
+      const d = away(o);
+      return d[0] * mine[0] + d[1] * mine[1] < -0.7;
+    });
+    if (carry.length === 1) {
+      const o = away(carry[0]);
+      const [nx, ny] = [o[0] - mine[0], o[1] - mine[1]];
+      const l = Math.hypot(nx, ny);
+      if (l > 0.3) return { flat: true, normal: [nx / l, ny / l] };
+    }
     // A junction of three or more: where one street of the other surface ends in a fork (a cobbled street meeting two asphalt legs),
     // the legs are cut along that street's end line, but only when it really runs on from this one (a side street must not cut anything off).
     const diff = others.filter((o) => roadKind(o) !== roadKind(w));

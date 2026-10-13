@@ -180,6 +180,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   The map has 0 conflicts: keep it that way (fetch-map prints the count).
 - Forks and lane joins: where a wide street ends at a node and two narrower one-lane carriageways leave it, each leg starts half the width difference to its own side (fork block after `snapLooseEnds` in fetch-map), so the kerb doesn't step in and flare. A bike lane end that stops inside another lane's band
   is moved onto that lane's centreline and cut square (`joined`), so no round cap pokes out.
+- Gentle bends at junctions: where exactly one street of the same kind and width carries on from an end at a 3+ way node (turn under ~45°), both ends are mitred along the bisector (`capAt`), not squared,
+  so no wedge shows on the outside of the turn (it was a bump in the Aurorerondellen island).
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 
