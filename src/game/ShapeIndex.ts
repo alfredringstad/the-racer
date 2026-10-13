@@ -143,7 +143,9 @@ export class ShapeIndex {
       if (sh.flatEnd && pts.length > 1) clips.push(sh.endNormal ? { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, nx: sh.endNormal.x, ny: sh.endNormal.y } : out(pts[pts.length - 2], pts[pts.length - 1]));
       for (let i = 1; i < sh.points.length; i++) {
         const seg: Segment = { ax: sh.points[i - 1].x, ay: sh.points[i - 1].y, bx: sh.points[i].x, by: sh.points[i].y, half: sh.half, kind: sh.kind };
-        if (clips.length) seg.clips = clips;
+        // An end's clip is a half-plane, so it only belongs on segments that reach that end (their round caps are what pokes over it); on a path that loops back it would cut the far side off.
+        const own = clips.filter((c) => segmentDist({ ...seg, clips: undefined }, c.x, c.y) <= sh.half + 1);
+        if (own.length) seg.clips = own;
         if (sh.bridge) seg.bridge = true;
         if (sh.raised) seg.raised = true;
         const id = this.segments.push(seg) - 1;
