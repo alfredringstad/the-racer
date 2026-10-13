@@ -66,7 +66,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `asphalt`. `cycleway=lane` tags on roads are still just the painted dashed marking (`scripts/lib/markings.ts`), not a lane shape.
   Bike paths are drawn on top of the carriageways they overlap, not under them: every stretch that runs alongside a street (within ~30°) with its band overlapping the carriageway gets a `raised` copy in the `lanes` layer
   (`raisedRuns` in fetch-map; narrower, `RAISED_WIDTH_TILES` 1.5; key `lane:way/ID#n+raisedK`, square-ended; ~75 in the frame; not given to markings or validation). Each run is extended along the path to where it leaves the
-  road (at most `RAISED_REACH_PX`, so it runs through a junction and joins the visible path on open ground at both ends); a path that only crosses a street stays under it. `SurfaceField` step 2b stamps the copy over
+  road (at most `RAISED_REACH_PX`, so it runs through a junction and joins the visible path on open ground at both ends); a path that only crosses a street stays under it. A run end left deep inside a carriageway (a path that ends at a node on the street) is trimmed back toward the kerb (`RAISED_TRIM_PX`), and a short run that still ends there is dropped, so no lane stub ends mid-road. `SurfaceField` step 2b stamps the copy over
   asphalt/cobble and over a junction's road tiles (the `raised` mask lets it be drawn there). Paths keep their OSM line (there is no sideways nudging any more).
   `CyclistTraffic` riders (except rebels) ease sideways onto a lane that starts within `LANE_REACH` px of the road edge (probed per frame
   with `TrackMap.bikeLaneAt`) and back to the kerb line when it ends.

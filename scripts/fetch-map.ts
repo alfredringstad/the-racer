@@ -490,8 +490,10 @@ const RAISED_STEP_TILES = 0.5;
 const RAISED_MIN_PX = 12;
 const RAISED_GAP_PX = 24;
 const RAISED_REACH_PX = 192;
-/** A path that ends inside a carriageway (at a node on a street) is trimmed back toward the kerb by at most this much. */
+/** A run end left deep inside a carriageway (the path ends at a node on the street, or runs on beyond reach) is trimmed back toward the kerb by at most this much; a run of at most `RAISED_STUB_PX` that
+ *  still ends there is dropped (the plain path already reaches the kerb). */
 const RAISED_TRIM_PX = 48;
+const RAISED_STUB_PX = 64;
 const RAISED_OVERLAP_PX = 4;
 const RAISED_WIDTH_TILES = 1.5;
 type RoadTarget = { way: OsmWay; line: Vec[]; half: number };
@@ -518,7 +520,9 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
   const samples = samplePolylineWithDir(line, RAISED_STEP_TILES);
   const stepPx = RAISED_STEP_TILES * TILE_SIZE;
   const core = samples.map(([x, y, dx, dy]) => !!carriagewayAt(targets, [x, y], [dx, dy], laneHalfPx - RAISED_OVERLAP_PX));
-  const inRoad = samples.map(([x, y]) => !!carriagewayAt(targets, [x, y], undefined));
+  const roadAt = samples.map(([x, y]) => carriagewayAt(targets, [x, y], undefined));
+  const inRoad = roadAt.map((r) => !!r);
+  const deep = roadAt.map((r) => !!r && r.half - r.d > RAISED_OVERLAP_PX);
   const maxGap = Math.floor(RAISED_GAP_PX / stepPx);
   const reach = Math.ceil(RAISED_REACH_PX / stepPx);
   const trim = Math.ceil(RAISED_TRIM_PX / stepPx);
@@ -544,9 +548,11 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
   const out: [number, number][] = [];
   for (const [a, b] of runs) {
     const run: [number, number] = [inRoad[a - 1] ? extend(a, -1) : a, inRoad[b + 1] ? extend(b, 1) : b];
-    // The path itself ends here, inside the carriageway of the street it joins: stop at the kerb instead of in the middle of the road.
-    for (let n = 0; n < trim && run[0] === 0 && inRoad[run[0]] && run[1] - run[0] > 2; n++) run[0]++;
-    for (let n = 0; n < trim && run[1] === samples.length - 1 && inRoad[run[1]] && run[1] - run[0] > 2; n++) run[1]--;
+    // An end still deep inside a carriageway would be a square stub in the middle of the road: cut it back toward the kerb.
+    for (let n = 0; n < trim && deep[run[0]] && run[0] < run[1] - 1; n++) run[0]++;
+    for (let n = 0; n < trim && deep[run[1]] && run[0] < run[1] - 1; n++) run[1]--;
+    const lengthPx = (run[1] - run[0]) * stepPx;
+    if (lengthPx < RAISED_MIN_PX || ((deep[run[0]] || deep[run[1]]) && lengthPx <= RAISED_STUB_PX)) continue;
     const last = out[out.length - 1];
     if (last && run[0] <= last[1]) last[1] = Math.max(last[1], run[1]);
     else out.push(run);
