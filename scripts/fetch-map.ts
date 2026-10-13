@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
-import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, roofTintOf, wallTintOf, facadeRows, roofLookOf, type RoofShape } from './lib/buildings';
+import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, poiLabel, roofTintOf, wallTintOf, facadeRows, roofLookOf, type RoofShape } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
 import { bikeCrossings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
@@ -1848,6 +1848,7 @@ function buildMap(cache: Cache) {
   const searchTiles = Math.round(STOREFRONT_SEARCH_M / METRES_PER_TILE);
   let storefronts = 0;
   let tables = 0;
+  const shopSigns: ShopSign[] = [];
   const namedShops = new Set(SHOPS.map((s) => s.osm)); // these get their own front below
   for (const poi of pois) {
     const facade = poiFacade(poi.tags);
@@ -1866,10 +1867,19 @@ function buildMap(cache: Cache) {
       }
     if (best) {
       const owner = buildingAt.get(best.c, best.r);
+      const front: number[] = [];
       for (let dc = -STOREFRONT_HALF_TILES; dc <= STOREFRONT_HALF_TILES; dc++) {
         const c = best.c + dc;
-        if (isStreetFacade(c, best.r) && buildingAt.get(c, best.r) === owner && !facadeAt.get(c, best.r)) facadeAt.set(c, best.r, facade);
+        if (isStreetFacade(c, best.r) && buildingAt.get(c, best.r) === owner && !facadeAt.get(c, best.r)) {
+          facadeAt.set(c, best.r, facade);
+          front.push(c);
+        }
       }
+      // A sign over the storefront with what it is (the awning is the top of its street-level tile); `front` is the run of tiles it got.
+      const [first, last] = [Math.min(...front), Math.max(...front)];
+      const signText = front.length && last - first + 1 === front.length ? poiLabel(poi.tags, front.length * TILE_SIZE) : undefined;
+      if (signText)
+        shopSigns.push({ key: poi.id !== undefined ? `shopsign:node/${poi.id}` : `shopsign:tile/${best.c},${best.r}`, text: signText, facade, x: first * TILE_SIZE, y: best.r * TILE_SIZE, width: front.length * TILE_SIZE, osm: poi.id !== undefined ? `node/${poi.id}` : '' });
       storefronts++;
     } else if (hasOutdoorSeating(facade)) {
       let spot: Vec | undefined;
@@ -2041,7 +2051,7 @@ function buildMap(cache: Cache) {
   const styleCounts: Record<string, number> = {};
   for (const b of buildings) styleCounts[b.style] = (styleCounts[b.style] ?? 0) + 1;
   console.log('Buildings:', Object.entries(styleCounts).map(([k, v]) => `${k} ${v}`).join(', '));
-  console.log(`Storefronts: ${storefronts}, outdoor seating: ${tables}, steeples: ${churches}`);
+  console.log(`Storefronts: ${storefronts} (${shopSigns.length} with a sign; the rest are too narrow for any label), outdoor seating: ${tables}, steeples: ${churches}`);
 
   // A road that only clips the edge of the water (a round cap or a corner overlapping the quay) would turn one or two water tiles into a
   // "bridge" with rails: such specks become quay (paving), which the road shape then covers like the rest of the road.
@@ -2629,7 +2639,7 @@ function buildMap(cache: Cache) {
     console.log(`Validation: ${conflicts.length} shape conflicts (data/map-conflicts.json)`);
   }
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes: [...lanes, ...raisedLanes], vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances, buildings, buildingAt };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes: [...lanes, ...raisedLanes], vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, shopSigns, barriers, furniture, entrances, buildings, buildingAt };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -2702,7 +2712,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
     height: m.rows,
     tilewidth: TILE_SIZE,
     tileheight: TILE_SIZE,
-    nextlayerid: 22,
+    nextlayerid: 23,
     nextobjectid: m.streets.length + m.tram.tracks.length + m.tram.stops.length + m.lamps.length + m.bridges.length + m.markings.length + m.tramRoutes.length + m.roadSigns.length + m.lots.length + m.lanes.length + m.vectorRoads.length + m.areaShapes.length + m.islands.length + m.squareShapes.length + m.roundabouts.length + 2,
     properties: [
       { name: 'attribution', type: 'string', value: cache.attribution },
@@ -3361,6 +3371,35 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
           };
         }),
       },
+      {
+        // Signs over storefronts: what the place is, in Swedish; the game draws them with the pixel font (src/game/ShopSigns.ts).
+        id: 22,
+        name: 'shopsigns',
+        type: 'objectgroup',
+        draworder: 'topdown',
+        opacity: 1,
+        visible: false,
+        x: 0,
+        y: 0,
+        objects: m.shopSigns.map((sg: ShopSign, i) => ({
+          id: 210000 + i,
+          name: '',
+          type: 'shopsign',
+          x: sg.x,
+          y: sg.y,
+          width: sg.width,
+          height: 0,
+          rotation: 0,
+          visible: true,
+          properties: [
+            { name: 'key', type: 'string', value: sg.key },
+            { name: 'rule', type: 'string', value: 'shop.sign' },
+            { name: 'osm', type: 'string', value: sg.osm },
+            { name: 'text', type: 'string', value: sg.text },
+            { name: 'facade', type: 'string', value: sg.facade },
+          ],
+        })),
+      },
     ],
   };
 }
@@ -3420,6 +3459,17 @@ interface HousePlate {
   y: number;
   /** Where the plate is centred across the tile, px (above the door when there is one). */
   ax: number;
+  osm: string;
+}
+
+/** A sign over a storefront: the top-left of the leftmost tile of its run, and the run's width in px. */
+interface ShopSign {
+  key: string;
+  text: string;
+  facade: string;
+  x: number;
+  y: number;
+  width: number;
   osm: string;
 }
 

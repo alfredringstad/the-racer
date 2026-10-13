@@ -132,6 +132,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   chars for span 3, ~12 for span 4; the generator throws if not), then `gen-placeholders -- --force --only=tiles` and `fetch-map`.
 - Tree placement (`plant`/`open` in fetch-map): OSM `natural=tree` nodes, `tree_row`s and the random lawn sprinkles only go on open grass/paving, and not under a gravel path, steps, boardwalk or (over grass) footway shape
   (`onPath`, `PATH_TREE_MARGIN_PX`), since those are drawn over `ground` without changing it; trees on sidewalks are fine.
+- Shop signs (`shopsigns` layer, rule `shop.sign`): every storefront awning from a shop/restaurant/café/bar POI (about 200) gets a small board over the awning with what the place is in Swedish (`poiLabel` in `scripts/lib/buildings.ts`: RESTAURANG,
+  CAFÉ, FRISÖR...; a shorter word from `SHORT_LABELS` when the run of storefront tiles is too narrow, none if nothing fits; never the OSM `name`, unlike the invented names of `SHOPS`). Objects are the top-left of the run's leftmost tile with `width` = run px, props `text`, `facade`.
+  `ShopSigns` (src/game/ShopSigns.ts, chunk decorator in RaceScene, depth 0.35) draws them with the 3×5 font (Å/Ä/Ö make the board taller; É is folded to E by `fontSafe`), board colour by facade kind.
 - Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
   generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
   variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.

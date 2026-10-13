@@ -43,6 +43,43 @@ export function poiFacade(tags: Tags): Facade | undefined {
   return undefined;
 }
 
+/** Swedish sign text for what a place is (pixel font: uppercase, ÅÄÖ allowed). A sign is up to 3 tiles wide: 11 letters at most. */
+const AMENITY_LABELS: Record<string, string> = {
+  restaurant: 'RESTAURANG', fast_food: 'SNABBMAT', food_court: 'MATHALL', ice_cream: 'GLASS', cafe: 'CAFÉ',
+  bar: 'BAR', pub: 'PUB', biergarten: 'BAR', nightclub: 'KLUBB',
+};
+const SHOP_LABELS: Record<string, string> = {
+  hairdresser: 'FRISÖR', hairdresser_supply: 'FRISÖR', clothes: 'KLÄDER', shoes: 'SKOR', supermarket: 'MATBUTIK', convenience: 'LIVS', kiosk: 'KIOSK',
+  confectionery: 'GODIS', beauty: 'SKÖNHET', cosmetics: 'KOSMETIKA', jewelry: 'SMYCKEN', bakery: 'BAGERI', pastry: 'KONDITORI', books: 'BOKHANDEL',
+  mobile_phone: 'MOBIL', toys: 'LEKSAKER', sports: 'SPORT', outdoor: 'FRILUFT', electronics: 'ELEKTRONIK', charity: 'LOPPIS', optician: 'OPTIKER',
+  tea: 'TE', florist: 'BLOMMOR', car_repair: 'BILVERKSTAD', music: 'MUSIK', deli: 'DELIKATESS', bicycle: 'CYKEL', massage: 'MASSAGE',
+  funeral_directors: 'BEGRAVNING', photo: 'FOTO', tattoo: 'TATUERING', interior_decoration: 'INREDNING', gift: 'PRESENTER', variety_store: 'VARUHUS',
+  department_store: 'VARUHUS', mall: 'GALLERIA', chemist: 'APOTEK', alcohol: 'BOLAG', greengrocer: 'GRÖNSAKER', butcher: 'SLAKT', seafood: 'FISK',
+  furniture: 'MÖBLER', garden_centre: 'TRÄDGÅRD', hardware: 'JÄRNHANDEL', computer: 'DATOR', copyshop: 'KOPIERING', laundry: 'TVÄTT', dry_cleaning: 'TVÄTT',
+  travel_agency: 'RESOR', pet: 'DJUR', art: 'KONST', antiques: 'ANTIK', second_hand: 'LOPPIS', stationery: 'PAPPER', video_games: 'SPEL', games: 'SPEL',
+};
+/** Shorter text for the labels that are too long for a narrow storefront (tried when the first one doesn't fit). */
+const SHORT_LABELS: Record<string, string> = {
+  RESTAURANG: 'MAT', SNABBMAT: 'MAT', MATHALL: 'MAT', MATBUTIK: 'LIVS', ELEKTRONIK: 'EL', BILVERKSTAD: 'BIL', KONDITORI: 'FIKA', BOKHANDEL: 'BÖCKER',
+  KOSMETIKA: 'SKÖNHET', DELIKATESS: 'DELI', TATUERING: 'TATTOO', INREDNING: 'HEM', LEKSAKER: 'LEK', GRÖNSAKER: 'FRUKT', JÄRNHANDEL: 'JÄRN',
+  TRÄDGÅRD: 'GRÖNT', BEGRAVNING: 'FRID', PRESENTER: 'GÅVOR', CAFÉ: 'FIKA', KLÄDER: 'MODE', SMYCKEN: 'GULD', FRISÖR: 'HÅR', MASSAGE: 'SPA',
+};
+/** How many letters fit on a sign `px` wide (3 px letters, 1 px between, 1 px border). */
+export const signChars = (px: number) => Math.floor((px - 1) / 4);
+
+/**
+ * The text on the sign over a storefront `px` wide: what the place is, in Swedish, a shorter word when the first doesn't fit, or undefined when
+ * nothing fits. Nothing is taken from `name`.
+ */
+export function poiLabel(tags: Tags, px: number): string | undefined {
+  const amenity = tags?.amenity ?? '';
+  const label = AMENITY_LABELS[amenity] ?? SHOP_LABELS[tags?.shop ?? ''] ?? 'BUTIK';
+  const max = signChars(px);
+  if (label.length <= max) return label;
+  const short = SHORT_LABELS[label];
+  return short && short.length <= max ? short : undefined;
+}
+
 /** POIs that get outdoor tables when there's no visible facade to hang an awning on. */
 export const hasOutdoorSeating = (f: Facade | undefined) => f === 'restaurant' || f === 'cafe' || f === 'bar';
 
