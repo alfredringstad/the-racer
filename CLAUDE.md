@@ -37,8 +37,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   parameters are stored as map properties (`originLat/Lon`, `gridRotationDeg`, `frameMinU/MaxV`, `metresPerTile`),
   so lat/lon → tile conversions can be reproduced later (see `scripts/lib/geo.ts`).
 - 16 px tile = 2.25 m (`METRES_PER_TILE`). Road widths are set in metres (`ROAD_WIDTH_M`): 5 tiles for
-  primary–tertiary roads, 4 for residential/living/pedestrian streets. A one-way street with a single lane (not a
-  roundabout ring) is `ONE_LANE_TILES` (3) wide (`roadWidth`), so the cycle paths and footways mapped beside it aren't buried.
+  primary–tertiary roads, 4 for residential/living/pedestrian streets. A one-way street with a single lane (`lanes=1` or no
+  `lanes` tag; not a roundabout ring) is `ONE_LANE_TILES` (3) wide (`roadWidth`), so the cycle paths and footways mapped beside it aren't buried.
   Paint order: paving (default) → green → water → parking/squares → buildings → roads (roads win, which gives bridges).
 - Straight streets: OSM centrelines wobble by a few decimetres, which made a carriageway step one tile sideways (diagonal kerb
   beside a junction). `straightenLines` (`scripts/lib/straighten.ts`) pulls chains of near-axis segments (connected end to end,
