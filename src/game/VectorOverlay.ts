@@ -14,6 +14,9 @@ import { CURB_DEPTH, DRAWN, LEVEL, MARGIN, OVER_WATER, ROAD_TILE, WATERSIDE, dis
 /** Base tile of each cover kind (same order as COVER in SurfaceField): its row 14 holds the curb texels, row 15 the surface texture. Gravel has its own texture tile and no curb. */
 const BASES = [T.PAVING - 15, undefined, T.BIKE_LANE, T.ROAD_COBBLE, T.ROAD_ASPHALT];
 const GRAVEL_LEVEL = 2;
+const BIKE_LEVEL = 3;
+const COBBLE_LEVEL = 4;
+const ASPHALT_LEVEL = 5;
 
 export class VectorOverlay {
   private readonly pixels: Uint8ClampedArray;
@@ -53,6 +56,15 @@ export class VectorOverlay {
     // Gravel has no curb: its edge is a ragged, darker rim of the same pebbles.
     const gravelEdge = [0.4, 0.2, 0.07].map((t) => mix(abgr(PALETTE.gravelDark), INK, t));
     const profiles = BASES.map((base) => (base === undefined ? gravelEdge : [this.texel(base + 14, 8, 0), this.texel(base + 14, 8, 1), this.texel(base + 14, 8, 2)]));
+    // Where cobble meets asphalt (or a bike lane) it gets a border: a dark seam along the join and a light course of stones behind it.
+    const tarmac = new Uint8Array(pw * ph);
+    for (let i = 0; i < tarmac.length; i++) {
+      const l = field[i] & LEVEL;
+      tarmac[i] = field[i] & DRAWN && (l === BIKE_LEVEL || l === ASPHALT_LEVEL) ? 1 : 0;
+    }
+    const tarmacEdge = distance(tarmac, pw, ph);
+    const seam = mix(abgr(PALETTE.cobbleDark), INK, 0.5);
+    const course = abgr(PALETTE.cobbleLight);
     const data = new Uint32Array(w * h);
     let drawn = 0;
     for (let y = 0; y < h; y++)
@@ -64,6 +76,14 @@ export class VectorOverlay {
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
         const surface = this.texel(level === GRAVEL_LEVEL ? T.GRAVEL : BASES[level - 1]! + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
+        if (level === COBBLE_LEVEL) {
+          const t = tarmacEdge[(y + MARGIN) * pw + x + MARGIN];
+          if (t <= 4 || t <= 8) {
+            data[y * w + x] = t <= 4 ? seam : mix(course, surface, 0.35);
+            drawn++;
+            continue;
+          }
+        }
         // Over water the edge is a railing (lit top rail, dark rail, shadow on the deck), as on the tile bridges; elsewhere a curb.
         const rail = v & OVER_WATER && wetEdge[(y + MARGIN) * pw + x + MARGIN] <= e + 1;
         const edgeProfile = rail ? RAIL : profile;

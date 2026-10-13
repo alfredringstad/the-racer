@@ -17,9 +17,9 @@ export const PALETTE = {
   curb: 0xd9d2bf,
   lane: 0xf2d16b,
 
-  cobble: 0xa8957d,
-  cobbleDark: 0x857360,
-  cobbleLight: 0xc2b098,
+  cobble: 0x9a978f,
+  cobbleDark: 0x77746d,
+  cobbleLight: 0xb8b4aa,
 
   paving: 0xe2d8bf,
   pavingDark: 0xcabfa4,
