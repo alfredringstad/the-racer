@@ -40,7 +40,10 @@ export type Marking = Provenance &
 
 const NO_PAINT_HIGHWAYS = new Set(['pedestrian', 'living_street', 'service', 'track']);
 const MAJOR = new Set(['primary', 'secondary', 'tertiary', 'trunk', 'motorway']);
-const COBBLE = new Set(['sett', 'cobblestone', 'unhewn_cobblestone', 'paving_stones', 'stone']);
+/** Streets whose centre line is a double solid line (review across the map; add names here). */
+const SOLID_CENTRE_STREETS = /^(Kungsgatan|(Norra|Södra|Östra|Västra)? ?Promenaden)$/i;
+const DOUBLE_LINE_HALF_GAP = 1.5; // px either side of the centreline
+const COBBLE =new Set(['sett', 'cobblestone', 'unhewn_cobblestone', 'paving_stones', 'stone']);
 const MARKED_CROSSINGS = new Set(['marked', 'zebra', 'traffic_signals', 'uncontrolled']);
 
 /**
@@ -117,7 +120,13 @@ export function buildMarkings(
     // --- Longitudinal lines, cut into pieces between junctions/crossings and trimmed back from them.
     const offsets: { d: number; dash: number; gap: number; style: 'centre' | 'lane' | 'bike' }[] = [];
     if (painted) {
-      if (!oneway && (lanes >= 2 || MAJOR.has(t.highway))) offsets.push({ d: 0, dash: m(3), gap: m(6), style: 'centre' });
+      if (!oneway && (lanes >= 2 || MAJOR.has(t.highway))) {
+        // OSM has no tag for the centre-line type, so named streets are listed in SOLID_CENTRE_STREETS (double solid line).
+        if (SOLID_CENTRE_STREETS.test(t.name ?? '') || t.overtaking === 'no') {
+          offsets.push({ d: -DOUBLE_LINE_HALF_GAP, dash: 1, gap: 0, style: 'centre' });
+          offsets.push({ d: DOUBLE_LINE_HALF_GAP, dash: 1, gap: 0, style: 'centre' });
+        } else offsets.push({ d: 0, dash: m(3), gap: m(6), style: 'centre' });
+      }
       const laneDash = { dash: m(3), gap: m(9) };
       if (oneway) for (let k = 1; k < lanes; k++) offsets.push({ d: -half + (k * road.widthPx) / lanes, ...laneDash, style: 'lane' });
       else {
