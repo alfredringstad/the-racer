@@ -18,12 +18,9 @@ import { TramTraffic } from '../game/Trams';
 import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
 import { Flags, type FlagContext } from '../game/Flags';
-import { CoinRun } from '../game/CoinRun';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
 import type { DriveInput } from '../game/input';
 
-/** Coin Run is parked until its design is worked out; flip to bring it back. */
-const COIN_RUN_ENABLED = false;
 const SKID_POOL = 600;
 const SKID_SLIP = 22; // px/s of sideways speed before tyres leave marks
 /** Tram lines that run as NPC traffic. */
@@ -72,7 +69,6 @@ export class RaceScene extends Phaser.Scene {
   private trams!: TramTraffic;
   private crowd!: Crowd;
   private cyclists!: CyclistTraffic;
-  private coinRun?: CoinRun;
   /** Running behind the title screen: no player, no HUD, the camera tours the city. */
   private attract = false;
   /** Where this race started (unset in attract mode). */
@@ -169,7 +165,6 @@ export class RaceScene extends Phaser.Scene {
     this.lighting = new NightLighting(this, this.track, night);
 
     this.createHud();
-    this.coinRun = !COIN_RUN_ENABLED || this.attract || vehicle.onWater ? undefined : new CoinRun(this, this.track, mapData, this.car);
 
     this.input.keyboard!.on('keydown-C', () => {
       this.scene.pause();
@@ -350,7 +345,6 @@ export class RaceScene extends Phaser.Scene {
     }
     this.track.updateChunks(this.cameras.main.worldView);
     this.track.updateSignals(time);
-    this.coinRun?.update(time, delta);
 
     // Camera leads the car a little in the direction of travel.
     const k = 1 - Math.exp(-delta / 250);

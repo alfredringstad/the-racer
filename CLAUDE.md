@@ -271,13 +271,6 @@ screenshots, fix, then set `status` to `done` (add the commit).
   resolved per axis (slides along walls). Rotation is rejected if it would overlap.
 - Sprite rotation snaps to 32 directions for a crisp retro look. Physics heading is continuous.
 
-## Missions
-- `CoinRun` (src/game/CoinRun.ts) is the first mini game (currently disabled via `COIN_RUN_ENABLED` in RaceScene), created by `RaceScene` (not in attract mode or on a boat). A checkered pad
-  sits by Strykbrädan (`GATE`, lat/lon). Driving onto it starts a 90 s run: 20 coins are scattered over tiles reachable from the pad
-  (flood fill, `SPREAD_RADIUS`), re-rolled each run. Collect all of them and return to the pad for a time bonus. Total score lives in
-  `registry.score`. Coin and pad art is drawn in code (placeholder). Future missions should follow the same shape: own class, ticked
-  from `RaceScene.update`.
-
 ## Phaser 4 gotchas found so far
 - `RetroFont.Parse` returns the whole cache entry `{data, texture, frame}`, despite its typings. Pass it straight to
   `cache.bitmapFont.add`.
