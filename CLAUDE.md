@@ -49,6 +49,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   of `GRAVEL_PATH_M` (3 m, or the `width` tag) in the same layer, over open ground only, changing nothing in `ground`. `gravel` is a `Surface` (SURFACES: low grip, rumble; per-vehicle overrides in vehicles.ts),
   cover level 2 in SurfaceField's COVER (above walkway, below lane/cobble/asphalt; not part of the junction closing), texture `T.GRAVEL` (tile 15) with a darker pebble rim instead of a curb in
   VectorOverlay. Tiles under a gravel shape stay paving/grass (`TrackMap.vectorSurface` ignores gravel), so the pixel field decides. Zebra clipping ignores it. Only ~60 shapes exist, almost all park paths.
+- Paved footways: `highway=footway|path` ways that aren't bike ways, unpaved, bridges, tunnels, crossings or private (~275 on the map) are `footway` shapes in `roadshapes` (`FOOTWAY_M` 2 m, or the `width` tag),
+  paving strips over open ground only (cover level between walkway and gravel, paving surface, no curb, a faint darker rim in VectorOverlay), so a path across grass shows and over paving is invisible.
+  Like gravel they change nothing in `ground`, are left out of marking clipping and the validation, and `TrackMap.vectorSurface` ignores them (the pixel field decides).
 - Bike lanes: `highway=cycleway` ways, `path`/`footway` with `bicycle=designated`, and plain paved `highway=path` ways (`isBikeWay` in
   fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) are vector lanes (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`),
   drawn by the game from their centreline (see `VectorOverlay`/`SurfaceField` below), flush with roads, tinted (`PALETTE.bikeLane`), surface
