@@ -1497,6 +1497,28 @@ function buildMap(cache: Cache) {
 
   // Paved footways (highway=footway|path that isn't a bike way, unpaved, bridge or crossing): narrow paving strips over open ground, so a path across grass shows.
   // Over paving they are invisible; roads, lanes and gravel rank above them. They change nothing in `ground`.
+  // A footbridge (or flight of steps) that crosses no water is a path over a ditch or a slope: a walkway deck is only drawn over water, so it would vanish. It is drawn as a plain footway instead.
+  // Water also counts where only the outlines say so: a canal narrower than a tile is not water in `ground`.
+  const waterGroups = new Map<string, Vec[][]>();
+  for (const a of areaShapes) if (a.kind === 'water') waterGroups.set(a.group, [...(waterGroups.get(a.group) ?? []), a.points.map(([x, y]) => [x / TILE_SIZE, y / TILE_SIZE] as Vec)]);
+  const inWaterOutline = (x: number, y: number) => {
+    for (const rings of waterGroups.values()) if (rings.filter((r) => pointInPolygon(x, y, r)).length % 2 === 1) return true;
+    return false;
+  };
+  const crossesWater = (w: OsmWay) => {
+    const pts = w.geometry.map(toTile);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2));
+      for (let k = 0; k <= n; k++) {
+        const x = ax + ((bx - ax) * k) / n;
+        const y = ay + ((by - ay) * k) / n;
+        if (ground.get(Math.floor(x), Math.floor(y)) === 'water' || inWaterOutline(x, y)) return true;
+      }
+    }
+    return false;
+  };
   // A wooden footbridge that crosses no water (over a ditch or a slope) is a plank deck with handrails (`boardwalk`), as wide as the paths it joins.
   const isBoardwalk = (w: OsmWay) => !!tag(w, 'bridge') && tag(w, 'surface') === 'wood' && ['footway', 'path'].includes(tag(w, 'highway') ?? '') && !isBikeWay(w) && !crossesWater(w);
   const footWays = els.filter(
@@ -1523,6 +1545,89 @@ function buildMap(cache: Cache) {
     });
   });
   console.log(`Footways: ${vectorRoads.filter((r) => r.kind === 'footway').length} paving strips (${footWays.length} ways)`);
+
+  // Boardwalks: the plank deck takes the width of the widest gravel path or footway that shares one of its end nodes (else a gravel path's default), and each end is
+  // snapped to the end of such a path within `BOARDWALK_SNAP_PX`, so the deck continues the path flush.
+  {
+    const wayById = new Map<number, OsmWay>();
+    for (const w of els) if (w.type === 'way' && w.nodes) wayById.set(w.id, w as OsmWay);
+    const joining = vectorRoads.filter((r) => r.kind === 'gravel' || r.kind === 'footway');
+    const at = (node: number) => joining.filter((r) => wayById.get(Number(r.osm.split('way/')[1]))?.nodes?.includes(node));
+    const boardWays = els.filter((w): w is OsmWay => w.type === 'way' && w.geometry?.length >= 2 && isBoardwalk(w) && !underground(w));
+    for (const w of boardWays) {
+      const line = w.geometry.map(toTile).map(([x, y]) => [x * TILE_SIZE, y * TILE_SIZE] as Vec);
+      const ends = [0, line.length - 1];
+      const joined = ends.map((e) => at(w.nodes![e === 0 ? 0 : w.nodes!.length - 1]));
+      const widths = joined.flat().map((r) => r.widthPx);
+      const widthPx = widths.length ? Math.max(...widths) : Math.round(Math.min(GRAVEL_MAX_TILES, Math.max(GRAVEL_MIN_TILES, GRAVEL_PATH_M / METRES_PER_TILE)) * TILE_SIZE * 10) / 10;
+      ends.forEach((e, k) => {
+        let best: Vec | undefined;
+        let bd = BOARDWALK_SNAP_PX;
+        for (const r of joined[k]) for (const p of [r.points[0], r.points[r.points.length - 1]]) {
+          const d = Math.hypot(p[0] - line[e][0], p[1] - line[e][1]);
+          if (d < bd) { bd = d; best = p; }
+        }
+        if (best) line[e] = [best[0], best[1]];
+      });
+      // Where exactly one path carries on from an end (a gentle bend, not a fork), deck and path are both cut along the bisector, so the joint is a clean mitre.
+      const caps: { startNormal?: Vec; endNormal?: Vec } = {};
+      ends.forEach((e, k) => {
+        if (joined[k].length !== 1 || Math.abs(joined[k][0].widthPx - widthPx) > 1) return; // a path of another width: the deck just ends square across
+        const r = joined[k][0];
+        const idx = [0, r.points.length - 1].find((i) => Math.hypot(r.points[i][0] - line[e][0], r.points[i][1] - line[e][1]) < 1);
+        if (idx === undefined) return;
+        const unit = (a: Vec, b: Vec): Vec => {
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+          return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+        };
+        const mine = unit(line[e], line[e === 0 ? 1 : e - 1]);
+        const other = unit(r.points[idx], r.points[idx === 0 ? 1 : idx - 1]);
+        if (mine[0] * other[0] + mine[1] * other[1] > -0.5) return;
+        const [nx, ny] = [other[0] - mine[0], other[1] - mine[1]];
+        const l = Math.hypot(nx, ny);
+        if (l < 0.3) return;
+        caps[e === 0 ? 'startNormal' : 'endNormal'] = [nx / l, ny / l];
+        const back: Vec = [-nx / l, -ny / l];
+        if (idx === 0) r.startNormal ??= back;
+        else r.endNormal ??= back;
+      });
+      vectorRoads.push({
+        flatStart: true,
+        flatEnd: true,
+        key: `boardwalk:way/${w.id}#${vectorRoads.length}`,
+        osm: `way/${w.id}`,
+        kind: 'boardwalk',
+        highway: w.tags!.highway,
+        widthPx,
+        ...caps,
+        points: line.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec),
+      });
+    }
+    console.log(`Boardwalks: ${vectorRoads.filter((r) => r.kind === 'boardwalk').length} plank decks`);
+  }
+
+  // Steps (highway=steps): a flight of stairs is a short strip with treads across it (kind `steps`), over open ground only. Steps on a bridge over water are part of the walkway decks below.
+  const stepWays = els.filter(
+    (w): w is OsmWay =>
+      w.type === 'way' && tag(w, 'highway') === 'steps' && w.geometry?.length >= 2 && (!tag(w, 'bridge') || !crossesWater(w)) && !tag(w, 'tunnel') && !tag(w, 'indoor') &&
+      !underground(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
+  );
+  stepWays.forEach((w) => {
+    const line = w.geometry.map(toTile);
+    if (!line.some(([x, y]) => x >= 0 && y >= 0 && x <= cols && y <= rows)) return;
+    const width = Math.min(FOOTWAY_MAX_TILES, Math.max(FOOTWAY_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || STEPS_M) / METRES_PER_TILE));
+    vectorRoads.push({
+      flatStart: true,
+      flatEnd: true,
+      key: `steps:way/${w.id}#${vectorRoads.length}`,
+      osm: `way/${w.id}`,
+      kind: 'steps',
+      highway: 'steps',
+      widthPx: Math.round(width * TILE_SIZE * 10) / 10,
+      points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
+    });
+  });
+  console.log(`Steps: ${vectorRoads.filter((r) => r.kind === 'steps').length} flights (${stepWays.length} ways)`);
 
   // Pedestrian bridges (footways and plain paths with `bridge`, not already drawn as bike lanes): the sidewalks beside road bridges and the
   // footbridges, as vector walkway decks drawn over the water with railings.
@@ -1557,17 +1662,6 @@ function buildMap(cache: Cache) {
   let removedSpecks = 0;
   const floodFillComponent = (startC: number, startR: number): [number, Vec[]] => {
     const stack = [[startC, startR]];
-  // A footbridge (or flight of steps) that crosses no water is a path over a ditch or a slope: a walkway deck is only drawn over water, so it would vanish. It is drawn as a plain footway instead.
-  const crossesWater = (w: OsmWay) => {
-    const pts = w.geometry.map(toTile);
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [ax, ay] = pts[i];
-      const [bx, by] = pts[i + 1];
-      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2));
-      for (let k = 0; k <= n; k++) if (ground.get(Math.floor(ax + ((bx - ax) * k) / n), Math.floor(ay + ((by - ay) * k) / n)) === 'water') return true;
-    }
-    return false;
-  };
     const cells: Vec[] = [];
     while (stack.length) {
       const [c, r] = stack.pop()!;
@@ -1593,66 +1687,6 @@ function buildMap(cache: Cache) {
         if (size < MIN_ROAD_COMPONENT_SIZE) {
           // Remove this isolated component by reverting to paving (neutral safe choice).
           for (const [cc, rr] of cells) {
-  // Boardwalks: the plank deck takes the width of the widest gravel path or footway that shares one of its end nodes (else a gravel path's default), and each end is
-  // snapped to the end of such a path within `BOARDWALK_SNAP_PX`, so the deck continues the path flush.
-  {
-    const wayById = new Map<number, OsmWay>();
-    for (const w of els) if (w.type === 'way' && w.nodes) wayById.set(w.id, w as OsmWay);
-    const joining = vectorRoads.filter((r) => r.kind === 'gravel' || r.kind === 'footway');
-    const at = (node: number) => joining.filter((r) => wayById.get(Number(r.osm.split('way/')[1]))?.nodes?.includes(node));
-    const boardWays = els.filter((w): w is OsmWay => w.type === 'way' && w.geometry?.length >= 2 && isBoardwalk(w) && !underground(w));
-    for (const w of boardWays) {
-      const line = w.geometry.map(toTile).map(([x, y]) => [x * TILE_SIZE, y * TILE_SIZE] as Vec);
-      const ends = [0, line.length - 1];
-      const joined = ends.map((e) => at(w.nodes![e === 0 ? 0 : w.nodes!.length - 1]));
-      const widths = joined.flat().map((r) => r.widthPx);
-      const widthPx = widths.length ? Math.max(...widths) : Math.round(Math.min(GRAVEL_MAX_TILES, Math.max(GRAVEL_MIN_TILES, GRAVEL_PATH_M / METRES_PER_TILE)) * TILE_SIZE * 10) / 10;
-      ends.forEach((e, k) => {
-        let best: Vec | undefined;
-        let bd = BOARDWALK_SNAP_PX;
-        for (const r of joined[k]) for (const p of [r.points[0], r.points[r.points.length - 1]]) {
-          const d = Math.hypot(p[0] - line[e][0], p[1] - line[e][1]);
-          if (d < bd) { bd = d; best = p; }
-        }
-        if (best) line[e] = [best[0], best[1]];
-      });
-      vectorRoads.push({
-        flatStart: true,
-        flatEnd: true,
-        key: `boardwalk:way/${w.id}#${vectorRoads.length}`,
-        osm: `way/${w.id}`,
-        kind: 'boardwalk',
-        highway: w.tags!.highway,
-        widthPx,
-        points: line.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec),
-      });
-    }
-    console.log(`Boardwalks: ${vectorRoads.filter((r) => r.kind === 'boardwalk').length} plank decks`);
-  }
-
-  // Steps (highway=steps): a flight of stairs is a short strip with treads across it (kind `steps`), over open ground only. Steps on a bridge over water are part of the walkway decks below.
-  const stepWays = els.filter(
-    (w): w is OsmWay =>
-      w.type === 'way' && tag(w, 'highway') === 'steps' && w.geometry?.length >= 2 && (!tag(w, 'bridge') || !crossesWater(w)) && !tag(w, 'tunnel') && !tag(w, 'indoor') &&
-      !underground(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
-  );
-  stepWays.forEach((w) => {
-    const line = w.geometry.map(toTile);
-    if (!line.some(([x, y]) => x >= 0 && y >= 0 && x <= cols && y <= rows)) return;
-    const width = Math.min(FOOTWAY_MAX_TILES, Math.max(FOOTWAY_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || STEPS_M) / METRES_PER_TILE));
-    vectorRoads.push({
-      flatStart: true,
-      flatEnd: true,
-      key: `steps:way/${w.id}#${vectorRoads.length}`,
-      osm: `way/${w.id}`,
-      kind: 'steps',
-      highway: 'steps',
-      widthPx: Math.round(width * TILE_SIZE * 10) / 10,
-      points: line.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec),
-    });
-  });
-  console.log(`Steps: ${vectorRoads.filter((r) => r.kind === 'steps').length} flights (${stepWays.length} ways)`);
-
             ground.set(cc, rr, 'paving');
             removedSpecks++;
           }
