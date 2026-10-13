@@ -494,6 +494,7 @@ export class EditorScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
+    if (!this.track) return; // the map is still loading (create is async)
     const cam = this.cameras.main;
     const keys = this.input.keyboard!.createCursorKeys();
     const pan = (600 * delta) / 1000 / cam.zoom;
@@ -501,7 +502,7 @@ export class EditorScene extends Phaser.Scene {
     if (keys.right.isDown) cam.scrollX += pan;
     if (keys.up.isDown) cam.scrollY -= pan;
     if (keys.down.isDown) cam.scrollY += pan;
-    this.track?.updateChunks(cam.worldView);
+    this.track.updateChunks(cam.worldView);
     this.drawLots();
     this.drawHighlight();
   }
