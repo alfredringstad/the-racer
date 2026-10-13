@@ -159,8 +159,10 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Validation (`scripts/lib/validate.ts`, run at the end of `buildMap`): checks the emitted road and lane shapes against each other before anything is drawn and writes
   `data/map-conflicts.json` (committed). Rule `ends-apart`: where an end of one way's shape sits on an OSM node another way's shape also uses, it must continue the other
   (ends within 2 px, only checked at plain two-way joints; three or more ways meeting hide the ends under the crossing street) or lie inside its carriageway. Straightening, simplifying
-  and bridge extension move points independently, which is how two ways stop meeting (flag 36); `weldEnds` in fetch-map is the fix for bike lanes. New rules go in `validateShapes`;
-  fix a conflict in the generator, not with another pixel rule in `SurfaceField`. 16 are left on the map (most are small road/gravel ends and bridge extensions).
+  and bridge extension move points independently, which is how two ways stop meeting (flag 36); `weldEnds` (fetch-map) puts the shared end of streets, bike lanes and gravel paths where the way that
+  straightening moved furthest put it (roads win over lanes; only at nodes no other drawn way passes through), and `extendBridgeEnds` only extends an end that touches no other
+  street or bike way (`deadEnds`; a neighbour continues from the others). New rules go in `validateShapes`; fix a conflict in the generator, not with another pixel rule in `SurfaceField`.
+  The map has 0 conflicts: keep it that way (fetch-map prints the count).
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 

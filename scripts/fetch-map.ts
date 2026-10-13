@@ -407,8 +407,10 @@ interface StreetShape {
 
 /** Direction of travel along an OSM way: roundabouts are one-way unless tagged otherwise. */
 /** `straightenLines` only moves near-axis chains, so two ways sharing an end node can come out apart (a straightened bridge and the oblique path
- *  that continues it: a sideways jog in the lane). Every shared end node is put where the way that moved furthest from the node's original position put it. */
-function weldEnds(ways: OsmWay[], raw: Vec[][], lines: Vec[][]): Vec[][] {
+ *  that continues it: a sideways jog in the lane). At a node where every way using it ends (`usage` counts the ways at each node; a crossing street hides
+ *  the ends of the others and is left alone), the ends are put where the way that moved furthest from the node's original position put them, or at the
+ *  `anchors` position (an end already drawn, such as a road's) when there is one. */
+function weldEnds(ways: OsmWay[], raw: Vec[][], lines: Vec[][], usage: Map<number, number>, anchors = new Map<number, Vec>()): Vec[][] {
   const ends = new Map<number, { line: number; end: 0 | 1; moved: number; at: Vec }[]>();
   ways.forEach((w, i) => {
     if (!w.nodes || lines[i].length < 2) return;
@@ -420,10 +422,11 @@ function weldEnds(ways: OsmWay[], raw: Vec[][], lines: Vec[][]): Vec[][] {
     }
   });
   const out = lines.map((l) => l.map((p) => [...p] as Vec));
-  for (const group of ends.values()) {
-    if (group.length < 2) continue;
-    const best = group.reduce((a, b) => (b.moved > a.moved ? b : a));
-    for (const e of group) out[e.line][e.end ? out[e.line].length - 1 : 0] = [...best.at] as Vec;
+  for (const [node, group] of ends) {
+    const anchor = anchors.get(node);
+    if (group.length + (anchor ? 1 : 0) < 2 || (usage.get(node) ?? 0) > group.length + (anchor ? 1 : 0)) continue;
+    const to = anchor ?? group.reduce((a, b) => (b.moved > a.moved ? b : a)).at;
+    for (const e of group) out[e.line][e.end ? out[e.line].length - 1 : 0] = [...to] as Vec;
   }
   return out;
 }
@@ -431,11 +434,12 @@ function weldEnds(ways: OsmWay[], raw: Vec[][], lines: Vec[][]): Vec[][] {
 /** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
  *  units, along its tangent) until the centre and both corners of the end are on land, at most `BRIDGE_EXTEND_PX`, plus a little under the quay. */
 const BRIDGE_EXTEND_PX = 48;
-function extendBridgeEnds(ground: Grid<Ground>, pts: Vec[], widthTiles: number): Vec[] {
+function extendBridgeEnds(ground: Grid<Ground>, pts: Vec[], widthTiles: number, only: [boolean, boolean] = [true, true]): Vec[] {
   const out = pts.map(([x, y]) => [x, y] as Vec);
   if (out.length < 2) return out;
   const waterAt = (x: number, y: number) => ground.get(Math.floor(x), Math.floor(y)) === 'water';
   for (const end of [0, out.length - 1]) {
+    if (!only[end ? 1 : 0]) continue;
     const from = out[end];
     const next = out[end === 0 ? 1 : out.length - 2];
     const l = Math.hypot(from[0] - next[0], from[1] - next[1]);
@@ -783,7 +787,17 @@ function buildMap(cache: Cache) {
   const straightRoad = new Map<OsmWay, Vec[]>();
   const vecRoad = new Grid<'paving' | 'grass' | undefined>(cols, rows, undefined);
   const vectorRoads: VectorRoad[] = [];
-  straightenLines(roads.map((w) => w.geometry.map(toTile))).forEach((line, i) => straightRoad.set(roads[i], line));
+  // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
+  const waysAtNode = new Map<number, number>();
+  for (const w of els) if (w.type === 'way' && w.tags?.highway && (w.tags.highway in ROAD_WIDTH || isBikeWay(w) || isTransitStreet(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
+  const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
+  // How many drawn ways (streets and bike ways) use each node, for `weldEnds`.
+  const drawnAtNode = new Map<number, number>();
+  for (const w of [...roads, ...bikeWays]) for (const n of new Set(w.nodes ?? [])) drawnAtNode.set(n, (drawnAtNode.get(n) ?? 0) + 1);
+  const roadRaw = roads.map((w) => w.geometry.map(toTile));
+  weldEnds(roads, roadRaw, straightenLines(roadRaw), drawnAtNode).forEach((line, i) => straightRoad.set(roads[i], line));
+  const roadEnds = new Map<number, Vec>();
+  for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const [n, k] of [[w.nodes[0], 0], [w.nodes[w.nodes.length - 1], -1]] as const) roadEnds.set(n, straightRoad.get(w)!.at(k)!);
   const roadKind = (w: OsmWay): 'asphalt' | 'cobble' => {
     const t = w.tags!;
     const surface = t.surface ?? (t.highway === 'pedestrian' || t.highway === 'living_street' ? 'sett' : 'asphalt');
@@ -793,9 +807,8 @@ function buildMap(cache: Cache) {
   // rounded, so the surface changes along a straight line rather than in an arch.
   const roadsAtNode = new Map<number, OsmWay[]>();
   for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const n of [w.nodes[0], w.nodes[w.nodes.length - 1]]) roadsAtNode.set(n, [...(roadsAtNode.get(n) ?? []), w]);
-  // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
-  const waysAtNode = new Map<number, number>();
-  for (const w of els) if (w.type === 'way' && w.tags?.highway && (w.tags.highway in ROAD_WIDTH || isBikeWay(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
+  /** Which ends of a way touch no other street or bike way: only those are extended over the water (a neighbour continues from the others). */
+  const deadEnds = (w: OsmWay): [boolean, boolean] => [(waysAtNode.get(w.nodes?.[0] ?? -1) ?? 0) <= 1, (waysAtNode.get(w.nodes?.[(w.nodes?.length ?? 1) - 1] ?? -1) ?? 0) <= 1];
   // Ends that stop at a dead end, or where every other street there is the other surface, are cut square to the street. Where one
   // street of the other surface ends in a fork (a cobbled street meeting two asphalt legs), the legs are cut along that street's end
   // line instead (`normal`, pointing into the other surface), so the surface changes along one straight line.
@@ -857,7 +870,7 @@ function buildMap(cache: Cache) {
         roadStroked.set(c, r, true);
         if (width >= MAIN_ROAD_TILES && kind === 'asphalt') mainRoad.set(c, r, true);
       }, caps);
-      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind: UNPAVED.has(t.surface ?? '') && !vectorBridge ? 'gravel' : kind, highway: t.highway, widthPx: width * TILE_SIZE, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+      vectorRoads.push({ ...caps, ...(vectorBridge ? { bridge: true } : {}), key: `road:way/${w.id}#${vectorRoads.length}`, osm: `way/${w.id}`, kind: UNPAVED.has(t.surface ?? '') && !vectorBridge ? 'gravel' : kind, highway: t.highway, widthPx: width * TILE_SIZE, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width, deadEnds(w)) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
     }
   }
 
@@ -1090,9 +1103,8 @@ function buildMap(cache: Cache) {
   let passageTiles = 0;
   const lanes: VectorLane[] = [];
   const laneVector = new Grid<boolean>(cols, rows, false);
-  const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
   const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
-  const bikeLines = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw));
+  const bikeLines = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
   bikeWays.forEach((w, wi) => {
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
@@ -1114,7 +1126,7 @@ function buildMap(cache: Cache) {
       // A lane that simply stops (nothing else touches its end node) ends square.
       const flatStart = !!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1;
       const flatEnd = !!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1;
-      lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
+      lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width, deadEnds(w)) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
       // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
       // side away from the carriageway, as a walkway deck.
       if (vectorBridge && tag(w, 'foot') === 'designated' && tag(w, 'segregated') === 'yes') {
@@ -1163,7 +1175,8 @@ function buildMap(cache: Cache) {
       w.type === 'way' && ['footway', 'path', 'bridleway', 'track'].includes(w.tags?.highway ?? '') && UNPAVED.has(w.tags?.surface ?? '') && !isBikeWay(w) &&
       !tag(w, 'bridge') && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w) && tag(w, 'access') !== 'private',
   );
-  const gravelLines = straightenLines(gravelWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
+  const gravelRaw = gravelWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
+  const gravelLines = weldEnds(gravelWays, gravelRaw, straightenLines(gravelRaw), drawnAtNode, roadEnds);
   gravelWays.forEach((w, i) => {
     const line = gravelLines[i];
     if (!line.some(([x, y]) => x >= 0 && y >= 0 && x <= cols && y <= rows)) return;
