@@ -1881,6 +1881,31 @@ function buildMap(cache: Cache) {
         length = Math.round(Math.max(w, h));
       } else continue;
       // Bus stop nodes sit on the carriageway in OSM: the sign stands at the nearest kerb instead.
+      // The tile test is a tile coarse; the vector carriageway edge is exact. Push the sign out from any road shape it stands on (to its kerb plus a margin), nearest first.
+      if (kind === 'busstop') {
+        const roads = vectorRoads.filter((v) => v.kind !== 'walkway' && v.kind !== 'gravel' && !v.bridge);
+        for (let iter = 0; iter < 6; iter++) {
+          let worst: { d: number; need: number; nx: number; ny: number } | undefined;
+          for (const v of roads)
+            for (let i = 0; i + 1 < v.points.length; i++) {
+              const [a, b] = [v.points[i], v.points[i + 1]];
+              const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+              const len2 = dx * dx + dy * dy || 1;
+              const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len2));
+              const [qx, qy] = [a[0] + dx * t, a[1] + dy * t];
+              const d = Math.hypot(x - qx, y - qy);
+              const need = v.widthPx / 2 + BUS_STOP_KERB_MARGIN_PX;
+              if (d < need && (!worst || need - d > worst.need - worst.d)) {
+                // On the centreline itself, step to the right of the direction of travel.
+                const [nx, ny] = d > 0.01 ? [(x - qx) / d, (y - qy) / d] : [-dy / Math.sqrt(len2), dx / Math.sqrt(len2)];
+                worst = { d, need, nx, ny };
+              }
+            }
+          if (!worst) break;
+          x += worst.nx * (worst.need - worst.d + 0.5);
+          y += worst.ny * (worst.need - worst.d + 0.5);
+        }
+      }
       if (kind === 'busstop' && !openAt(x, y) && ground.inBounds(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))) {
         let found: Vec | undefined;
         for (let d = 3; d <= BUS_STOP_SNAP_PX && !found; d += 2)
@@ -2969,6 +2994,8 @@ const LABELLED = new Set(['busstop', 'statue', 'sculpture', 'stele', 'monument',
 
 /** A bus stop node that is not on open ground looks this far (px) for the kerb to put its sign on. */
 const BUS_STOP_SNAP_PX = 56;
+/** A bus stop sign stands this far (px) beyond the carriageway's edge. */
+const BUS_STOP_KERB_MARGIN_PX = 3;
 
 /** An entrance node belongs to a facade tile if it lies within this many tiles of the tile's south edge. */
 const ENTRANCE_REACH_TILES = 0.9;
