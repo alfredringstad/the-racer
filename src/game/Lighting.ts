@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { Car } from './Car';
+import type { CarLights } from './CarTraffic';
 import type { BikeLights } from './Cyclists';
 import { SIGNAL_COLOURS, type TrackMap } from './TrackMap';
 
@@ -98,7 +99,7 @@ export class NightLighting {
     this.target = this.target ? 0 : 1;
   }
 
-  update(dtMs: number, car: Car, braking: boolean, trams: readonly TramLights[] = [], bikes: readonly BikeLights[] = []) {
+  update(dtMs: number, car: Car, braking: boolean, trams: readonly TramLights[] = [], bikes: readonly BikeLights[] = [], cars: readonly CarLights[] = []) {
     const step = dtMs / 1000 / TRANSITION_S;
     this.night = this.target > this.night ? Math.min(this.target, this.night + step) : Math.max(this.target, this.night - step);
     const visible = this.night > 0.001;
@@ -189,6 +190,27 @@ export class NightLighting {
       stamp(lm, 'light-small', b.x + bc * 14, b.y + bs * 14, HEADLIGHT, 0.75 * n, { scale: 1.5 });
       stamp(gm, 'light-small', b.x + bc * 6, b.y + bs * 6, HEADLIGHT, 0.6 * n, { scale: 0.25 });
       stamp(gm, 'light-small', b.x - bc * 6, b.y - bs * 6, TAIL_LIGHT, 0.6 * n, { scale: 0.25 });
+    }
+
+    // NPC cars: two short beams ahead, tail lights behind (brighter while braking).
+    for (const v of cars) {
+      if (v.x < x0 || v.x > x1 || v.y < y0 || v.y > y1) continue;
+      const vc = Math.cos(v.angle);
+      const vs = Math.sin(v.angle);
+      for (const side of [-1, 1]) {
+        const sx = -vs * side * 4;
+        const sy = vc * side * 4;
+        stamp(lm, 'light-cone', v.x + vc * 7 + sx, v.y + vs * 7 + sy, HEADLIGHT, HEADLIGHT_INTENSITY * 0.6 * n, {
+          originX: 0,
+          originY: 0.5,
+          rotation: v.angle + side * Phaser.Math.DegToRad(HEADLIGHT_TOE_OUT),
+          scaleX: HEADLIGHT_SCALE_X * 0.75,
+          scaleY: HEADLIGHT_SCALE_Y * 0.8,
+        });
+        stamp(gm, 'light-small', v.x + vc * 7 + sx, v.y + vs * 7 + sy, HEADLIGHT, 0.6 * n, { scale: 0.35 });
+        stamp(gm, 'light-small', v.x - vc * 7 + sx, v.y - vs * 7 + sy, TAIL_LIGHT, (v.braking ? 0.9 : 0.45) * n, { scale: v.braking ? 0.6 : 0.4 });
+        stamp(lm, 'light-small', v.x - vc * 10 + sx, v.y - vs * 10 + sy, TAIL_LIGHT, (v.braking ? 0.7 : 0.3) * n);
+      }
     }
 
     // Vehicle: headlight beam ahead, tail lights behind (brighter when braking). Boats get lanterns.

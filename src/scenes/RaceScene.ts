@@ -17,6 +17,7 @@ import { latLonToPx, pxToLatLon, START_PLACES, type StartPlace } from '../game/s
 import { TramTraffic } from '../game/Trams';
 import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
+import { CarTraffic } from '../game/CarTraffic';
 import { Flags, type FlagContext } from '../game/Flags';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
 import type { DriveInput } from '../game/input';
@@ -69,6 +70,7 @@ export class RaceScene extends Phaser.Scene {
   private trams!: TramTraffic;
   private crowd!: Crowd;
   private cyclists!: CyclistTraffic;
+  private traffic!: CarTraffic;
   /** Running behind the title screen: no player, no HUD, the camera tours the city. */
   private attract = false;
   /** Where this race started (unset in attract mode). */
@@ -148,9 +150,11 @@ export class RaceScene extends Phaser.Scene {
     this.car.terrain = terrain;
     this.car.water = water;
     this.trams = new TramTraffic(this, mapData, NPC_TRAM_LINES);
-    this.car.obstacleAt = (x, y) => this.trams.solidAt(x, y);
+    this.car.obstacleAt = (x, y) => this.trams.solidAt(x, y) || this.traffic.solidAt(x, y);
     this.crowd = new Crowd(this, this.track, mapData, this.trams);
     this.cyclists = new CyclistTraffic(this, mapData, this.crowd, this.trams, this.track);
+    this.traffic = new CarTraffic(this, mapData, this.crowd, this.trams, this.track, this.cyclists);
+    this.cyclists.cars = this.traffic;
     this.controls = new Controls(this);
 
     for (let i = 0; i < SKID_POOL; i++)
@@ -347,6 +351,7 @@ export class RaceScene extends Phaser.Scene {
       car.vx *= 0.8;
       car.vy *= 0.8;
     }
+    this.traffic.update(delta, view, hazard, night);
     this.track.updateChunks(this.cameras.main.worldView);
     this.track.updateSignals(time);
 
@@ -362,7 +367,7 @@ export class RaceScene extends Phaser.Scene {
 
     // Lamp posts draw over the car when it's behind (north of) them, under it otherwise.
     for (const pole of this.track.poleSprites) pole.setDepth(pole.y > car.y ? 11 : 9.5);
-    this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights);
+    this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights, this.traffic.lights);
 
     if (car.spec.wake) {
       if (Math.abs(car.forwardSpeed) > WAKE_SPEED && !car.underBridge) this.dropWake();

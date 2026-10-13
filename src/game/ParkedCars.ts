@@ -27,7 +27,7 @@ interface Parked {
   paint: number;
 }
 
-const paintKey = (i: number) => `parked-car-${i}`;
+export const paintKey = (i: number) => `parked-car-${i}`;
 
 /** Cheap deterministic hash of two numbers, 0–1. */
 function noise(x: number, y: number, salt = 0) {
@@ -106,7 +106,7 @@ export class ParkedCars {
   }
 
   /** Recolours the hatchback sprite once per paint job into textures of their own. */
-  private static ensureTextures(scene: Phaser.Scene) {
+  static ensureTextures(scene: Phaser.Scene) {
     if (scene.textures.exists(paintKey(0))) return;
     const src = scene.textures.get('car').getSourceImage() as HTMLImageElement;
     const from: number[] = [PALETTE.carBody, PALETTE.carDark];

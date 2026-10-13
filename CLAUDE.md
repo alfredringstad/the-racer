@@ -154,6 +154,11 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Parked cars (`src/game/ParkedCars.ts`, owned by `TrackMap`, chunk decorator in RaceScene, depth 9.6 + shadow at 9): every `slots` row is read at runtime (no map change). Each lot (a 160 px cell of the map)
   gets its own fill level (`FILL_MIN`..`FILL_MAX`), each stall is taken by position hash, the car picks one of `CAR_PAINTS` (palette.ts; the hatchback sprite recoloured into `parked-car-N` canvas textures
   once) and parks nose-in or nose-out (`NOSE_OUT`) with a little slack in the stall. About 1900 cars. Drawn at 1.2× so they fit the 14 px stalls. Solid for everything as oriented boxes (`solidAt`, via `TrackMap.isSolidAt`).
+- Car traffic (`src/game/CarTraffic.ts`, built in RaceScene after `CyclistTraffic`): NPC hatchbacks (the `parked-car-N` paint textures, 1.2×) on the `streets` network minus pedestrian streets, 10 by day and 4 at night around the camera, spawned
+  off-screen at a random point on a street. Right-hand lane (quarter-width offset on two-way streets, centreline on one-way ones and roundabouts), cruise speed by road class (`CRUISE`), the next segment is chosen when one starts so cars slow for sharp turns
+  (`SHARP_TURN_SPEED`); a one-way dead end despawns the car. Cars stop for the player, trams, cyclists, people on crossings, red lights (`stopSignalAhead`) and each other (aligned cars queue; at a crossing the lower `id` goes first, which cannot
+  deadlock; a car that waited `PATIENCE` s for another drives through it for `GHOST_TIME` s). They honk ('TUUT!') at a player blocking them. `solidAt` makes them solid for the player (`Car.obstacleAt`); `queueAt` makes cyclists queue behind cars going their way
+  (`CyclistTraffic.cars`). Night: `CarLights` (`CarTraffic.lights`) → two beams and tail lights (brighter when braking) in `NightLighting.update`'s last parameter.
 - Road markings (`scripts/lib/markings.ts`): lines, stop lines and turn arrows keep clear of a junction by what the other roads occupy of the
   arm (`reach`: half-width / sin θ, so oblique junctions get more room than square ones; capped for forks), not by the widest road's half-width.
   Dashed lines are then also clipped against every crossing road's carriageway (`clipAtCrossings`, keys of later pieces get `#n`), and a stop

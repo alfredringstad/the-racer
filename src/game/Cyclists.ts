@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { FONT } from './font';
 import { PALETTE } from './palette';
 import { CYCLIST_FRAMES, CYCLISTS } from './people-sheet';
+import type { CarTraffic } from './CarTraffic';
 import type { Crowd, CrowdHazard } from './People';
 import { prop, type TiledMap, type TrackMap } from './TrackMap';
 import type { TramTraffic } from './Trams';
@@ -122,6 +123,8 @@ export class CyclistTraffic {
   private readonly links = new Map<string, Node[]>();
   private seed = 7;
   private filled = false;
+  /** Set by the scene: riders queue behind cars going their way. */
+  cars?: CarTraffic;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -305,6 +308,7 @@ export class CyclistTraffic {
       if (!player.spec.onWater && Math.abs(rx * pc + ry * ps) < player.spec.halfLength + 3 && Math.abs(-rx * ps + ry * pc) < player.spec.halfWidth + 3)
         return { d, player: true };
       if (this.trams?.solidAt(x, y, 3)) return { d, player: false };
+      if (this.cars?.queueAt(x, y, c.heading, 4)) return { d, player: false };
       // Queue behind riders going the same way; riders crossing our path just weave past
       // (waiting for each other at junctions would deadlock).
       const rider = this.riders.find((o) => o !== c && Math.cos(o.heading - c.heading) > 0.5 && Math.hypot(o.x - x, o.y - y) < 5);
