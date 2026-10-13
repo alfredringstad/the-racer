@@ -77,7 +77,7 @@ const ROAD_WIDTH_M: Record<string, number> = {
   unclassified: 9,
   living_street: 9,
   pedestrian: 9,
-  /** Only `service=parking_aisle` ways (see `isDrawnRoad`); other service ways (driveways, alleys) aren't drawn. */
+  /** Every `service` way (parking aisles, driveways, alleys, yard lanes), 2 tiles; see `isDrawnRoad` and `buriedService` for the ones left out. */
   service: 4.5,
 };
 const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
@@ -391,9 +391,9 @@ async function loadExtras(cache: Cache, refresh: boolean): Promise<OverpassRespo
 // ---------------------------------------------------------------------------
 
 type Ground = 'paving' | 'grass' | 'water' | 'building' | 'asphalt' | 'cobble' | 'platform';
-/** A way whose highway class gets a carriageway: the classes in `ROAD_WIDTH`, but of `service` ways only the parking aisles (transit streets are remapped to residential first). */
+/** A way whose highway class gets a carriageway: the classes in `ROAD_WIDTH`, but not an indoor `service` way (transit streets are remapped to residential first). */
 const isDrawnRoad = (highway: string | undefined, tags?: Record<string, string>) =>
-  !!highway && highway in ROAD_WIDTH && (highway !== 'service' || tags?.service === 'parking_aisle');
+  !!highway && highway in ROAD_WIDTH && (highway !== 'service' || tags?.indoor === undefined);
 /** Tram/bus-only streets are highway=service but are real streets in the city centre. */
 const isTransitStreet = (w: OsmElement) =>
   w.tags?.highway === 'service' && (!!w.tags.embedded_rails || ['yes', 'designated'].includes(w.tags.bus ?? '') || w.tags.psv === 'designated');
@@ -489,7 +489,9 @@ const LANE_ALONGSIDE_SIN = 0.5;
 const RAISED_STEP_TILES = 0.5;
 const RAISED_MIN_PX = 12;
 const RAISED_GAP_PX = 24;
-const RAISED_REACH_PX = 96;
+const RAISED_REACH_PX = 192;
+/** A path that ends inside a carriageway (at a node on a street) is trimmed back toward the kerb by at most this much. */
+const RAISED_TRIM_PX = 48;
 const RAISED_OVERLAP_PX = 4;
 const RAISED_WIDTH_TILES = 1.5;
 type RoadTarget = { way: OsmWay; line: Vec[]; half: number };
@@ -519,6 +521,7 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
   const inRoad = samples.map(([x, y]) => !!carriagewayAt(targets, [x, y], undefined));
   const maxGap = Math.floor(RAISED_GAP_PX / stepPx);
   const reach = Math.ceil(RAISED_REACH_PX / stepPx);
+  const trim = Math.ceil(RAISED_TRIM_PX / stepPx);
   const runs: [number, number][] = [];
   for (let i = 0; i < samples.length; ) {
     if (!core[i]) { i++; continue; }
@@ -541,6 +544,9 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
   const out: [number, number][] = [];
   for (const [a, b] of runs) {
     const run: [number, number] = [inRoad[a - 1] ? extend(a, -1) : a, inRoad[b + 1] ? extend(b, 1) : b];
+    // The path itself ends here, inside the carriageway of the street it joins: stop at the kerb instead of in the middle of the road.
+    for (let n = 0; n < trim && run[0] === 0 && inRoad[run[0]] && run[1] - run[0] > 2; n++) run[0]++;
+    for (let n = 0; n < trim && run[1] === samples.length - 1 && inRoad[run[1]] && run[1] - run[0] > 2; n++) run[1]--;
     const last = out[out.length - 1];
     if (last && run[0] <= last[1]) last[1] = Math.max(last[1], run[1]);
     else out.push(run);
@@ -928,12 +934,27 @@ function buildMap(cache: Cache) {
     return b.dormers && horiz && before < total - 1 && hash(c, r, 71) < 0.4 ? 'dormer' : 'dark';
   };
 
+  // A `service` way that mostly lies inside a building or a car park (not a parking aisle: those are meant to) would carve into it, so it is left out.
+  const buriedService = new Set<number>();
+  {
+    const covers = els
+      .filter((e): e is OsmWay => e.type === 'way' && !!e.geometry?.length && (!!tag(e, 'building') || tag(e, 'amenity') === 'parking'))
+      .map((e) => e.geometry.map(toTile));
+    for (const w of els) {
+      if (w.type !== 'way' || tag(w, 'highway') !== 'service' || tag(w, 'service') === 'parking_aisle' || !w.geometry || w.geometry.length < 2) continue;
+      const pts = w.geometry.map(toTile);
+      const mids = pts.slice(1).map(([x, y], k) => [(x + pts[k][0]) / 2, (y + pts[k][1]) / 2]);
+      if (mids.filter(([x, y]) => covers.some((poly) => pointInPolygon(x, y, poly))).length > mids.length / 2) buriedService.add(w.id);
+    }
+    console.log(`Service ways left out (inside buildings or car parks): ${buriedService.size}`);
+  }
+
   // Roads: wide first, so narrower streets that share tiles keep their own surface.
   const roads = els
     .filter((e): e is OsmWay => e.type === 'way')
     .filter((w) => {
       const hw = isTransitStreet(w) ? 'residential' : w.tags?.highway;
-      return isDrawnRoad(hw, w.tags) && w.tags?.area !== 'yes' && !w.tags?.tunnel && w.tags?.covered !== 'yes';
+      return isDrawnRoad(hw, w.tags) && !buriedService.has(w.id) && w.tags?.area !== 'yes' && !w.tags?.tunnel && w.tags?.covered !== 'yes';
     })
     .map((w) => (isTransitStreet(w) ? { ...w, tags: { ...w.tags, highway: 'residential' } } : w))
     .sort((a, b) => roadWidth(b.tags!) - roadWidth(a.tags!));
@@ -942,7 +963,7 @@ function buildMap(cache: Cache) {
   const vectorRoads: VectorRoad[] = [];
   // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
   const waysAtNode = new Map<number, number>();
-  for (const w of els) if (w.type === 'way' && w.tags?.highway && (isDrawnRoad(w.tags.highway, w.tags) || isBikeWay(w) || isTransitStreet(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
+  for (const w of els) if (w.type === 'way' && w.tags?.highway && ((isDrawnRoad(w.tags.highway, w.tags) && !buriedService.has(w.id)) || isBikeWay(w) || isTransitStreet(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
   const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
   // How many drawn ways (streets and bike ways) use each node, for `weldEnds`.
   const drawnAtNode = new Map<number, number>();
