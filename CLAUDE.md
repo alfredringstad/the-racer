@@ -58,7 +58,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `crossesWater` also tests the water outlines (`areaShapes`), so a footbridge over a canal narrower than a tile is a `walkway` deck, not a boardwalk. Level 7 like steps (but also stamps over gravel); `Field.treads` 3 = seam, 4/5 = plank shade.
 - Steps: `highway=steps` ways (~30 on the map) are `steps` shapes in `roadshapes` (`STEPS_M` 2 m or the `width` tag; key `steps:way/ID#n`), over open ground only, like footways but drawn with tread stripes:
   `SurfaceField` gives them level 7 (last in `COVER`, but they stamp only over open ground and footways, never over roads, lanes or gravel) and fills `Field.treads` (riser line / lit nosing every 3 px along the flight from its first
-  end); `VectorOverlay` paints them with a dark rim. Paving surface for physics; left out of marking clipping and validation. Steps on a bridge over water are not drawn (the walkway decks cover that).
+  end); `VectorOverlay` paints them with a dark rim. Paving surface for physics; left out of marking clipping and validation. Steps on a bridge over water are drawn as `bridge` decks with treads over the water.
 - Bike lanes: `highway=cycleway` ways, `path`/`footway` with `bicycle=designated`, and plain paved `highway=path` ways (`isBikeWay` in
   fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) are vector lanes (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`),
   drawn by the game from their centreline (see `VectorOverlay`/`SurfaceField` below), flush with roads, tinted (`PALETTE.bikeLane`), surface

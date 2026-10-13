@@ -1591,10 +1591,10 @@ function buildMap(cache: Cache) {
     console.log(`Boardwalks: ${vectorRoads.filter((r) => r.kind === 'boardwalk').length} plank decks`);
   }
 
-  // Steps (highway=steps): a flight of stairs is a short strip with treads across it (kind `steps`), over open ground only. Steps on a bridge over water are part of the walkway decks below.
+  // Steps (highway=steps): a flight of stairs is a short strip with treads across it (kind `steps`), over open ground only. Steps on a bridge over water are decks (`bridge`) drawn over the water with treads.
   const stepWays = els.filter(
     (w): w is OsmWay =>
-      w.type === 'way' && tag(w, 'highway') === 'steps' && w.geometry?.length >= 2 && (!tag(w, 'bridge') || !crossesWater(w)) && !tag(w, 'tunnel') && !tag(w, 'indoor') &&
+      w.type === 'way' && tag(w, 'highway') === 'steps' && w.geometry?.length >= 2 && !tag(w, 'tunnel') && !tag(w, 'indoor') &&
       !underground(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
   );
   stepWays.forEach((w) => {
@@ -1604,6 +1604,7 @@ function buildMap(cache: Cache) {
     vectorRoads.push({
       flatStart: true,
       flatEnd: true,
+      ...(tag(w, 'bridge') && crossesWater(w) ? { bridge: true } : {}),
       key: `steps:way/${w.id}#${vectorRoads.length}`,
       osm: `way/${w.id}`,
       kind: 'steps',
