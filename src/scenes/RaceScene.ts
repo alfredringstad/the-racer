@@ -26,6 +26,8 @@ import type { DriveInput } from '../game/input';
 
 /** Sound is switched off for now. Set to true to bring GameAudio back, and add "M MUTE" to the help text again. */
 const AUDIO_ENABLED = false;
+/** Terrain hillshade (height shadows) drawn over the map. Off for now; the height data still drives car physics. */
+const HILLSHADE_ENABLED = false;
 
 const SKID_POOL = 600;
 const SKID_SLIP = 22; // px/s of sideways speed before tyres leave marks
@@ -106,7 +108,7 @@ export class RaceScene extends Phaser.Scene {
       heightData && heightData.width === this.track.width && heightData.height === this.track.height
         ? new Terrain(heightData, this.bridgeMask(mapData), this.waterMask())
         : undefined;
-    if (terrain)
+    if (terrain && HILLSHADE_ENABLED)
       this.track.chunkDecorators.push((key, x, y, w, h) => {
         const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py), (px, py) => this.track.baseSurfaceAt(px, py));
         return shade && { objects: [shade], textures: [key] };
