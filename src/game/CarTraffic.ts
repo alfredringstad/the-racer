@@ -344,6 +344,7 @@ export class CarTraffic {
     if (!this.filled) return;
     for (let n = 0; n < (first ? target : 1) && this.cars.length < target; n++) this.spawn(cx, cy, first ? 40 : offscreen, ACTIVE_RADIUS, player);
 
+    for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) this.collideCars(this.cars[i], this.cars[j]);
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const c = this.cars[i];
       const far = Math.hypot(c.x - cx, c.y - cy) > DESPAWN_RADIUS || (this.cars.length > target + 1 && Math.hypot(c.x - cx, c.y - cy) > offscreen);
@@ -366,6 +367,61 @@ export class CarTraffic {
     for (const [fx, fy] of [[0, 0], [c.model.halfLen, c.model.halfWid], [c.model.halfLen, -c.model.halfWid], [-c.model.halfLen, c.model.halfWid], [-c.model.halfLen, -c.model.halfWid]])
       if (this.track.isSolidAt(c.x + fx * cos - fy * sin, c.y + fx * sin + fy * cos)) return true;
     return false;
+  }
+
+  /** A car starts sliding, and honks if it hasn't just done so. */
+  private knock(c: Vehicle) {
+    if (c.hit) return;
+    c.hit = true;
+    c.braking = true;
+    if (c.honk <= 0) {
+      c.honk = HONK_COOLDOWN;
+      this.say(c, 'TUUT!');
+      this.onHonk?.(c.x, c.y);
+    }
+  }
+
+  private velocityOf(c: Vehicle): Pt {
+    return c.hit ? { x: c.vx, y: c.vy } : { x: Math.cos(c.heading) * c.v, y: Math.sin(c.heading) * c.v };
+  }
+
+  /** Two cars touching when one of them is sliding: push them apart by weight and share the momentum, so a knocked car shoves the one it hits. */
+  private collideCars(a: Vehicle, b: Vehicle) {
+    if (a.dead || b.dead || (!a.hit && !b.hit)) return;
+    if (Math.hypot(a.x - b.x, a.y - b.y) > a.model.halfLen + b.model.halfLen) return;
+    const hit = boxOverlap({ x: a.x, y: a.y, h: a.heading, hl: a.model.halfLen, hw: a.model.halfWid }, { x: b.x, y: b.y, h: b.heading, hl: b.model.halfLen, hw: b.model.halfWid });
+    if (!hit) return;
+    const { nx, ny, depth } = hit;
+    const ma = a.model.mass;
+    const mb = b.model.mass;
+    // The lighter car gives way more; a car that can't move (wall behind it) stays and the other takes the overlap.
+    for (const [c, k, sign] of [[a, mb / (ma + mb), -1], [b, ma / (ma + mb), 1]] as const) {
+      const ox = c.x;
+      const oy = c.y;
+      c.x += nx * depth * k * sign;
+      c.y += ny * depth * k * sign;
+      if (this.blocked(c)) {
+        c.x = ox;
+        c.y = oy;
+      }
+    }
+    const va = this.velocityOf(a);
+    const vb = this.velocityOf(b);
+    const rel = (vb.x - va.x) * nx + (vb.y - va.y) * ny;
+    if (rel >= 0) return;
+    const j = (-(1 + RESTITUTION) * rel) / (1 / ma + 1 / mb);
+    // Each car is knocked unless it was only brushed (and wasn't sliding already).
+    for (const [c, v, m, sign, other] of [[a, va, ma, -1, b], [b, vb, mb, 1, a]] as const) {
+      if (!c.hit && -rel < GENTLE_HIT) continue;
+      this.knock(c);
+      c.vx = v.x + (sign * j * nx) / m;
+      c.vy = v.y + (sign * j * ny) / m;
+      const rx = (other.x - c.x) * 0.5;
+      const ry = (other.y - c.y) * 0.5;
+      // Torque of the force on c at the contact point (the force on a is -j·n, on b +j·n).
+      c.w = Phaser.Math.Clamp(c.w + ((rx * sign * j * ny - ry * sign * j * nx) * SPIN_GAIN) / m, -MAX_SPIN, MAX_SPIN);
+      c.rest = 0;
+    }
   }
 
   /** The player's vehicle against a car: push the car out of the way, and when it was hit hard enough share the momentum (the car is knocked). */
@@ -391,13 +447,7 @@ export class CarTraffic {
     if (rel >= 0 || (rel > -GENTLE_HIT && !c.hit)) return;
     const mass = MASS[p.spec.id ?? 'car'] ?? 1;
     const j = (-(1 + RESTITUTION) * rel) / (1 / mass + 1 / c.model.mass);
-    if (!c.hit) {
-      c.hit = true;
-      c.braking = true;
-      c.honk = HONK_COOLDOWN;
-      this.say(c, 'TUUT!');
-      this.onHonk?.(c.x, c.y);
-    }
+    this.knock(c);
     c.vx = cvx + (j * nx) / c.model.mass;
     c.vy = cvy + (j * ny) / c.model.mass;
     p.vx -= (j * nx) / mass;
