@@ -168,10 +168,12 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   the car is `hit` (slides with `vx/vy`, spins `w`, bounces off anything `isSolidAt`, honks), the player loses speed and gets `car.impact` for the shake. A sliding car also hits other cars (`collideCars`: separated by weight, momentum shared, the car it hits is knocked too unless only brushed, so a shove can pass along a queue). A knocked car blocks other cars; after `REST_TIME` still it `rejoin`s the nearest street (removed if none within
   `REJOIN_REACH`). Parked cars are still static walls. `queueAt` makes cyclists queue behind cars going their way
   (`CyclistTraffic.cars`). Night: `CarLights` (`CarTraffic.lights`) → two beams and tail lights (brighter when braking) in `NightLighting.update`'s last parameter.
-- Road markings (`scripts/lib/markings.ts`): lines, stop lines and turn arrows keep clear of a junction by what the other roads occupy of the
-  arm (`reach`: half-width / sin θ, so oblique junctions get more room than square ones; capped for forks), not by the widest road's half-width.
-  Dashed lines are then also clipped against every crossing road's carriageway (`clipAtCrossings`, keys of later pieces get `#n`), and a stop
-  line is dropped when it would fall inside the box of the junction at the other end of a short stretch.
+- Road markings (`scripts/lib/markings.ts`) are drawn by **rules** over the emitted vector shapes (`roadshapes`, `lanes`), not inferred from OSM tags. The old generator (centre lines, lane dividers, stop lines,
+  give-way teeth, turn arrows, zebras from `highway=crossing` nodes, `mergeZebras`) was removed; new rules go in that file, each with its own `rule` name and a deterministic `key`. `Marking` types and the game's
+  `RoadMarkings` still support all kinds. Parking `slots` come from `scripts/lib/parking.ts`, unchanged. Signs and signals (`signs.ts`, `signals.ts`) are separate and untouched.
+  - `marking.zebra.bike` (`bikeCrossings`): a lane end that stops at a road edge (within `EDGE_SLACK_PX`, heading into it) or a lane that runs across a road gives a *contact*; two contacts on opposite sides of the
+    same road within `MAX_OFFSET_PX` along it become one zebra, square to the road (normal at the midpoint along the centreline), edge to edge, depth 3 m. Only non-bridge asphalt/cobble road shapes; tram decks excluded.
+    Key `zebra:bike:<road key>:<lane keys>@<s>`. About 130 on the map. `snapZebras` (edits.ts) still snaps their ends to the road edge.
 - Validation (`scripts/lib/validate.ts`, run at the end of `buildMap`): checks the emitted road and lane shapes against each other before anything is drawn and writes
   `data/map-conflicts.json` (committed). Rule `ends-apart`: where an end of one way's shape sits on an OSM node another way's shape also uses, it must continue the other
   (ends within 2 px, only checked at plain two-way joints; three or more ways meeting hide the ends under the crossing street) or lie inside its carriageway. Straightening, simplifying

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
 import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, roofTintOf, wallTintOf, facadeRows, roofLookOf, type RoofShape } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
-import { buildMarkings, type Marking } from './lib/markings';
+import { bikeCrossings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
 import { buildSigns, type Sign } from './lib/signs';
 import { applyEdits, encodeCells, parseEditLog, type Edit } from '../src/editor/edits';
@@ -29,7 +29,7 @@ import { simplifyLine } from './lib/simplify';
 import { ShapeIndex } from '../src/game/ShapeIndex';
 import { fillRings, Grid, samplePolyline, samplePolylineWithDir, strokeLine } from './lib/raster';
 import { Img } from './lib/png';
-import { lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, roadPixel as tileRoadPixel, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, slopeId, type RoofSlope, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, isRoofPart, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
+import { lindenId, LINDEN_VARIANTS, diagRoadId, E, N, S, T, TILE_COUNT, TILE_SIZE, TILESET_COLUMNS, TILESET_ROWS, W, lowerWallId, midWallId, slopeId, type RoofSlope, roofDetailId, roofId, surfaceOfTileId, isBikeLaneId, tileName, upperWallId, BUILDING_STYLES, FACADES, buildingTile, isRoofPart, MAX_FACADE_ROWS, ROOF_TINTS, WALL_TINTS, libId, type BuildingStyle, type Facade } from '../src/game/tiles';
 import { PALETTE, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
 
 // ---------------------------------------------------------------------------
@@ -2301,12 +2301,12 @@ function buildMap(cache: Cache) {
     return [...groups.values()];
   })();
   const squareIndex = new ShapeIndex([], [], squareAreas);
-  const vectorRoadIndex = new ShapeIndex(vectorRoads.filter((v) => v.kind !== 'walkway' && v.kind !== 'footway').map((v) => ({ kind: v.kind, half: v.widthPx / 2, flatStart: v.flatStart, flatEnd: v.flatEnd, startNormal: v.startNormal && { x: v.startNormal[0], y: v.startNormal[1] }, endNormal: v.endNormal && { x: v.endNormal[0], y: v.endNormal[1] }, points: v.points.map(([x, y]) => ({ x, y })) })), [], squareAreas);
-  const roadPixel = (x: number, y: number) =>
-    tileRoadPixel((c, r) => (c < 0 || r < 0 || c >= cols || r >= rows ? undefined : groundIds[r * cols + c]), x, y) || vectorRoadIndex.contains(x, y);
-  const markings = buildMarkings(markingRoads, specialNodes, METRES_PER_TILE / TILE_SIZE, roadPixel).filter((mk) =>
-    mk.kind === 'arrow' ? inside(mk) : mk.points.some(inside),
-  );
+  // Markings are drawn by rules over the emitted shapes (see scripts/lib/markings.ts).
+  const markings: Marking[] = bikeCrossings(
+    lanes,
+    vectorRoads.filter((v) => (v.kind === 'asphalt' || v.kind === 'cobble') && v.highway !== 'tram' && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx })),
+    METRES_PER_TILE / TILE_SIZE,
+  ).filter((mk) => mk.kind === 'arrow' ? inside(mk) : mk.points.some(inside));
   // Parking stalls: on plain asphalt tiles of the lot that no road, bike lane or decor covers. Surface car parks get them
   // by default; the editor's yes/no decisions (layer `parking`, op `set`, `slots`) override that for any lot or asphalt square.
   const decisions = new Map<string, boolean>();
