@@ -7,6 +7,8 @@ export interface ShapeSource {
   /** Half the stroke width, px. */
   half: number;
   bridge?: boolean;
+  /** A bike lane drawn on top of the road it lies in (squeezed against a building). */
+  raised?: boolean;
   flatStart?: boolean;
   flatEnd?: boolean;
   /** Outward normals of the flat ends where they are not square to the stroke. */
@@ -25,6 +27,8 @@ export interface Segment {
   kind: string;
   /** An oblique bridge: its deck is drawn over water. */
   bridge?: boolean;
+  /** Drawn over the roads it lies in, not under them. */
+  raised?: boolean;
   /** Half-planes cutting the stroke square at a flat end: points with (p - (x, y)) · (nx, ny) > 0 are outside. */
   clips?: { x: number; y: number; nx: number; ny: number }[];
 }
@@ -141,6 +145,7 @@ export class ShapeIndex {
         const seg: Segment = { ax: sh.points[i - 1].x, ay: sh.points[i - 1].y, bx: sh.points[i].x, by: sh.points[i].y, half: sh.half, kind: sh.kind };
         if (clips.length) seg.clips = clips;
         if (sh.bridge) seg.bridge = true;
+        if (sh.raised) seg.raised = true;
         const id = this.segments.push(seg) - 1;
         for (let cy = Math.floor((Math.min(seg.ay, seg.by) - seg.half) / CELL); cy <= Math.floor((Math.max(seg.ay, seg.by) + seg.half) / CELL); cy++)
           for (let cx = Math.floor((Math.min(seg.ax, seg.bx) - seg.half) / CELL); cx <= Math.floor((Math.max(seg.ax, seg.bx) + seg.half) / CELL); cx++) {
@@ -255,6 +260,7 @@ export function shapesOfMap(map: { layers: { name: string; objects?: { x: number
         half: ((prop('widthPx') as number | undefined) ?? 32) / 2,
         points: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })),
         bridge: !!prop('bridge'),
+        raised: !!prop('raised'),
         flatStart: !!prop('flatStart'),
         flatEnd: !!prop('flatEnd'),
         startNormal: prop('startNx') !== undefined ? { x: prop('startNx') as number, y: prop('startNy') as number } : undefined,

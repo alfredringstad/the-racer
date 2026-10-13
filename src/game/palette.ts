@@ -21,6 +21,9 @@ export const PALETTE = {
   cobbleDark: 0x77746d,
   cobbleLight: 0xb8b4aa,
 
+  footway: 0xc9b390, // small setts of paved footways, warmer and darker than the paving
+  footwayDark: 0x8f7d62,
+  footwayLight: 0xd9c6a4,
   paving: 0xe2d8bf,
   pavingDark: 0xcabfa4,
 

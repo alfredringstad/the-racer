@@ -117,12 +117,12 @@ const GRAVEL_PATH_M = 3;
 const GRAVEL_MIN_TILES = 1.25;
 const GRAVEL_MAX_TILES = 3;
 /** Paved footways (sidewalks, park and courtyard paths): a paving strip this wide (m, or the `width` tag) over open ground. */
-const FOOTWAY_M = 1.2;
+const FOOTWAY_M = 2;
 /** Flights of steps: width (m) when OSM gives none. */
 const STEPS_M = 2;
 /** A boardwalk end snaps to the end of a path it joins when within this many px. */
 const BOARDWALK_SNAP_PX = 12;
-const FOOTWAY_MIN_TILES = 0.5;
+const FOOTWAY_MIN_TILES = 0.75;
 const FOOTWAY_MAX_TILES = 3;
 /** Pedestrian refuges (`crossing:island=yes`): two pieces in the middle of the road, one either side of the crossing's gap; px. */
 const REFUGE_GAP_HALF_PX = 13;

@@ -49,8 +49,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   of `GRAVEL_PATH_M` (3 m, or the `width` tag) in the same layer, over open ground only, changing nothing in `ground`. `gravel` is a `Surface` (SURFACES: low grip, rumble; per-vehicle overrides in vehicles.ts),
   cover level 2 in SurfaceField's COVER (above walkway, below lane/cobble/asphalt; not part of the junction closing), texture `T.GRAVEL` (tile 15) with a darker pebble rim instead of a curb in
   VectorOverlay. Tiles under a gravel shape stay paving/grass (`TrackMap.vectorSurface` ignores gravel), so the pixel field decides. Zebra clipping ignores it. Only ~60 shapes exist, almost all park paths.
-- Paved footways: `highway=footway|path` ways that aren't bike ways, unpaved, bridges, tunnels, crossings or private (~275 on the map) are `footway` shapes in `roadshapes` (`FOOTWAY_M` 1.2 m, or the `width` tag),
-  paving strips over open ground only (cover level between walkway and gravel, paving surface, no curb, a faint darker rim in VectorOverlay), so a path across grass shows and over paving is invisible.
+- Paved footways: `highway=footway|path` ways that aren't bike ways, unpaved, bridges, tunnels, crossings or private (~275 on the map) are `footway` shapes in `roadshapes` (`FOOTWAY_M` 2 m, or the `width` tag),
+  strips over open ground only (cover level between walkway and gravel, paving surface for physics but its own look: small warm setts from `footTexel` in VectorOverlay, palette `footway*`, no curb, a darker rim), so a path across grass shows and over paving is invisible.
   Like gravel they change nothing in `ground`, are left out of marking clipping and the validation, and `TrackMap.vectorSurface` ignores them (the pixel field decides).
   A footway/path with `bridge` that crosses no water (`crossesWater` in fetch-map; a footbridge over a ditch or slope, e.g. in Strömparken) is one of these strips too, not a `walkway` deck (decks are only drawn over water),
   except wooden ones (`surface=wood`, not bike ways; `isBoardwalk`): those are `boardwalk` shapes (6 on the map), plank decks across the path with a handrail along each edge. Width = the widest gravel path/footway sharing an end node
@@ -65,7 +65,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `asphalt`. `cycleway=lane` tags on roads are still just the painted dashed marking (`scripts/lib/markings.ts`), not a lane shape.
   A path mapped closer to a street's centreline than the carriageway we draw is wide would be painted over (asphalt wins over lane), so `clearLanesOfRoads` (fetch-map, after `snapLooseEnds`) cuts such stretches into
   12 px steps and moves each point out beside the carriageway. It leaves ends (48 px), nodes shared with other paths, points that would land on a building, water or another carriageway, and paths that cross a street alone;
-  a path pinched between a street and a building (Gamla Rådstugugatan by Trädgårdsgatan) is still covered.
+  A path that is still inside a carriageway afterwards (pinched between a street and a building, e.g. Gamla Rådstugugatan by Trädgårdsgatan) gets a `raised` copy of that stretch in the `lanes` layer (`pinchedRuns`, key
+  `lane:way/ID#n+raisedK`, square-ended, ~76 on the map; not given to markings or validation): `SurfaceField` step 2b stamps it over asphalt/cobble, so the path shows on top of the road.
   `CyclistTraffic` riders (except rebels) ease sideways onto a lane that starts within `LANE_REACH` px of the road edge (probed per frame
   with `TrackMap.bikeLaneAt`) and back to the kerb line when it ends.
 - Tile roads are gone: every road, lane, walkway, bridge and tram deck is a vector shape and the map has no road tiles (`ROAD_*` and `BIKE_LANE*`

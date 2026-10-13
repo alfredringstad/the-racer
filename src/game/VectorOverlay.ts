@@ -76,7 +76,7 @@ export class VectorOverlay {
         const level = v & LEVEL;
         const e = edge[(y + MARGIN) * pw + x + MARGIN];
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
-        const surface = this.texel(level === GRAVEL_LEVEL ? T.GRAVEL : BASES[level - 1]! + 15, (x0 + x) & 15, (y0 + y) & 15);
+        const surface = level === FOOTWAY_LEVEL ? footTexel(x0 + x, y0 + y) : this.texel(level === GRAVEL_LEVEL ? T.GRAVEL : BASES[level - 1]! + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
         if (level === COBBLE_LEVEL) {
           const t = tarmacEdge[(y + MARGIN) * pw + x + MARGIN];
@@ -103,7 +103,7 @@ export class VectorOverlay {
           drawn++;
           continue;
         }
-        data[y * w + x] = level === FOOTWAY_LEVEL ? (band === 1 ? mix(surface, INK, 0.18) : surface) : band > CURB_DEPTH || (level === 1 && !rail) ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
+        data[y * w + x] = level === FOOTWAY_LEVEL ? (band === 1 ? mix(surface, INK, 0.3) : surface) : band > CURB_DEPTH || (level === 1 && !rail) ? surface : band === CURB_DEPTH ? mix(edgeProfile[band - 1], surface, 0.6) : edgeProfile[band - 1];
         drawn++;
       }
     if (!drawn) return undefined;
@@ -126,6 +126,16 @@ const PLANK_B = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.18);
 const WOOD_SEAM = mix(abgr(PALETTE.woodDark), INK, 0.35);
 const WOOD_RAIL = mix(abgr(PALETTE.woodDark), INK, 0.2);
 const WOOD_RAIL_LIT = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.5);
+/** Footway surface: small 4 px setts in running bond, each a touch lighter or darker, with dark joints, so it reads apart from the paving's big slabs. */
+const FOOT = [abgr(PALETTE.footway), abgr(PALETTE.footwayLight), abgr(PALETTE.footwayDark)];
+const FOOT_JOINT = mix(abgr(PALETTE.footwayDark), INK, 0.25);
+function footTexel(x: number, y: number) {
+  const row = y >> 2;
+  const u = x + (row & 1) * 2;
+  if ((y & 3) === 3 || (u & 3) === 3) return FOOT_JOINT;
+  const h = Math.imul((u >> 2) * 73856093 ^ row * 19349663, 0x9e3779b1) >>> 29;
+  return h === 0 ? FOOT[1] : h === 1 ? mix(FOOT[0], FOOT[2], 0.35) : FOOT[0];
+}
 /** Bridge railing bands, outermost first. */
 const RAIL = [abgr(PALETTE.railDark), abgr(PALETTE.ink), abgr(PALETTE.shadow)];
 

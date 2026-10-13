@@ -171,6 +171,22 @@ export class SurfaceFields {
         }
     }
 
+    // 2b. A bike lane squeezed against a building lies inside the carriageway: it is drawn over the road there.
+    const laneLevel = COVER.findIndex((c) => c.kind === 'lane') + 1;
+    for (const i of ids) {
+      const s = this.shapes.segments[i];
+      if (!s.raised) continue;
+      const px0 = Math.max(x0 - pm, Math.floor(Math.min(s.ax, s.bx) - s.half));
+      const px1 = Math.min(x0 + w + pm - 1, Math.ceil(Math.max(s.ax, s.bx) + s.half));
+      const py0 = Math.max(y0 - pm, Math.floor(Math.min(s.ay, s.by) - s.half));
+      const py1 = Math.min(y0 + h + pm - 1, Math.ceil(Math.max(s.ay, s.by) + s.half));
+      for (let py = py0; py <= py1; py++)
+        for (let px = px0; px <= px1; px++) {
+          const ci = (py - y0 + pm) * pw + px - x0 + pm;
+          if ((cover[ci] === 5 || cover[ci] === 6) && segmentDist(s, px + 0.5, py + 0.5) <= s.half) cover[ci] = laneLevel;
+        }
+    }
+
     // 3. A street's footprint over water next to a deck (the wedge where the street's clipped end and the deck's meet) joins the deck.
     for (let pass = 0; pass < 8; pass++) {
       const grow: number[] = [];
