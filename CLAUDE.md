@@ -117,7 +117,6 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 - Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
   generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
   variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.
-- Blocked ground: `BLOCKED_STRIPS` in `scripts/fetch-map.ts` lists places with no OSM data that nothing may enter (the garage ramp by Dalsgatan, flag 31, is parked: the list is empty because a low building there looked bad): the paving tiles connected to a lat/lon seed (within `rows` rows) become a low industrial-roof building.
 - Statues: not in OSM. `STATUE_SQUARES` in `scripts/fetch-map.ts` lists named squares that get a solid `T.STATUE` decor tile on the open cobble/paving tile nearest their centre (currently Moa Martinssons Plats).
 - Trams: `railway=tram` ways go into the `tram` object layer as polylines (props `lines`, `service`, `bridge`,
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a
@@ -220,11 +219,8 @@ zebra clipping (`RoadMarkings`), `snapZebra` and the generator's marking clippin
 (it stops flush against the road). This is the pattern for other oblique features: emit geometry, rasterise at pixel resolution in the game.
 Pedestrian refuges (`crossing:island=yes` on a drawn road): two blunt paving islands in the middle of the carriageway, one either side of the crossing's gap (`REFUGE_*` constants in fetch-map; key `island:node/ID#a|b`, rule `crossing.island`),
 in the same `islands` layer. Skipped on bridges, narrow roads, junctions (shortened near them), beside tram rails, outside the map, and over roads drawn from tiles (the overlay only carves vector roads). They are solid for everything (`TrackMap.isSolidAt` asks `inIsland`, so the gap at the zebra is the way through) and paving for `surfaceAt`.
-Splitter islands (parked: `SPLITTER_ISLANDS_ENABLED` is false in fetch-map because arms close together gave duplicate islands; the layer is empty, the game side stays) (layer `islands`, rule `road.island`, keys `island:way/ID#n`): every road that ends on a *closed* roundabout ring
-(`junction=circular|roundabout` ways forming a loop) gets a pointed paving polygon in the middle of its arm just outside the ring
-(`ISLAND_*` constants in fetch-map; arms of one street within `ISLAND_MERGE_PX`, e.g. the two legs of a split one-way street, share one).
-The overlay carves them out of the road coverage after the gap closing (so the curb runs along them), `ShapeIndex.inIsland` makes them
-paving for physics, and markings are not painted on them.
+Road islands (layer `islands`, rule `road.island`/`crossing.island`): the overlay carves them out of the road coverage after the gap closing (so the curb runs along them), `ShapeIndex.inIsland` makes them
+paving for physics, and markings are not painted on them. The generator no longer makes roundabout splitter islands (removed; they gave duplicates where arms sit close together, see git history).
 
 `TramNetwork` draws rails per chunk into a CanvasTexture with Bresenham lines (offset ±gauge/2 from the
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene

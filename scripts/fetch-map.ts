@@ -111,13 +111,6 @@ const isBikeWay = (w: OsmElement) => {
 };
 /** Separate cycleways (highway=cycleway) are laid as bike lanes at least this wide (tiles); a mapped `width` can make them wider. */
 const BIKE_LANE_MIN_TILES = 2;
-/** Splitter islands are parked (duplicates where arms of one junction sit close together); flip to bring them back. */
-const SPLITTER_ISLANDS_ENABLED = false;
-/** Splitter islands in roundabout approaches (px): arms of one street within `ISLAND_MERGE_PX` of each other share an island; it starts `ISLAND_GAP_PX` outside the ring's edge. */
-const ISLAND_MERGE_PX = 100;
-const ISLAND_GAP_PX = 2;
-const ISLAND_LENGTH_PX = 52;
-const ISLAND_WIDTH_PX = 16;
 /** Unpaved paths: width (m) when OSM gives none, and the tile range it is clamped to. */
 const GRAVEL_PATH_M = 3;
 const GRAVEL_MIN_TILES = 1.25;
@@ -234,14 +227,6 @@ function pointInPolygon(x: number, y: number, poly: Vec[]): boolean {
 
 /** Named squares that get a statue in the middle (there is no OSM data for these). */
 const STATUE_SQUARES = ['Moa Martinssons Plats'];
-
-/**
- * Ground nothing may enter: the paved strip between two arms of the canal by Dalsgatan is the ramp down to an underground garage (flag 31;
- * not in OSM). The paving tiles connected to `at`, within `rows` tile rows of it, become a low flat-roofed building, so it is obvious nothing can enter.
- */
-const BLOCKED_STRIPS: { at: LatLon; rows: number; why: string }[] = [
-  // Parked (flag 31 stays open): the garage ramp strip as a low building looked bad. { at: { lat: 58.5871411, lon: 16.1847331 }, rows: 8, why: 'garage ramp' },
-];
 
 /** OSM way of the Rådhuset (town hall); Gull-Olle stands on its roof. */
 const RADHUSET_WAY = 285809156;
@@ -920,8 +905,7 @@ function buildMap(cache: Cache) {
     }
   }
 
-  // Splitter islands: every road that ends on a roundabout ring gets a pointed island in the middle of its arm, just outside the
-  // ring. Arms of one street that reach the ring close together (the two legs of a split one-way street) share one island.
+  // Roundabout centres (people don't walk across the carriageway to the middle); `islands` is filled by the pedestrian refuges below.
   const islands: RoadIsland[] = [];
   const roundabouts: Roundabout[] = [];
   {
@@ -936,8 +920,6 @@ function buildMap(cache: Cache) {
     for (const ws of wayAtEnd.values()) for (const w of ws) parent.set(find(w), find(ws[0]));
     const closed = (root: OsmWay) =>
       ringWays.filter((w) => find(w) === root).every((w) => [w.nodes![0], w.nodes![w.nodes!.length - 1]].every((n) => (wayAtEnd.get(n) ?? []).length + (w.nodes![0] === w.nodes![w.nodes!.length - 1] ? 1 : 0) === 2));
-    const ringHalfAt = new Map<number, number>(); // ring node → half the ring's width, px
-    for (const w of ringWays) if (closed(find(w))) for (const n of w.nodes!) ringHalfAt.set(n, Math.max(ringHalfAt.get(n) ?? 0, (roadWidth(w.tags!) * TILE_SIZE) / 2));
     // Walkable-free middle of every closed ring: people don't stroll across the carriageway to the centre.
     const roots = [...new Set(ringWays.map(find))].filter(closed);
     for (const root of roots) {
@@ -950,40 +932,6 @@ function buildMap(cache: Cache) {
       if (inner >= 3) roundabouts.push({ key: `roundabout:way/${ws[0].id}`, x: Math.round(cx * TILE_SIZE * 10) / 10, y: Math.round(cy * TILE_SIZE * 10) / 10, r: Math.round(inner * 10) / 10 });
     }
     console.log(`Roundabout centres: ${roundabouts.length}`);
-    interface Arm { name: string; at: Vec; dir: Vec; ring: number; osm: string; half: number }
-    const arms: Arm[] = [];
-    for (const w of roads) {
-      if (isRing(w) || !w.nodes || w.nodes.length !== w.geometry.length || w.tags!.bridge) continue;
-      const line = straightRoad.get(w)!;
-      for (const [node, a, b] of [[w.nodes[0], line[0], line[1]], [w.nodes[w.nodes.length - 1], line[line.length - 1], line[line.length - 2]]] as [number, Vec, Vec][]) {
-        const ring = ringHalfAt.get(node);
-        if (ring === undefined || !b) continue;
-        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        arms.push({ name: w.tags!.name ?? '', at: [a[0] * TILE_SIZE, a[1] * TILE_SIZE], dir: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], ring, osm: `way/${w.id}`, half: (roadWidth(w.tags!) * TILE_SIZE) / 2 });
-      }
-    }
-    const used = new Set<Arm>();
-    for (const arm of SPLITTER_ISLANDS_ENABLED ? arms : []) {
-      if (used.has(arm)) continue;
-      const group = arms.filter((o) => !used.has(o) && o.name === arm.name && Math.hypot(o.at[0] - arm.at[0], o.at[1] - arm.at[1]) < ISLAND_MERGE_PX && o.dir[0] * arm.dir[0] + o.dir[1] * arm.dir[1] > 0.5);
-      group.forEach((o) => used.add(o));
-      const n = group.length;
-      const at: Vec = [group.reduce((a, o) => a + o.at[0], 0) / n, group.reduce((a, o) => a + o.at[1], 0) / n];
-      let dx = group.reduce((a, o) => a + o.dir[0], 0);
-      let dy = group.reduce((a, o) => a + o.dir[1], 0);
-      const dl = Math.hypot(dx, dy) || 1;
-      [dx, dy] = [dx / dl, dy / dl];
-      const start = Math.max(...group.map((o) => o.ring)) + ISLAND_GAP_PX; // just outside the ring carriageway
-      const half = ISLAND_WIDTH_PX / 2;
-      // Teardrop: flat base facing the ring, widest near it, pointed tip away from it.
-      const local: Vec[] = [[0, -half], [ISLAND_LENGTH_PX * 0.2, -half], [ISLAND_LENGTH_PX, 0], [ISLAND_LENGTH_PX * 0.2, half], [0, half]];
-      islands.push({
-        key: `island:${arm.osm}#${islands.length}`,
-        osm: group.map((o) => o.osm).join(' '),
-        points: local.map(([u, v]) => [Math.round((at[0] + dx * (start + u) - dy * v) * 10) / 10, Math.round((at[1] + dy * (start + u) + dx * v) * 10) / 10] as Vec),
-      });
-    }
-    console.log(`Splitter islands: ${islands.length}`);
   }
 
   // Pedestrian refuges: every `crossing:island=yes` node on a road gets a pair of islands in the middle of the carriageway, either side of the
@@ -1698,27 +1646,6 @@ function buildMap(cache: Cache) {
     return libId('ROOF_RIB');
   };
 
-  // Blocked strips (garage ramps): solid slabs.
-  const slab = new Grid<boolean>(cols, rows, false);
-  for (const strip of BLOCKED_STRIPS) {
-    const [sx, sy] = toTile(strip.at);
-    const c0 = Math.floor(sx);
-    const r0 = Math.floor(sy);
-    if (ground.get(c0, r0) !== 'paving') {
-      console.warn(`Blocked strip (${strip.why}): no paving at the seed`);
-      continue;
-    }
-    const todo: Vec[] = [[c0, r0]];
-    slab.set(c0, r0, true);
-    while (todo.length) {
-      const [c, r] = todo.pop()!;
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
-        if (Math.abs(r + dr - r0) <= strip.rows && ground.get(c + dc, r + dr) === 'paving' && !slab.get(c + dc, r + dr)) {
-          slab.set(c + dc, r + dr, true);
-          todo.push([c + dc, r + dr]);
-        }
-    }
-  }
   const groundIds = new Array<number>(cols * rows);
   const decorIds = new Array<number>(cols * rows).fill(-1);
   for (let r = 0; r < rows; r++)
@@ -1736,8 +1663,6 @@ function buildMap(cache: Cache) {
         id =
           diagRoadId(mask, g === 'asphalt', (dc, dr) => ground.get(c + dc, r + dr) === 'water') ??
           (g === 'asphalt' ? T.ROAD_ASPHALT : T.ROAD_COBBLE) + mask;
-      } else if (slab.get(c, r)) {
-        id = roofId('industrial'); // a low building: the game draws its south facade
       } else if (g === 'building') {
         // 3/4 view: the southernmost rows of a building are its facade (2 to MAX_FACADE_ROWS, by storeys), the rest roof.
         const owner = buildings[buildingAt.get(c, r)!];
