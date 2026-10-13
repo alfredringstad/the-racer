@@ -118,6 +118,8 @@ export class CarTraffic {
   private seed = 31;
   private nextId = 1;
   private filled = false;
+  /** Set by the scene: called when a car honks, to make the sound. */
+  onHonk?: (x: number, y: number) => void;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -351,6 +353,7 @@ export class CarTraffic {
       if (c.blocked > HONK_AFTER && c.honk <= 0) {
         c.honk = HONK_COOLDOWN;
         this.say(c, 'TUUT!');
+        this.onHonk?.(c.x, c.y);
       }
     } else c.blocked = 0;
     if (ahead.car && c.v < 1) {

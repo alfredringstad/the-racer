@@ -269,6 +269,12 @@ lat/lon, street, surface, vehicle, heading, speed, night, `kind`, `note`, `statu
 `data/flags/<id>.png`. Open flags show as gold pins in the world. To work through them: read the jsonl, view the
 screenshots, fix, then set `status` to `done` (add the commit).
 
+## Audio
+`GameAudio` (src/game/GameAudio.ts, created in RaceScene except in attract mode) is all synthesised on Phaser's own `AudioContext` (`scene.sound.context`), no sound files: an engine voice per vehicle id (`ENGINES`: two
+oscillators through a low-pass, pitch follows speed and throttle; the bike has none), looped-noise road sound by surface label (`ROAD`: cobble rumble, gravel crunch, rail rattle; wobbles with speed), tyre squeal from `car.slip`/handbrake,
+noise thuds for `car.impact` and curb `car.bump`, the tram bell while `trams.bell`, NPC horns (`CarTraffic.onHonk`, quieter with distance to the player) and a faint city bed. M mutes (stored in localStorage `racer-muted`).
+Nothing plays until the context is running (the first key press). Add new sounds as small `tone`/`thud` calls there rather than adding audio files.
+
 ## Gameplay conventions
 - Hand-rolled physics, no Arcade/Matter. In `Car.ts` velocity is split into forward and lateral parts, and the lateral
   part decays by `exp(-grip·dt)`. Speeds are px/s (≈ km/h).
