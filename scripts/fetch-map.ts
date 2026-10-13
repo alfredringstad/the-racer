@@ -212,6 +212,9 @@ const LAMP_MIN_GAP_M = 11;
 const LAMP_CURB_OFFSET_M = 0.9;
 /** Road signs keep at least this far from lamp posts, in metres. */
 const SIGN_LAMP_GAP_M = 1.5;
+/** Resecentrum tram stop: six `natural=tree` nodes in a straight line along the south edge of the platform, between the tram tracks and the car lanes.
+ *  In reality a guard rail stands there, so they are not planted as trees; `barriers` runs a guard rail through them instead. */
+const STOP_RAIL_NODES = [3014684713, 3014684714, 3014684715, 3014684717, 3014684718, 3014684719];
 /** Spacing of trees along natural=tree_row, in metres. */
 const TREE_ROW_SPACING_M = 7;
 
@@ -858,6 +861,54 @@ function buildMap(cache: Cache) {
       });
     }
   }
+  // An asphalt street whose end lies inside the carriageway of a cobbled street it does not share a node with (OSM ends it a few metres past the
+  // cobbled cross street) would stretch asphalt across the cobbles: pull the end back to just inside that street's near edge (a few px, so it still counts as joining it), so the cobbles run through.
+  for (const w of roads) {
+    if (!w.nodes || w.nodes.length !== w.geometry.length || w.tags?.bridge || w.tags?.tunnel) continue;
+    const isCobble = (o: OsmWay) => (o.tags!.surface ? COBBLE_SURFACES.has(o.tags!.surface) : o.tags!.highway === 'pedestrian' || o.tags!.highway === 'living_street');
+    if (isCobble(w)) continue;
+    const line = straightRoad.get(w)!;
+    for (const end of [0, 1] as const) {
+      const k = end ? line.length - 1 : 0;
+      const node = w.nodes[end ? w.nodes.length - 1 : 0];
+      // Not where another asphalt street ends at this node (that is a street carrying on across the cobbles: both ends would have to move).
+      if (roads.some((o) => o !== w && !isCobble(o) && o.nodes && (o.nodes[0] === node || o.nodes[o.nodes.length - 1] === node))) continue;
+      // Cobbled streets that end at this node continue from it; the ones that pass through it (or by it) are what the asphalt must stop short of.
+      const others = roads.filter((o) => o !== w && isCobble(o) && !o.tags!.bridge && o.nodes && o.nodes[0] !== node && o.nodes[o.nodes.length - 1] !== node);
+      const gap = (p: Vec): number => {
+        let worst = Infinity;
+        for (const o of others) {
+          const ol = straightRoad.get(o)!;
+          const half = (roadWidth(o.tags!) * TILE_SIZE) / 2;
+          for (let i = 1; i < ol.length; i++) {
+            const [ax, ay] = ol[i - 1];
+            const [bx, by] = ol[i];
+            const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1e-9;
+            const u = Math.max(0, Math.min(1, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / l2));
+            worst = Math.min(worst, Math.hypot(p[0] - (ax + u * (bx - ax)), p[1] - (ay + u * (by - ay))) * TILE_SIZE - half);
+          }
+        }
+        return worst;
+      };
+      if (gap(line[k]) > -4) continue; // not (clearly) inside a cobbled street
+      // Walk back along the street, dropping points it passes, until the end is outside the cobbled carriageway.
+      const trial = line.map((p) => [...p] as Vec);
+      let moved = 0;
+      while (gap(trial[end ? trial.length - 1 : 0]) <= -4 && moved < 64 && trial.length > 1) {
+        const ei = end ? trial.length - 1 : 0;
+        const ni = end ? ei - 1 : ei + 1;
+        const d = Math.hypot(trial[ni][0] - trial[ei][0], trial[ni][1] - trial[ei][1]) * TILE_SIZE;
+        if (d <= 1.5) {
+          if (trial.length === 2) break;
+          trial.splice(ei, 1);
+        } else {
+          trial[ei] = [trial[ei][0] + (trial[ni][0] - trial[ei][0]) / d, trial[ei][1] + (trial[ni][1] - trial[ei][1]) / d];
+        }
+        moved++;
+      }
+      if (gap(trial[end ? trial.length - 1 : 0]) > -4 && trial.length > 1) line.splice(0, line.length, ...trial);
+    }
+  }
   const roadEnds = new Map<number, Vec>();
   for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const [n, k] of [[w.nodes[0], 0], [w.nodes[w.nodes.length - 1], -1]] as const) roadEnds.set(n, straightRoad.get(w)!.at(k)!);
   const roadKind = (w: OsmWay): 'asphalt' | 'cobble' => {
@@ -1416,7 +1467,7 @@ function buildMap(cache: Cache) {
     }
   };
   for (const el of els) {
-    if (el.type === 'node' && tag(el, 'natural') === 'tree') plant(toTile(el));
+    if (el.type === 'node' && tag(el, 'natural') === 'tree' && !STOP_RAIL_NODES.includes(el.id)) plant(toTile(el));
     if (el.type === 'way' && tag(el, 'natural') === 'tree_row')
       samplePolyline(el.geometry.map(toTile), TREE_ROW_SPACING_M / METRES_PER_TILE).forEach(plant);
   }
@@ -1904,6 +1955,12 @@ function buildMap(cache: Cache) {
         runs.forEach((pts, i) => barriers.push({ key: `barrier:${osm}${runs.length > 1 ? `#${i}` : ''}`, kind, osm, points: pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec) }));
       }
     }
+    // The stop rail: through the nodes in `STOP_RAIL_NODES` (kept even though it lies on the carriageway's paving, it is the divider).
+    const railPts = els
+      .filter((e) => e.type === 'node' && STOP_RAIL_NODES.includes(e.id))
+      .map((e) => toTile(e).map((v) => v * TILE_SIZE) as Vec)
+      .sort((a, b) => a[0] - b[0]);
+    if (railPts.length > 1) barriers.push({ key: `barrier:node/${STOP_RAIL_NODES[0]}`, kind: 'guard_rail', osm: STOP_RAIL_NODES.map((n) => `node/${n}`).join(' '), points: railPts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec) });
     const counts: Record<string, number> = {};
     for (const b of barriers) counts[b.kind] = (counts[b.kind] ?? 0) + 1;
     console.log(`Barriers: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; wholly on road/water/building (dropped): ${JSON.stringify(dropped)}`);

@@ -182,6 +182,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   is moved onto that lane's centreline and cut square (`joined`), so no round cap pokes out.
 - Gentle bends at junctions: where exactly one street of the same kind and width carries on from an end at a 3+ way node (turn under ~45°), both ends are mitred along the bisector (`capAt`), not squared,
   so no wedge shows on the outside of the turn (it was a bump in the Aurorerondellen island).
+- Asphalt into cobbles: an asphalt street end (no other asphalt street ending at that node) that lies inside the carriageway of a cobbled street not ending there is pulled back to just inside its near edge (fetch-map, before `roadEnds`),
+  so the cobbles run through the crossing. `ends-apart` accepts a gap that a third street's carriageway covers (`COVER_MARGIN_PX`).
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 

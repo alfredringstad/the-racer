@@ -29,6 +29,8 @@ export interface Conflict {
 const MAX_JOG_PX = 2;
 /** An end that joins the middle of another shape must lie within its carriageway, less this margin (px). */
 const JOIN_MARGIN_PX = 2;
+/** An end pulled back to a crossing street's edge may sit this far (px) outside its carriageway and still count as covered by it. */
+const COVER_MARGIN_PX = 4;
 /** How far (px) a deck may be extended over water to reach land; further out an end over water is a pier. */
 const PIER_PX = 48;
 /** A loose end this close (px) to another carriageway but not touching it is a gap. */
@@ -101,6 +103,13 @@ export function validateShapes(shapes: CheckShape[], ways: Map<number, OsmWay>, 
           for (const o of byWay.get(other)!) {
             const gap = distToLine(at, o.points);
             const limit = continues ? MAX_JOG_PX : o.widthPx / 2 - JOIN_MARGIN_PX;
+            // An end pulled back to the edge of a third street that crosses between the two (asphalt stopping short of a cobbled cross street) is covered by it.
+            if (gap > limit && continues) {
+              const oEnd = o.points[ends[0] === node ? 0 : o.points.length - 1];
+              const mid: Vec = [(at[0] + oEnd[0]) / 2, (at[1] + oEnd[1]) / 2];
+              const bridged = [...byWay].some(([tid, ts]) => tid !== id && tid !== other && ts.some((t) => [at, mid, oEnd].every((p) => distToLine(p, t.points) <= t.widthPx / 2 + COVER_MARGIN_PX)));
+              if (bridged) continue;
+            }
             if (gap > limit) out.push({ rule: 'ends-apart', how: continues ? 'continues' : 'joins', a: s.key, b: o.key, node, gap: Math.round(gap * 10) / 10, at: [Math.round(at[0]), Math.round(at[1])], bridge: !!(s.bridge || o.bridge) });
           }
         }
