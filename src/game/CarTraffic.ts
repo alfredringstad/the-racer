@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { FONT } from './font';
-import { CAR_PAINTS, PALETTE } from './palette';
-import { ParkedCars, paintKey } from './ParkedCars';
+import { CAR_MODELS, ensureCarTextures, paintKey, pickWeighted, type CarModel } from './npc-cars';
+import { PALETTE } from './palette';
 import type { Crowd, CrowdHazard } from './People';
 import type { CyclistTraffic } from './Cyclists';
 import { prop, type TiledMap, type TrackMap } from './TrackMap';
@@ -35,14 +35,10 @@ const TURN_REACH = 28;
 /** How far ahead (px) a car looks for things to stop for, and for a red light. */
 const LOOKAHEAD = 48;
 const SIGNAL_LOOKAHEAD = 62;
-/** A car stops this many px short of what is ahead (its own nose is ~8 px from its centre). */
-const STOP_GAP = 14;
+/** A car stops this many px short of what is ahead, measured from its nose. */
+const STOP_GAP = 6;
 /** Cars ease onto their lane point at up to this multiple of their speed, which rounds off corners. */
 const STEER = 1.5;
-/** Half the car's length and width (px) as a solid box; same as a parked car's. */
-const HALF_LEN = 7.5;
-const HALF_WID = 5.5;
-const SCALE = 1.2;
 const SPRITE_ANGLE_STEPS = 32;
 /** Seconds a car waits for the player before it honks, and between honks. */
 const HONK_AFTER = 2;
@@ -62,7 +58,7 @@ const WALL_BOUNCE = 0.3;
 /** A knocked car that has been still this many seconds rejoins the street within REJOIN_REACH px. */
 const REST_TIME = 1.2;
 const REJOIN_REACH = 90;
-/** Mass of the player's vehicle relative to an NPC car. */
+/** Mass of the player's vehicle against the hatchback (the NPC cars' masses are in npc-cars.ts). */
 const MASS: Record<string, number> = { car: 1, ev: 1.2, bus: 3, epa: 0.8, scooter: 0.35, bike: 0.25 };
 /** Streets cars don't drive on. */
 const NO_CARS = new Set(['pedestrian', 'footway', 'steps', 'path', 'cycleway']);
@@ -114,6 +110,7 @@ interface Vehicle extends Step {
   heading: number;
   v: number;
   cruise: number;
+  model: CarModel;
   /** Seconds spent waiting for another car; and seconds left of driving through other cars. */
   stuck: number;
   ghost: number;
@@ -137,6 +134,9 @@ export interface CarLights {
   x: number;
   y: number;
   angle: number;
+  /** Half the car's length and width, to put the lamps at its corners. */
+  hl: number;
+  hw: number;
   braking: boolean;
 }
 
@@ -193,7 +193,7 @@ export class CarTraffic {
           }
           this.links.set(`${n.s}:${n.i}`, out);
         }
-    ParkedCars.ensureTextures(scene);
+    ensureCarTextures(scene);
   }
 
   private rand() {
@@ -263,18 +263,19 @@ export class CarTraffic {
       const ow = this.streets[s].oneway;
       const forward = ow === 0 ? this.rand() < 0.5 : ow > 0;
       const step: Step = { s, from: forward ? i : i + 1, to: forward ? i + 1 : i };
-      const c = { ...step, id: this.nextId++, t: this.rand() * this.segLen(step) } as Vehicle;
+      const model = pickWeighted(CAR_MODELS, this.rand());
+      const c = { ...step, id: this.nextId++, t: this.rand() * this.segLen(step), model } as Vehicle;
       const lp = this.lanePoint(c);
       // Not on top of anyone.
-      if (this.cars.some((o) => Math.hypot(o.x - lp.x, o.y - lp.y) < 26) || Math.hypot(player.x - lp.x, player.y - lp.y) < 30) continue;
+      if (this.cars.some((o) => Math.hypot(o.x - lp.x, o.y - lp.y) < 30) || Math.hypot(player.x - lp.x, player.y - lp.y) < 30) continue;
       if (this.track?.isSolidAt(lp.x, lp.y)) continue;
       const [lo, hi] = this.streets[s].cruise;
-      const paint = Math.floor(this.rand() * CAR_PAINTS.length);
+      const paint = model.paints[Math.floor(this.rand() * model.paints.length)];
       c.next = this.choose(c);
       c.x = lp.x;
       c.y = lp.y;
       c.heading = Math.atan2(lp.dy, lp.dx);
-      c.cruise = lo + this.rand() * (hi - lo);
+      c.cruise = (lo + this.rand() * (hi - lo)) * model.speed;
       c.v = c.cruise * 0.7;
       c.stuck = c.ghost = c.blocked = 0;
       c.honk = 0;
@@ -282,8 +283,8 @@ export class CarTraffic {
       c.dead = false;
       c.hit = false;
       c.vx = c.vy = c.w = c.rest = 0;
-      c.shadow = this.scene.add.image(0, 0, paintKey(0)).setScale(SCALE).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9);
-      c.sprite = this.scene.add.image(0, 0, paintKey(paint)).setScale(SCALE).setDepth(9.5);
+      c.shadow = this.scene.add.image(0, 0, paintKey(model, paint)).setScale(model.scale).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9);
+      c.sprite = this.scene.add.image(0, 0, paintKey(model, paint)).setScale(model.scale).setDepth(9.5);
       this.cars.push(c);
       return;
     }
@@ -302,7 +303,7 @@ export class CarTraffic {
 
   /** A car near (x, y) heading roughly the way `heading` points: a rider there should queue behind it. */
   queueAt(x: number, y: number, heading: number, r = 8): boolean {
-    return this.cars.some((c) => Math.cos(c.heading - heading) > 0.5 && Math.hypot(c.x - x, c.y - y) < r + HALF_LEN * 0.5);
+    return this.cars.some((c) => Math.cos(c.heading - heading) > 0.5 && Math.hypot(c.x - x, c.y - y) < r + c.model.halfLen * 0.5);
   }
 
   /** Distance to the nearest thing ahead worth stopping for (Infinity if clear), and whether it's the player or another car. */
@@ -311,7 +312,7 @@ export class CarTraffic {
     const fy = Math.sin(c.heading);
     const pc = Math.cos(player.heading);
     const ps = Math.sin(player.heading);
-    for (let d = 8; d <= LOOKAHEAD; d += 4) {
+    for (let d = c.model.halfLen + 1; d <= LOOKAHEAD + c.model.halfLen; d += 4) {
       const x = c.x + fx * d;
       const y = c.y + fy * d;
       const rx = x - player.x;
@@ -321,7 +322,7 @@ export class CarTraffic {
       if (this.trams?.solidAt(x, y, 4)) return { d, player: false, car: false };
       if (!c.ghost) {
         // Queue behind cars going our way; at a crossing the car with the lower id goes first.
-        const other = this.cars.find((o) => o !== c && !o.dead && Math.hypot(o.x - x, o.y - y) < 9 && (o.hit || Math.cos(o.heading - c.heading) > 0.5 || o.id < c.id));
+        const other = this.cars.find((o) => o !== c && !o.dead && Math.hypot(o.x - x, o.y - y) < o.model.halfLen + 1.5 && (o.hit || Math.cos(o.heading - c.heading) > 0.5 || o.id < c.id));
         if (other) return { d, player: false, car: true };
       }
       if (this.cyclists?.riders.some((r) => Math.hypot(r.x - x, r.y - y) < 8)) return { d, player: false, car: false };
@@ -362,7 +363,7 @@ export class CarTraffic {
     if (!this.track) return false;
     const cos = Math.cos(c.heading);
     const sin = Math.sin(c.heading);
-    for (const [fx, fy] of [[0, 0], [HALF_LEN, HALF_WID], [HALF_LEN, -HALF_WID], [-HALF_LEN, HALF_WID], [-HALF_LEN, -HALF_WID]])
+    for (const [fx, fy] of [[0, 0], [c.model.halfLen, c.model.halfWid], [c.model.halfLen, -c.model.halfWid], [-c.model.halfLen, c.model.halfWid], [-c.model.halfLen, -c.model.halfWid]])
       if (this.track.isSolidAt(c.x + fx * cos - fy * sin, c.y + fx * sin + fy * cos)) return true;
     return false;
   }
@@ -370,7 +371,7 @@ export class CarTraffic {
   /** The player's vehicle against a car: push the car out of the way, and when it was hit hard enough share the momentum (the car is knocked). */
   private collide(c: Vehicle, p: Pusher) {
     if (p.spec.onWater || c.dead) return;
-    const hit = boxOverlap({ x: p.x, y: p.y, h: p.heading, hl: p.spec.halfLength, hw: p.spec.halfWidth }, { x: c.x, y: c.y, h: c.heading, hl: HALF_LEN, hw: HALF_WID });
+    const hit = boxOverlap({ x: p.x, y: p.y, h: p.heading, hl: p.spec.halfLength, hw: p.spec.halfWidth }, { x: c.x, y: c.y, h: c.heading, hl: c.model.halfLen, hw: c.model.halfWid });
     if (!hit) return;
     const { nx, ny, depth } = hit;
     const cvx = c.hit ? c.vx : Math.cos(c.heading) * c.v;
@@ -389,7 +390,7 @@ export class CarTraffic {
     }
     if (rel >= 0 || (rel > -GENTLE_HIT && !c.hit)) return;
     const mass = MASS[p.spec.id ?? 'car'] ?? 1;
-    const j = (-(1 + RESTITUTION) * rel) / (1 / mass + 1);
+    const j = (-(1 + RESTITUTION) * rel) / (1 / mass + 1 / c.model.mass);
     if (!c.hit) {
       c.hit = true;
       c.braking = true;
@@ -397,14 +398,14 @@ export class CarTraffic {
       this.say(c, 'TUUT!');
       this.onHonk?.(c.x, c.y);
     }
-    c.vx = cvx + j * nx;
-    c.vy = cvy + j * ny;
+    c.vx = cvx + (j * nx) / c.model.mass;
+    c.vy = cvy + (j * ny) / c.model.mass;
     p.vx -= (j * nx) / mass;
     p.vy -= (j * ny) / mass;
     // A hit off the middle of the car spins it.
     const rx = (p.x - c.x) * 0.5;
     const ry = (p.y - c.y) * 0.5;
-    c.w = Phaser.Math.Clamp(c.w + (rx * j * ny - ry * j * nx) * SPIN_GAIN, -MAX_SPIN, MAX_SPIN);
+    c.w = Phaser.Math.Clamp(c.w + ((rx * j * ny - ry * j * nx) * SPIN_GAIN) / c.model.mass, -MAX_SPIN, MAX_SPIN);
     c.rest = 0;
     if (p.impact !== undefined) p.impact = Math.max(p.impact, -rel);
   }
@@ -486,7 +487,7 @@ export class CarTraffic {
     c.honk -= dt;
     c.ghost = Math.max(0, c.ghost - dt);
     const ahead = this.clearance(c, player);
-    let vMax = Math.min(c.cruise, Math.max(0, ahead.d - STOP_GAP) * 2.5);
+    let vMax = Math.min(c.cruise, Math.max(0, ahead.d - c.model.halfLen - STOP_GAP) * 2.5);
 
     // Slow down for a turn coming up.
     const left = this.segLen(c) - c.t;
@@ -562,7 +563,7 @@ export class CarTraffic {
 
   /** Lamp positions for night lighting. */
   get lights(): CarLights[] {
-    return this.cars.map((c) => ({ x: c.x, y: c.y, angle: c.heading, braking: c.braking }));
+    return this.cars.map((c) => ({ x: c.x, y: c.y, angle: c.heading, hl: c.model.halfLen, hw: c.model.halfWid, braking: c.braking }));
   }
 
   destroy() {

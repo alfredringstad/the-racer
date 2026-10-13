@@ -95,6 +95,9 @@ export const PALETTE = {
   carBody: 0xe04a4a,
   carDark: 0xa8323a,
   carGlass: 0x9fd3e8,
+  tailLight: 0xb5232b, // tail lamps on the NPC cars (not recoloured with the paint)
+  vanWhite: 0xece8dc, // the fixed cargo box of a truck
+  vanWhiteDark: 0xc7c2b3,
   busBody: 0xe8893a, // folkabuss orange
   busDark: 0xb8682c,
   // Norrköping tram livery, sampled from a photo of a Flexity Classic on line 2

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { FONT } from '../game/font';
 import { SIGN_H, SIGN_W } from '../game/signs';
 import { VEHICLES } from '../game/vehicles';
+import { CAR_MODELS } from '../game/npc-cars';
 import { SHEETS } from '../game/people-sheet';
 
 export class BootScene extends Phaser.Scene {
@@ -12,6 +13,7 @@ export class BootScene extends Phaser.Scene {
   preload() {
     this.load.image('tiles', 'assets/tiles/tiles.png');
     for (const v of VEHICLES) this.load.image(v.sprite, `assets/sprites/${v.sprite}.png`);
+    for (const m of CAR_MODELS) if (m.sprite !== 'car') this.load.image(m.sprite, `assets/sprites/${m.sprite}.png`);
     this.load.image(FONT.key, FONT.path);
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');
     this.load.spritesheet('signs', 'assets/sprites/signs.png', { frameWidth: SIGN_W, frameHeight: SIGN_H });

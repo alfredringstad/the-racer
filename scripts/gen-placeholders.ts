@@ -41,6 +41,7 @@ import {
   type Facade,
 } from '../src/game/tiles';
 import { FONT, GLYPHS, fontSafe } from '../src/game/font';
+import { CAR_MODELS, type CarModel } from '../src/game/npc-cars';
 import { SHOPS, shopTileId, type ShopDef, type ShopIcon } from '../src/game/shops';
 import { drawCyclists, drawDogs, drawKids, drawPeople } from './lib/people';
 import { SIGN_FOOT_ROW, SIGN_FRAME_COUNT, SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame } from '../src/game/signs';
@@ -1097,6 +1098,63 @@ function drawBus(): Img {
   return img;
 }
 
+/**
+ * Zones of an NPC car's top view, rear to front, as [style, columns]: b body paint, g glass (windows between body-coloured sides), r roof
+ * (paint; `rails` adds dark roof rails), p panoramic glass roof, c cargo box in paint with ridges, w fixed white box with ridges, x gap.
+ * The columns add up to the body's length minus the front and rear outline.
+ */
+const CAR_LAYOUTS: Record<string, { zones: [string, number][]; rails?: boolean }> = {
+  v70: { zones: [['b', 1], ['g', 1], ['r', 7], ['g', 2], ['b', 4]], rails: true },
+  xc60: { zones: [['b', 1], ['g', 1], ['r', 6], ['g', 2], ['b', 5]], rails: true },
+  niro: { zones: [['b', 2], ['g', 1], ['r', 5], ['g', 2], ['b', 4]] },
+  modelx: { zones: [['b', 2], ['p', 10], ['b', 4]] },
+  sedan: { zones: [['b', 3], ['g', 1], ['r', 4], ['g', 2], ['b', 5]] },
+  van: { zones: [['c', 9], ['r', 3], ['g', 2], ['b', 2]] },
+  bigvan: { zones: [['c', 13], ['r', 3], ['g', 2], ['b', 1]] },
+  truck: { zones: [['w', 14], ['x', 1], ['r', 3], ['g', 2], ['b', 2]] },
+};
+
+/** One NPC car facing east, in the placeholder paint colours (see src/game/npc-cars.ts). The canvas has a 1 px margin round the body, and the wheels stick out at the sides. */
+function drawCarModel(m: CarModel): Img {
+  const layout = CAR_LAYOUTS[m.id];
+  const img = new Img(m.length + 2, m.width + 4);
+  const x0 = 1;
+  const x1 = m.length;
+  const y0 = 2;
+  const y1 = m.width + 1;
+  const mid = Math.floor((y0 + y1) / 2);
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const corner = (x === x0 || x === x1) && (y === y0 || y === y1);
+      if (!corner) img.set(x, y, x === x0 || x === x1 || y === y0 || y === y1 ? P.ink : P.carBody);
+    }
+  let x = x0 + 1;
+  for (const [style, len] of layout.zones)
+    for (let i = 0; i < len; i++, x++)
+      for (let y = y0 + 1; y < y1; y++) {
+        const side = y === y0 + 1 || y === y1 - 1;
+        let c: number = P.carBody;
+        if (style === 'g') c = side ? P.carBody : P.carGlass;
+        else if (style === 'p') c = side ? P.carBody : y === mid ? P.carDark : P.carGlass;
+        else if (style === 'r') c = layout.rails && (y === y0 + 2 || y === y1 - 2) ? P.carDark : P.carBody;
+        else if (style === 'c') c = i % 3 === 2 ? P.carDark : P.carBody;
+        else if (style === 'w') c = i % 4 === 3 ? P.vanWhiteDark : P.vanWhite;
+        else if (style === 'x') c = P.ink;
+        img.set(x, y, c);
+      }
+  if (x !== x1) throw new Error(`${m.id}: zones fill up to column ${x}, the body ends at ${x1}`);
+  for (const y of [y0 + 1, y1 - 1]) {
+    img.set(x1, y, P.lamp);
+    img.set(x0, y, P.tailLight);
+  }
+  for (const wx of [x0 + 2, x1 - 5])
+    for (const wy of [y0 - 1, y1 + 1]) {
+      img.set(wx, wy, P.tyre);
+      img.set(wx + 1, wy, P.tyre);
+    }
+  return img;
+}
+
 function drawBike(): Img {
   const img = new Img(16, 16);
   img.pattern(0, 0, [
@@ -1464,6 +1522,7 @@ const outputs: Array<[string, () => Img]> = [
   ['public/assets/tiles/tiles.png', drawTileset],
   ['public/assets/sprites/car.png', drawCar],
   ['public/assets/sprites/ev.png', drawEv],
+  ...CAR_MODELS.filter((m) => m.sprite !== 'car').map((m): [string, () => Img] => [`public/assets/sprites/${m.sprite}.png`, () => drawCarModel(m)]),
   ['public/assets/sprites/bike.png', drawBike],
   ['public/assets/sprites/bus.png', drawBus],
   ['public/assets/sprites/epa.png', drawEpa],

@@ -1,15 +1,12 @@
 import Phaser from 'phaser';
-import { CAR_PAINTS, PALETTE } from './palette';
+import { CAR_MODELS, ensureCarTextures, paintKey, pickWeighted, type CarModel } from './npc-cars';
+import { PALETTE } from './palette';
 import { prop, type TiledMap } from './TrackMap';
 
-/** Sprite scale of a parked car: 1.2 makes the hatchback fit the 14 px stalls with a gap to the next one. */
-const SCALE = 1.2;
-/** Half the car's length and width (px) as a solid box. */
-const HALF_LEN = 7.5;
-const HALF_WID = 5.5;
+const PARKED_MODELS = CAR_MODELS.filter((m) => m.parked);
 const CELL = 32;
 /** Furthest (px) any corner of a box lies from its centre. */
-const REACH = Math.hypot(HALF_LEN, HALF_WID);
+const REACH = Math.max(...CAR_MODELS.map((m) => Math.hypot(m.halfLen, m.halfWid)));
 const DEPTH = 9.6;
 /** Share of the stalls of a lot that are taken: each lot gets a number in this range from its position. */
 const FILL_MIN = 0.25;
@@ -25,9 +22,8 @@ interface Parked {
   cos: number;
   sin: number;
   paint: number;
+  model: CarModel;
 }
-
-export const paintKey = (i: number) => `parked-car-${i}`;
 
 /** Cheap deterministic hash of two numbers, 0–1. */
 function noise(x: number, y: number, salt = 0) {
@@ -76,7 +72,8 @@ export class ParkedCars {
         const x = cx + ux * sideways + nx * forward;
         const y = cy + uy * sideways + ny * forward;
         const angle = Math.atan2(ny, nx) + (out ? 0 : Math.PI);
-        this.add({ x, y, angle, cos: Math.cos(angle), sin: Math.sin(angle), paint: Math.floor(noise(cx, cy, 6) * CAR_PAINTS.length) });
+        const model = pickWeighted(PARKED_MODELS, noise(cx, cy, 7));
+        this.add({ x, y, angle, cos: Math.cos(angle), sin: Math.sin(angle), model, paint: model.paints[Math.floor(noise(cx, cy, 6) * model.paints.length)] });
       }
     }
   }
@@ -100,33 +97,9 @@ export class ParkedCars {
     for (const c of here) {
       const dx = x - c.x;
       const dy = y - c.y;
-      if (Math.abs(dx * c.cos + dy * c.sin) <= HALF_LEN && Math.abs(-dx * c.sin + dy * c.cos) <= HALF_WID) return true;
+      if (Math.abs(dx * c.cos + dy * c.sin) <= c.model.halfLen && Math.abs(-dx * c.sin + dy * c.cos) <= c.model.halfWid) return true;
     }
     return false;
-  }
-
-  /** Recolours the hatchback sprite once per paint job into textures of their own. */
-  static ensureTextures(scene: Phaser.Scene) {
-    if (scene.textures.exists(paintKey(0))) return;
-    const src = scene.textures.get('car').getSourceImage() as HTMLImageElement;
-    const from: number[] = [PALETTE.carBody, PALETTE.carDark];
-    CAR_PAINTS.forEach((paint, i) => {
-      const tex = scene.textures.createCanvas(paintKey(i), src.width, src.height)!;
-      tex.context.drawImage(src, 0, 0);
-      const img = tex.context.getImageData(0, 0, src.width, src.height);
-      const px = img.data;
-      for (let j = 0; j < px.length; j += 4) {
-        const c = (px[j] << 16) | (px[j + 1] << 8) | px[j + 2];
-        const k = from.indexOf(c);
-        if (px[j + 3] === 0 || k < 0) continue;
-        const to = k === 0 ? paint.body : paint.dark;
-        px[j] = to >> 16;
-        px[j + 1] = (to >> 8) & 255;
-        px[j + 2] = to & 255;
-      }
-      tex.context.putImageData(img, 0, 0);
-      tex.refresh();
-    });
   }
 
   drawChunk(scene: Phaser.Scene, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.GameObject[] | undefined {
@@ -135,12 +108,12 @@ export class ParkedCars {
       for (let cx = Math.floor(x0 / CELL); cx < Math.ceil((x0 + w) / CELL); cx++)
         for (const c of this.grid.get(cy * 100000 + cx) ?? []) if (c.x >= x0 && c.x < x0 + w && c.y >= y0 && c.y < y0 + h && !here.includes(c)) here.push(c);
     if (!here.length) return undefined;
-    ParkedCars.ensureTextures(scene);
+    ensureCarTextures(scene);
     const objects: Phaser.GameObjects.GameObject[] = [];
     for (const c of here) {
       objects.push(
-        scene.add.image(c.x + 1, c.y + 2, paintKey(0)).setScale(SCALE).setRotation(c.angle).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9),
-        scene.add.image(c.x, c.y, paintKey(c.paint)).setScale(SCALE).setRotation(c.angle).setDepth(DEPTH),
+        scene.add.image(c.x + 1, c.y + 2, paintKey(c.model, c.paint)).setScale(c.model.scale).setRotation(c.angle).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9),
+        scene.add.image(c.x, c.y, paintKey(c.model, c.paint)).setScale(c.model.scale).setRotation(c.angle).setDepth(DEPTH),
       );
     }
     return objects;

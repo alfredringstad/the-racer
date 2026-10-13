@@ -198,18 +198,18 @@ export class NightLighting {
       const vc = Math.cos(v.angle);
       const vs = Math.sin(v.angle);
       for (const side of [-1, 1]) {
-        const sx = -vs * side * 4;
-        const sy = vc * side * 4;
-        stamp(lm, 'light-cone', v.x + vc * 7 + sx, v.y + vs * 7 + sy, HEADLIGHT, HEADLIGHT_INTENSITY * 0.6 * n, {
+        const sx = -vs * side * (v.hw - 1.5);
+        const sy = vc * side * (v.hw - 1.5);
+        stamp(lm, 'light-cone', v.x + vc * v.hl + sx, v.y + vs * v.hl + sy, HEADLIGHT, HEADLIGHT_INTENSITY * 0.6 * n, {
           originX: 0,
           originY: 0.5,
           rotation: v.angle + side * Phaser.Math.DegToRad(HEADLIGHT_TOE_OUT),
           scaleX: HEADLIGHT_SCALE_X * 0.75,
           scaleY: HEADLIGHT_SCALE_Y * 0.8,
         });
-        stamp(gm, 'light-small', v.x + vc * 7 + sx, v.y + vs * 7 + sy, HEADLIGHT, 0.6 * n, { scale: 0.35 });
-        stamp(gm, 'light-small', v.x - vc * 7 + sx, v.y - vs * 7 + sy, TAIL_LIGHT, (v.braking ? 0.9 : 0.45) * n, { scale: v.braking ? 0.6 : 0.4 });
-        stamp(lm, 'light-small', v.x - vc * 10 + sx, v.y - vs * 10 + sy, TAIL_LIGHT, (v.braking ? 0.7 : 0.3) * n);
+        stamp(gm, 'light-small', v.x + vc * v.hl + sx, v.y + vs * v.hl + sy, HEADLIGHT, 0.6 * n, { scale: 0.35 });
+        stamp(gm, 'light-small', v.x - vc * v.hl + sx, v.y - vs * v.hl + sy, TAIL_LIGHT, (v.braking ? 0.9 : 0.45) * n, { scale: v.braking ? 0.6 : 0.4 });
+        stamp(lm, 'light-small', v.x - vc * (v.hl + 3) + sx, v.y - vs * (v.hl + 3) + sy, TAIL_LIGHT, (v.braking ? 0.7 : 0.3) * n);
       }
     }
 
