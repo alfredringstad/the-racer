@@ -1543,11 +1543,13 @@ function buildMap(cache: Cache) {
   };
   // A wooden footbridge that crosses no water (over a ditch or a slope) is a plank deck with handrails (`boardwalk`), as wide as the paths it joins.
   const isBoardwalk = (w: OsmWay) => !!tag(w, 'bridge') && tag(w, 'surface') === 'wood' && ['footway', 'path'].includes(tag(w, 'highway') ?? '') && !isBikeWay(w) && !crossesWater(w);
+  // A footway is only left out as underground when it says so (`location=underground`, `covered`; `tunnel` and `indoor` are tested below): a bare `layer=-1` is a path dipping under a bridge or ramp.
+  const buriedFootway = (w: OsmWay) => tag(w, 'location') === 'underground' || tag(w, 'covered') === 'yes';
   const footWays = els.filter(
     (w): w is OsmWay =>
       w.type === 'way' && ['footway', 'path'].includes(w.tags?.highway ?? '') && !UNPAVED.has(w.tags?.surface ?? '') && !isBikeWay(w) &&
       !['crossing', 'traffic_island'].includes(tag(w, 'footway') ?? '') && (!tag(w, 'bridge') || !crossesWater(w)) && !isBoardwalk(w) && !tag(w, 'tunnel') && !tag(w, 'indoor') && tag(w, 'area') !== 'yes' &&
-      !underground(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
+      !buriedFootway(w) && tag(w, 'access') !== 'private' && tag(w, 'foot') !== 'no',
   );
   const footRaw = footWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
   const footLines = weldEnds(footWays, footRaw, straightenLines(footRaw), drawnAtNode, roadEnds);
