@@ -156,7 +156,7 @@ export class RaceScene extends Phaser.Scene {
     this.car.terrain = terrain;
     this.car.water = water;
     this.trams = new TramTraffic(this, mapData, NPC_TRAM_LINES);
-    this.car.obstacleAt = (x, y) => this.trams.solidAt(x, y) || this.traffic.solidAt(x, y);
+    this.car.obstacleAt = (x, y) => this.trams.solidAt(x, y);
     this.crowd = new Crowd(this, this.track, mapData, this.trams);
     this.cyclists = new CyclistTraffic(this, mapData, this.crowd, this.trams, this.track);
     this.traffic = new CarTraffic(this, mapData, this.crowd, this.trams, this.track, this.cyclists);

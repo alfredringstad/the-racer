@@ -50,10 +50,41 @@ const HONK_COOLDOWN = 5;
 /** A car that waited this many seconds for another car gives up and drives through it for a while. */
 const PATIENCE = 6;
 const GHOST_TIME = 3;
+// Being hit: the player's momentum is shared by mass (the NPC car's is 1), the car slides and spins, and rejoins the road once it stops.
+const RESTITUTION = 0.35;
+/** Relative speed (px/s) below which a touch only pushes the cars apart. */
+const GENTLE_HIT = 6;
+const SLIDE_FRICTION = 2.2;
+const SPIN_FRICTION = 3;
+const SPIN_GAIN = 0.035;
+const MAX_SPIN = 6;
+const WALL_BOUNCE = 0.3;
+/** A knocked car that has been still this many seconds rejoins the street within REJOIN_REACH px. */
+const REST_TIME = 1.2;
+const REJOIN_REACH = 90;
+/** Mass of the player's vehicle relative to an NPC car. */
+const MASS: Record<string, number> = { car: 1, ev: 1.2, bus: 3, epa: 0.8, scooter: 0.35, bike: 0.25 };
 /** Streets cars don't drive on. */
 const NO_CARS = new Set(['pedestrian', 'footway', 'steps', 'path', 'cycleway']);
 
 type Pt = { x: number; y: number };
+
+/** What a car needs from the player's vehicle to be hit by it. */
+type Pusher = CrowdHazard & { impact?: number; spec: CrowdHazard['spec'] & { id?: string } };
+
+/** Overlap of two oriented boxes by the separating axis test: the push (unit normal from a to b, depth) that separates them, or undefined. */
+function boxOverlap(a: Pt & { h: number; hl: number; hw: number }, b: Pt & { h: number; hl: number; hw: number }) {
+  const axes = [a.h, a.h + Math.PI / 2, b.h, b.h + Math.PI / 2].map((h) => ({ x: Math.cos(h), y: Math.sin(h) }));
+  const reach = (box: typeof a, ax: Pt) => Math.abs(Math.cos(box.h) * ax.x + Math.sin(box.h) * ax.y) * box.hl + Math.abs(-Math.sin(box.h) * ax.x + Math.cos(box.h) * ax.y) * box.hw;
+  let best: { nx: number; ny: number; depth: number } | undefined;
+  for (const ax of axes) {
+    const dist = (b.x - a.x) * ax.x + (b.y - a.y) * ax.y;
+    const depth = reach(a, ax) + reach(b, ax) - Math.abs(dist);
+    if (depth <= 0) return undefined;
+    if (!best || depth < best.depth) best = { nx: Math.sign(dist || 1) * ax.x, ny: Math.sign(dist || 1) * ax.y, depth };
+  }
+  return best;
+}
 
 interface Street {
   pts: Pt[];
@@ -91,6 +122,12 @@ interface Vehicle extends Step {
   honk: number;
   braking: boolean;
   dead: boolean;
+  /** Knocked by the player: sliding with velocity (vx, vy) and spin `w` (rad/s) instead of driving; `rest` is seconds spent still. */
+  hit: boolean;
+  vx: number;
+  vy: number;
+  w: number;
+  rest: number;
   sprite: Phaser.GameObjects.Image;
   shadow: Phaser.GameObjects.Image;
 }
@@ -243,6 +280,8 @@ export class CarTraffic {
       c.honk = 0;
       c.braking = false;
       c.dead = false;
+      c.hit = false;
+      c.vx = c.vy = c.w = c.rest = 0;
       c.shadow = this.scene.add.image(0, 0, paintKey(0)).setScale(SCALE).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9);
       c.sprite = this.scene.add.image(0, 0, paintKey(paint)).setScale(SCALE).setDepth(9.5);
       this.cars.push(c);
@@ -259,19 +298,6 @@ export class CarTraffic {
   private say(c: Vehicle, text: string) {
     const t = this.scene.add.bitmapText(Math.round(c.x), Math.round(c.y) - 10, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(12);
     this.scene.tweens.add({ targets: t, y: t.y - 6, alpha: 0, delay: 450, duration: 650, onComplete: () => t.destroy() });
-  }
-
-  /** True if (x, y) is inside a car (with `pad` px extra), for the player and for cyclists. */
-  solidAt(x: number, y: number, pad = 0): boolean {
-    for (const c of this.cars) {
-      const dx = x - c.x;
-      const dy = y - c.y;
-      if (Math.abs(dx) > 14 || Math.abs(dy) > 14) continue;
-      const cos = Math.cos(c.heading);
-      const sin = Math.sin(c.heading);
-      if (Math.abs(dx * cos + dy * sin) <= HALF_LEN + pad && Math.abs(-dx * sin + dy * cos) <= HALF_WID + pad) return true;
-    }
-    return false;
   }
 
   /** A car near (x, y) heading roughly the way `heading` points: a rider there should queue behind it. */
@@ -295,7 +321,7 @@ export class CarTraffic {
       if (this.trams?.solidAt(x, y, 4)) return { d, player: false, car: false };
       if (!c.ghost) {
         // Queue behind cars going our way; at a crossing the car with the lower id goes first.
-        const other = this.cars.find((o) => o !== c && !o.dead && Math.hypot(o.x - x, o.y - y) < 9 && (Math.cos(o.heading - c.heading) > 0.5 || o.id < c.id));
+        const other = this.cars.find((o) => o !== c && !o.dead && Math.hypot(o.x - x, o.y - y) < 9 && (o.hit || Math.cos(o.heading - c.heading) > 0.5 || o.id < c.id));
         if (other) return { d, player: false, car: true };
       }
       if (this.cyclists?.riders.some((r) => Math.hypot(r.x - x, r.y - y) < 8)) return { d, player: false, car: false };
@@ -306,7 +332,7 @@ export class CarTraffic {
     return { d: Infinity, player: false, car: false };
   }
 
-  update(dtMs: number, view: Phaser.Geom.Rectangle, player: CrowdHazard, night = 0) {
+  update(dtMs: number, view: Phaser.Geom.Rectangle, player: Pusher, night = 0) {
     const dt = Math.min(dtMs / 1000, 1 / 20);
     const cx = view.centerX;
     const cy = view.centerY;
@@ -324,12 +350,139 @@ export class CarTraffic {
         this.remove(i);
         continue;
       }
-      this.drive(c, dt, player);
+      this.collide(c, player);
+      if (c.hit) this.slide(c, dt);
+      else this.drive(c, dt, player);
       this.draw(c);
     }
   }
 
+  /** Is any corner (or the middle) of the car on something solid: wall, water, tree, furniture, parked car? */
+  private blocked(c: Vehicle): boolean {
+    if (!this.track) return false;
+    const cos = Math.cos(c.heading);
+    const sin = Math.sin(c.heading);
+    for (const [fx, fy] of [[0, 0], [HALF_LEN, HALF_WID], [HALF_LEN, -HALF_WID], [-HALF_LEN, HALF_WID], [-HALF_LEN, -HALF_WID]])
+      if (this.track.isSolidAt(c.x + fx * cos - fy * sin, c.y + fx * sin + fy * cos)) return true;
+    return false;
+  }
+
+  /** The player's vehicle against a car: push the car out of the way, and when it was hit hard enough share the momentum (the car is knocked). */
+  private collide(c: Vehicle, p: Pusher) {
+    if (p.spec.onWater || c.dead) return;
+    const hit = boxOverlap({ x: p.x, y: p.y, h: p.heading, hl: p.spec.halfLength, hw: p.spec.halfWidth }, { x: c.x, y: c.y, h: c.heading, hl: HALF_LEN, hw: HALF_WID });
+    if (!hit) return;
+    const { nx, ny, depth } = hit;
+    const cvx = c.hit ? c.vx : Math.cos(c.heading) * c.v;
+    const cvy = c.hit ? c.vy : Math.sin(c.heading) * c.v;
+    const rel = (cvx - p.vx) * nx + (cvy - p.vy) * ny;
+    // Push the car clear; if it has nowhere to go (a wall behind it), the player gives way instead.
+    const ox = c.x;
+    const oy = c.y;
+    c.x += nx * depth;
+    c.y += ny * depth;
+    if (this.blocked(c)) {
+      c.x = ox;
+      c.y = oy;
+      p.x -= nx * depth;
+      p.y -= ny * depth;
+    }
+    if (rel >= 0 || (rel > -GENTLE_HIT && !c.hit)) return;
+    const mass = MASS[p.spec.id ?? 'car'] ?? 1;
+    const j = (-(1 + RESTITUTION) * rel) / (1 / mass + 1);
+    if (!c.hit) {
+      c.hit = true;
+      c.braking = true;
+      c.honk = HONK_COOLDOWN;
+      this.say(c, 'TUUT!');
+      this.onHonk?.(c.x, c.y);
+    }
+    c.vx = cvx + j * nx;
+    c.vy = cvy + j * ny;
+    p.vx -= (j * nx) / mass;
+    p.vy -= (j * ny) / mass;
+    // A hit off the middle of the car spins it.
+    const rx = (p.x - c.x) * 0.5;
+    const ry = (p.y - c.y) * 0.5;
+    c.w = Phaser.Math.Clamp(c.w + (rx * j * ny - ry * j * nx) * SPIN_GAIN, -MAX_SPIN, MAX_SPIN);
+    c.rest = 0;
+    if (p.impact !== undefined) p.impact = Math.max(p.impact, -rel);
+  }
+
+  /** A knocked car coasting to a stop, bouncing off whatever it hits; then it rejoins the road. */
+  private slide(c: Vehicle, dt: number) {
+    c.vx *= Math.exp(-SLIDE_FRICTION * dt);
+    c.vy *= Math.exp(-SLIDE_FRICTION * dt);
+    c.w *= Math.exp(-SPIN_FRICTION * dt);
+    const ox = c.x;
+    const oy = c.y;
+    const oh = c.heading;
+    c.x += c.vx * dt;
+    if (this.blocked(c)) {
+      c.x = ox;
+      c.vx *= -WALL_BOUNCE;
+    }
+    c.y += c.vy * dt;
+    if (this.blocked(c)) {
+      c.y = oy;
+      c.vy *= -WALL_BOUNCE;
+    }
+    c.heading += c.w * dt;
+    if (this.blocked(c)) {
+      c.heading = oh;
+      c.w *= -WALL_BOUNCE;
+    }
+    const still = Math.hypot(c.vx, c.vy) < 4 && Math.abs(c.w) < 0.5;
+    c.rest = still ? c.rest + dt : 0;
+    if (c.rest > REST_TIME) this.rejoin(c);
+  }
+
+  /** Back onto the nearest street, facing the way it points most along (and may be driven); a car that ended up too far from any street is removed. */
+  private rejoin(c: Vehicle) {
+    let best: { s: number; i: number; t: number; d: number } | undefined;
+    this.streets.forEach((st, s) => {
+      for (let i = 0; i + 1 < st.pts.length; i++) {
+        const a = st.pts[i];
+        const b = st.pts[i + 1];
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+        const t = Phaser.Math.Clamp(((c.x - a.x) * (b.x - a.x) + (c.y - a.y) * (b.y - a.y)) / len, 0, len);
+        const d = Math.hypot(a.x + ((b.x - a.x) * t) / len - c.x, a.y + ((b.y - a.y) * t) / len - c.y);
+        if (!best || d < best.d) best = { s, i, t, d };
+      }
+    });
+    if (!best || best.d > REJOIN_REACH) {
+      c.dead = true;
+      c.hit = false;
+      return;
+    }
+    const along = (from: number, to: number) => {
+      const p = this.streets[best!.s].pts;
+      return ((p[to].x - p[from].x) * Math.cos(c.heading) + (p[to].y - p[from].y) * Math.sin(c.heading)) / (Math.hypot(p[to].x - p[from].x, p[to].y - p[from].y) || 1);
+    };
+    const dirs = [{ from: best.i, to: best.i + 1 }, { from: best.i + 1, to: best.i }].filter((d) => this.allowed(best!.s, d.from, d.to));
+    if (!dirs.length) {
+      c.dead = true;
+      c.hit = false;
+      return;
+    }
+    const pick = dirs.sort((a, b) => along(b.from, b.to) - along(a.from, a.to))[0];
+    c.s = best.s;
+    c.from = pick.from;
+    c.to = pick.to;
+    c.t = pick.from === best.i ? best.t : this.segLen(c) - best.t;
+    c.next = this.choose(c);
+    c.hit = false;
+    c.v = 0;
+    c.vx = c.vy = c.w = c.rest = c.stuck = 0;
+    c.ghost = GHOST_TIME;
+  }
+
   private drive(c: Vehicle, dt: number, player: CrowdHazard) {
+    if (c.dead) {
+      c.v = 0;
+      c.braking = true;
+      return;
+    }
     c.honk -= dt;
     c.ghost = Math.max(0, c.ghost - dt);
     const ahead = this.clearance(c, player);
