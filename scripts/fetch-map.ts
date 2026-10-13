@@ -82,14 +82,14 @@ const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
   Object.entries(ROAD_WIDTH_M).map(([k, m]) => [k, Math.max(2, Math.round(m / METRES_PER_TILE))]),
 );
 /**
- * Width (tiles) of a road: the width of its class, but a one-way street with a single lane (not a roundabout ring) is only that lane
+ * Width (tiles) of a road: the width of its class, but a one-way street with a single lane (`lanes=1`, or no `lanes` tag at all: not a roundabout ring) is only that lane
  * wide, so the cycle paths and footways mapped beside it are not buried under the carriageway.
  */
 const ONE_LANE_TILES = 3;
 const roadWidth = (tags: Record<string, string>): number => {
   const base = ROAD_WIDTH[tags.highway];
   const oneway = tags.oneway === 'yes' || tags.oneway === '1' || tags.oneway === 'true';
-  return oneway && tags.lanes === '1' && !tags.junction && base > ONE_LANE_TILES ? ONE_LANE_TILES : base;
+  return oneway && (tags.lanes === '1' || tags.lanes === undefined) && !tags.junction && base > ONE_LANE_TILES ? ONE_LANE_TILES : base;
 };
 /** Main roads (spawn candidates) are at least this many tiles wide. */
 const MAIN_ROAD_TILES = ROAD_WIDTH.secondary;
@@ -117,12 +117,12 @@ const GRAVEL_PATH_M = 3;
 const GRAVEL_MIN_TILES = 1.25;
 const GRAVEL_MAX_TILES = 3;
 /** Paved footways (sidewalks, park and courtyard paths): a paving strip this wide (m, or the `width` tag) over open ground. */
-const FOOTWAY_M = 2;
+const FOOTWAY_M = 1.2;
 /** Flights of steps: width (m) when OSM gives none. */
 const STEPS_M = 2;
 /** A boardwalk end snaps to the end of a path it joins when within this many px. */
 const BOARDWALK_SNAP_PX = 12;
-const FOOTWAY_MIN_TILES = 0.75;
+const FOOTWAY_MIN_TILES = 0.5;
 const FOOTWAY_MAX_TILES = 3;
 /** Pedestrian refuges (`crossing:island=yes`): two pieces in the middle of the road, one either side of the crossing's gap; px. */
 const REFUGE_GAP_HALF_PX = 13;
@@ -196,6 +196,8 @@ export interface VectorRoad {
 /** A bike lane stretch at an angle to the tile grid, drawn by the game from its centreline at pixel resolution. */
 export interface VectorLane {
   bridge?: boolean;
+  /** Drawn on top of the carriageway it lies in (a path squeezed against a building); a duplicate of a stretch of the full lane. */
+  raised?: boolean;
   flatStart?: boolean;
   flatEnd?: boolean;
   key: string;
@@ -483,26 +485,49 @@ const LANE_MAX_SHIFT_PX = 40;
 const LANE_ANCHOR_PX = 32;
 const LANE_END_PX = 48;
 const LANE_STEP_PX = 12;
-function clearLanesOfRoads(lines: Vec[][], laneHalfPx: number[], skip: boolean[], anchors: Vec[][], targets: { way: OsmWay; line: Vec[]; half: number }[], blocked: (p: Vec) => boolean): { lanes: number; vertices: number } {
-  const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1]) * TILE_SIZE;
-  /** The nearest street whose carriageway holds `v` (centre inside it), running alongside `dir`. */
-  const coveredBy = (v: Vec, dir: Vec) => {
-    let best: { d: number; q: Vec; half: number } | undefined;
-    for (const t of targets) {
-      if (t.way.tags?.bridge) continue;
-      for (let j = 1; j < t.line.length; j++) {
-        const [ax, ay] = t.line[j - 1];
-        const [bx, by] = t.line[j];
-        const sl = Math.hypot(bx - ax, by - ay) || 1e-9;
-        if (Math.abs(dir[0] * (by - ay) - dir[1] * (bx - ax)) / sl > LANE_ALONGSIDE_SIN) continue; // crosses the street
-        const u = Math.max(0, Math.min(1, ((v[0] - ax) * (bx - ax) + (v[1] - ay) * (by - ay)) / (sl * sl)));
-        const q: Vec = [ax + u * (bx - ax), ay + u * (by - ay)];
-        const d = dist(v, q);
-        if (d < t.half && (!best || d < best.d)) best = { d, q, half: t.half };
-      }
+type RoadTarget = { way: OsmWay; line: Vec[]; half: number };
+/** The nearest street (lines in tiles, `half` in px) whose carriageway holds `v` (centre inside it) and runs alongside `dir` (within ~30°), with the distance (px) to its centreline. */
+function carriagewayAt(targets: RoadTarget[], v: Vec, dir: Vec): { d: number; q: Vec; half: number } | undefined {
+  let best: { d: number; q: Vec; half: number } | undefined;
+  for (const t of targets) {
+    if (t.way.tags?.bridge) continue;
+    for (let j = 1; j < t.line.length; j++) {
+      const [ax, ay] = t.line[j - 1];
+      const [bx, by] = t.line[j];
+      const sl = Math.hypot(bx - ax, by - ay) || 1e-9;
+      if (Math.abs(dir[0] * (by - ay) - dir[1] * (bx - ax)) / sl > LANE_ALONGSIDE_SIN) continue; // crosses the street
+      const u = Math.max(0, Math.min(1, ((v[0] - ax) * (bx - ax) + (v[1] - ay) * (by - ay)) / (sl * sl)));
+      const q: Vec = [ax + u * (bx - ax), ay + u * (by - ay)];
+      const d = Math.hypot(v[0] - q[0], v[1] - q[1]) * TILE_SIZE;
+      if (d < t.half && (!best || d < best.d)) best = { d, q, half: t.half };
     }
-    return best;
-  };
+  }
+  return best;
+}
+
+/** Stretches of a bike path (line in tiles) that still run with their centre inside a carriageway after `clearLanesOfRoads` (squeezed against a building or another street): the
+ *  path is drawn on top of the road there ("raised"). Runs shorter than `RAISED_MIN_PX` are dropped, gaps shorter than `RAISED_GAP_PX` are bridged. Points in tiles. */
+const RAISED_STEP_TILES = 0.5;
+const RAISED_MIN_PX = 12;
+const RAISED_GAP_PX = 24;
+function pinchedRuns(line: Vec[], targets: RoadTarget[]): Vec[][] {
+  const samples = samplePolylineWithDir(line, RAISED_STEP_TILES);
+  const flags = samples.map(([x, y, dx, dy]) => !!carriagewayAt(targets, [x, y], [dx, dy]));
+  const maxGap = Math.floor(RAISED_GAP_PX / (RAISED_STEP_TILES * TILE_SIZE));
+  const runs: Vec[][] = [];
+  for (let i = 0; i < samples.length; ) {
+    if (!flags[i]) { i++; continue; }
+    let end = i;
+    for (let j = i + 1; j < samples.length && j - end <= maxGap + 1; j++) if (flags[j]) end = j;
+    if ((end - i) * RAISED_STEP_TILES * TILE_SIZE >= RAISED_MIN_PX) runs.push(samples.slice(i, end + 1).map(([x, y]) => [x, y] as Vec));
+    i = end + 1;
+  }
+  return runs;
+}
+
+function clearLanesOfRoads(lines: Vec[][], laneHalfPx: number[], skip: boolean[], anchors: Vec[][], targets: RoadTarget[], blocked: (p: Vec) => boolean): { lanes: number; vertices: number } {
+  const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1]) * TILE_SIZE;
+  const coveredBy = (v: Vec, dir: Vec) => carriagewayAt(targets, v, dir);
   const nearAnchor = (li: number, a: Vec, b: Vec) =>
     anchors[li].some(([x, y]) => {
       const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1e-9;
@@ -1360,6 +1385,8 @@ function buildMap(cache: Cache) {
   // underneath (and are remembered in `laneVector` so trees and lamps keep off them).
   let passageTiles = 0;
   const lanes: VectorLane[] = [];
+  const raisedLanes: VectorLane[] = [];
+  const laneTargets: RoadTarget[] = roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] }));
   const laneVector = new Grid<boolean>(cols, rows, false);
   const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
   const bikeWelded = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
@@ -1428,6 +1455,11 @@ function buildMap(cache: Cache) {
       const flatStart = joined[wi][0] || (!!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1);
       const flatEnd = joined[wi][1] || (!!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1);
       lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width, deadEnds(w)) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
+      // Where the path still lies inside a carriageway (squeezed against a building), it is drawn on top of the road: a copy of that stretch, square-ended.
+      if (!vectorBridge)
+        pinchedRuns(run.pts, laneTargets).forEach((pts, n) =>
+          raisedLanes.push({ flatStart: true, flatEnd: true, raised: true, key: `lane:way/${w.id}#${lanes.length - 1}+raised${n}`, osm: `way/${w.id}`, points: pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE }),
+        );
       // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
       // side away from the carriageway, as a walkway deck.
       if (vectorBridge && tag(w, 'foot') === 'designated' && tag(w, 'segregated') === 'yes') {
@@ -1467,6 +1499,7 @@ function buildMap(cache: Cache) {
       }
     }
   });
+  console.log(`Bike lanes drawn on top of the road where squeezed: ${raisedLanes.length} stretches`);
   console.log(`Bike lanes: ${lanes.length} drawn as vectors, ${passageTiles} building tiles opened as passages`);
 
   // Unpaved footways and paths (surface gravel, compacted, dirt...: mostly park paths) are gravel strips over the open ground they cross; they change nothing in
@@ -2585,7 +2618,7 @@ function buildMap(cache: Cache) {
     console.log(`Validation: ${conflicts.length} shape conflicts (data/map-conflicts.json)`);
   }
 
-  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes, vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances, buildings, buildingAt };
+  return { cols, rows, groundIds, decorIds, spawn, rotation, origin, minU, maxV, tileToLatLon, ground, trees, streets: named, tram, lamps, bridges, markings, tramRoutes, roadSigns, lots, lanes: [...lanes, ...raisedLanes], vectorRoads, areaShapes, islands, roundabouts, squareShapes, plates, barriers, furniture, entrances, buildings, buildingAt };
 }
 
 function findSpawn(ground: Grid<Ground>, mainRoad: Grid<boolean>, cols: number, rows: number) {
@@ -3022,6 +3055,7 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               { name: 'key', type: 'string', value: lane.key },
               { name: 'rule', type: 'string', value: 'bikelane.vector' },
               ...(lane.bridge ? [{ name: 'bridge', type: 'bool', value: true }] : []),
+              ...(lane.raised ? [{ name: 'raised', type: 'bool', value: true }] : []),
               ...(lane.flatStart ? [{ name: 'flatStart', type: 'bool', value: true }] : []),
               ...(lane.flatEnd ? [{ name: 'flatEnd', type: 'bool', value: true }] : []),
               { name: 'osm', type: 'string', value: lane.osm },
