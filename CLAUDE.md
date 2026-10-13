@@ -40,6 +40,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   primary–tertiary roads, 4 for residential/living/pedestrian streets. A one-way street with a single lane (`lanes=1` or no
   `lanes` tag; not a roundabout ring) is `ONE_LANE_TILES` (3) wide (`roadWidth`), so the cycle paths and footways mapped beside it aren't buried.
   Paint order: paving (default) → green → water → parking/squares → buildings → roads (roads win, which gives bridges).
+- Parking aisles: `highway=service` + `service=parking_aisle` ways are drawn as roads 2 tiles wide (`ROAD_WIDTH_M.service`, `isDrawnRoad` in fetch-map). Other `service` ways (driveways, alleys) still aren't, except transit streets (remapped to residential).
 - Straight streets: OSM centrelines wobble by a few decimetres, which made a carriageway step one tile sideways (diagonal kerb
   beside a junction). `straightenLines` (`scripts/lib/straighten.ts`) pulls chains of near-axis segments (connected end to end,
   across ways) onto one line before roads are stroked. A street that drifts more than a tile is straightened piece by piece

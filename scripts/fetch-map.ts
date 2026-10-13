@@ -77,6 +77,8 @@ const ROAD_WIDTH_M: Record<string, number> = {
   unclassified: 9,
   living_street: 9,
   pedestrian: 9,
+  /** Only `service=parking_aisle` ways (see `isDrawnRoad`); other service ways (driveways, alleys) aren't drawn. */
+  service: 4.5,
 };
 const ROAD_WIDTH: Record<string, number> = Object.fromEntries(
   Object.entries(ROAD_WIDTH_M).map(([k, m]) => [k, Math.max(2, Math.round(m / METRES_PER_TILE))]),
@@ -387,6 +389,9 @@ async function loadExtras(cache: Cache, refresh: boolean): Promise<OverpassRespo
 // ---------------------------------------------------------------------------
 
 type Ground = 'paving' | 'grass' | 'water' | 'building' | 'asphalt' | 'cobble' | 'platform';
+/** A way whose highway class gets a carriageway: the classes in `ROAD_WIDTH`, but of `service` ways only the parking aisles (transit streets are remapped to residential first). */
+const isDrawnRoad = (highway: string | undefined, tags?: Record<string, string>) =>
+  !!highway && highway in ROAD_WIDTH && (highway !== 'service' || tags?.service === 'parking_aisle');
 /** Tram/bus-only streets are highway=service but are real streets in the city centre. */
 const isTransitStreet = (w: OsmElement) =>
   w.tags?.highway === 'service' && (!!w.tags.embedded_rails || ['yes', 'designated'].includes(w.tags.bus ?? '') || w.tags.psv === 'designated');
@@ -604,7 +609,7 @@ function buildMap(cache: Cache) {
   // 1. Grid orientation from every car road in the area.
   const flat = new Projection(origin);
   const roadLines = features.elements
-    .filter((e): e is OsmWay => e.type === 'way' && !!e.tags?.highway && e.tags.highway in ROAD_WIDTH)
+    .filter((e): e is OsmWay => e.type === 'way' && !!e.tags?.highway && e.tags.highway !== 'service' && e.tags.highway in ROAD_WIDTH)
     .map((w) => w.geometry.map((p) => flat.metres(p)));
   const rotation = dominantGridAngle(roadLines);
   const proj = new Projection(origin, rotation);
@@ -926,7 +931,7 @@ function buildMap(cache: Cache) {
     .filter((e): e is OsmWay => e.type === 'way')
     .filter((w) => {
       const hw = isTransitStreet(w) ? 'residential' : w.tags?.highway;
-      return !!hw && hw in ROAD_WIDTH && w.tags?.area !== 'yes' && !w.tags?.tunnel && w.tags?.covered !== 'yes';
+      return isDrawnRoad(hw, w.tags) && w.tags?.area !== 'yes' && !w.tags?.tunnel && w.tags?.covered !== 'yes';
     })
     .map((w) => (isTransitStreet(w) ? { ...w, tags: { ...w.tags, highway: 'residential' } } : w))
     .sort((a, b) => roadWidth(b.tags!) - roadWidth(a.tags!));
@@ -935,7 +940,7 @@ function buildMap(cache: Cache) {
   const vectorRoads: VectorRoad[] = [];
   // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
   const waysAtNode = new Map<number, number>();
-  for (const w of els) if (w.type === 'way' && w.tags?.highway && (w.tags.highway in ROAD_WIDTH || isBikeWay(w) || isTransitStreet(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
+  for (const w of els) if (w.type === 'way' && w.tags?.highway && (isDrawnRoad(w.tags.highway, w.tags) || isBikeWay(w) || isTransitStreet(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
   const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
   // How many drawn ways (streets and bike ways) use each node, for `weldEnds`.
   const drawnAtNode = new Map<number, number>();
