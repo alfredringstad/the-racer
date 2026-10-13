@@ -473,6 +473,84 @@ function snapLooseEnds(ways: OsmWay[], lines: Vec[][], usage: Map<number, number
   return out;
 }
 
+/** A bike path mapped alongside a street can lie so close to its centreline that the (wider) carriageway we draw covers it ("asphalt wins over lane"). Where a path runs
+ *  alongside a street (within ~30°) and its centre is inside the carriageway, it is cut into `LANE_STEP_PX` steps and each point is moved sideways, away from the street's
+ *  centreline, until the path's band sits just beside the carriageway. Paths that cross a street, the first `LANE_END_PX` of either end, anything near a node shared with another
+ *  path, and points that would end up on a building or in water stay as they were. Lines in tiles, `half` and `laneHalfPx` in px. */
+const LANE_ALONGSIDE_SIN = 0.5;
+const LANE_MIN_OFFSET_PX = 5;
+const LANE_MAX_SHIFT_PX = 40;
+const LANE_ANCHOR_PX = 32;
+const LANE_END_PX = 48;
+const LANE_STEP_PX = 12;
+function clearLanesOfRoads(lines: Vec[][], laneHalfPx: number[], skip: boolean[], anchors: Vec[][], targets: { way: OsmWay; line: Vec[]; half: number }[], blocked: (p: Vec) => boolean): { lanes: number; vertices: number } {
+  const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1]) * TILE_SIZE;
+  /** The nearest street whose carriageway holds `v` (centre inside it), running alongside `dir`. */
+  const coveredBy = (v: Vec, dir: Vec) => {
+    let best: { d: number; q: Vec; half: number } | undefined;
+    for (const t of targets) {
+      if (t.way.tags?.bridge) continue;
+      for (let j = 1; j < t.line.length; j++) {
+        const [ax, ay] = t.line[j - 1];
+        const [bx, by] = t.line[j];
+        const sl = Math.hypot(bx - ax, by - ay) || 1e-9;
+        if (Math.abs(dir[0] * (by - ay) - dir[1] * (bx - ax)) / sl > LANE_ALONGSIDE_SIN) continue; // crosses the street
+        const u = Math.max(0, Math.min(1, ((v[0] - ax) * (bx - ax) + (v[1] - ay) * (by - ay)) / (sl * sl)));
+        const q: Vec = [ax + u * (bx - ax), ay + u * (by - ay)];
+        const d = dist(v, q);
+        if (d < t.half && (!best || d < best.d)) best = { d, q, half: t.half };
+      }
+    }
+    return best;
+  };
+  const nearAnchor = (li: number, a: Vec, b: Vec) =>
+    anchors[li].some(([x, y]) => {
+      const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1e-9;
+      const u = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l2));
+      return dist([x, y], [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]) < LANE_ANCHOR_PX;
+    });
+  let movedLanes = 0;
+  let movedPoints = 0;
+  lines.forEach((line, li) => {
+    if (skip[li] || line.length < 2) return;
+    // Cut the segments that run inside a carriageway into short steps, so each part can move on its own.
+    const dense: Vec[] = [];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [a, b] = [line[i], line[i + 1]];
+      dense.push(a);
+      const len = dist(a, b);
+      const dir: Vec = [(b[0] - a[0]) / (len / TILE_SIZE || 1), (b[1] - a[1]) / (len / TILE_SIZE || 1)];
+      const n = Math.ceil(len / LANE_STEP_PX);
+      const steps: Vec[] = [];
+      for (let k = 1; k < n; k++) steps.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+      if (n > 1 && [a, ...steps, b].some((v) => coveredBy(v, dir))) dense.push(...steps);
+    }
+    dense.push(line[line.length - 1]);
+    const shifts = dense.map((v, k) => {
+      if (k === 0 || k === dense.length - 1 || dist(v, dense[0]) < LANE_END_PX || dist(v, dense[dense.length - 1]) < LANE_END_PX) return undefined;
+      if (nearAnchor(li, dense[k - 1], v) || nearAnchor(li, v, dense[k + 1])) return undefined;
+      const [a, b] = [dense[k - 1], dense[k + 1]];
+      const dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const best = coveredBy(v, [(b[0] - a[0]) / dl, (b[1] - a[1]) / dl]);
+      if (!best || best.d < LANE_MIN_OFFSET_PX) return undefined;
+      const want = best.half + laneHalfPx[li] + 1;
+      if (want - best.d > LANE_MAX_SHIFT_PX) return undefined;
+      const k2 = want / best.d;
+      const to: Vec = [best.q[0] + (v[0] - best.q[0]) * k2, best.q[1] + (v[1] - best.q[1]) * k2];
+      // Not into another carriageway (a path squeezed between two streets), onto a building or water, or across one on the way from the neighbours.
+      if (coveredBy(to, [(b[0] - a[0]) / dl, (b[1] - a[1]) / dl])) return undefined;
+      for (const o of [a, b]) for (let i = 0; i <= 6; i++) if (blocked([o[0] + ((to[0] - o[0]) * i) / 6, o[1] + ((to[1] - o[1]) * i) / 6])) return undefined;
+      return to;
+    });
+    if (!shifts.some(Boolean)) return;
+    const out = dense.map((v, k) => shifts[k] ?? v);
+    line.splice(0, line.length, ...out);
+    movedLanes++;
+    movedPoints += shifts.filter(Boolean).length;
+  });
+  return { lanes: movedLanes, vertices: movedPoints };
+}
+
 /** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
  *  units, along its tangent) until the centre and both corners of the end are on land, at most `BRIDGE_EXTEND_PX`, plus a little under the quay. */
 const BRIDGE_EXTEND_PX = 48;
@@ -1286,6 +1364,19 @@ function buildMap(cache: Cache) {
   const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
   const bikeWelded = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
   const bikeLines = snapLooseEnds(bikeWays, bikeWelded, drawnAtNode, roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] })));
+  // Nodes shared between bike ways and gravel paths (the shapes whose joints are validated): the places where paths join.
+  const highwayNodes = new Map<number, number>();
+  for (const w of els) if (w.type === 'way' && w.nodes && (isBikeWay(w) || (['footway', 'path', 'bridleway', 'track'].includes(w.tags?.highway ?? '') && UNPAVED.has(w.tags?.surface ?? '')))) for (const n of new Set(w.nodes)) highwayNodes.set(n, (highwayNodes.get(n) ?? 0) + 1);
+  // A path mapped closer to a street's centreline than the carriageway we draw is wide would be painted over (asphalt wins over lane): move it out beside the carriageway.
+  const clearedLanes = clearLanesOfRoads(
+    bikeLines,
+    bikeWays.map((w) => (Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE) * TILE_SIZE) / 2),
+    bikeWays.map((w) => !!w.tags?.bridge),
+    bikeWays.map((w) => w.geometry.filter((_, i) => (highwayNodes.get(w.nodes![i]) ?? 0) > 1).map(toTile)),
+    roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] })),
+    ([x, y]) => ['building', 'water'].includes(ground.get(Math.floor(x), Math.floor(y)) as string),
+  );
+  console.log(`Bike lanes moved out of the carriageway: ${clearedLanes.vertices} vertices on ${clearedLanes.lanes} lanes`);
   // A lane end that stops inside another lane's band (a branch joining a through path) would show a rounded cap sticking out past it: run the end
   // onto the other lane's centreline and cut it square, so nothing pokes out. Distances in tiles; `joined[i]` = [start, end].
   const joined = bikeWays.map(() => [false, false] as [boolean, boolean]);

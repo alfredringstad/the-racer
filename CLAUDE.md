@@ -62,6 +62,9 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) are vector lanes (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`),
   drawn by the game from their centreline (see `VectorOverlay`/`SurfaceField` below), flush with roads, tinted (`PALETTE.bikeLane`), surface
   `asphalt`. `cycleway=lane` tags on roads are still just the painted dashed marking (`scripts/lib/markings.ts`), not a lane shape.
+  A path mapped closer to a street's centreline than the carriageway we draw is wide would be painted over (asphalt wins over lane), so `clearLanesOfRoads` (fetch-map, after `snapLooseEnds`) cuts such stretches into
+  12 px steps and moves each point out beside the carriageway. It leaves ends (48 px), nodes shared with other paths, points that would land on a building, water or another carriageway, and paths that cross a street alone;
+  a path pinched between a street and a building (Gamla Rådstugugatan by Trädgårdsgatan) is still covered.
   `CyclistTraffic` riders (except rebels) ease sideways onto a lane that starts within `LANE_REACH` px of the road edge (probed per frame
   with `TrackMap.bikeLaneAt`) and back to the kerb line when it ends.
 - Tile roads are gone: every road, lane, walkway, bridge and tram deck is a vector shape and the map has no road tiles (`ROAD_*` and `BIKE_LANE*`
