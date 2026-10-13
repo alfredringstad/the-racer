@@ -827,6 +827,37 @@ function buildMap(cache: Cache) {
   const roadHalf = roads.map((w) => (roadWidth(w.tags!) * TILE_SIZE) / 2);
   const weldedRoads = weldEnds(roads, roadRaw, straightenLines(roadRaw), drawnAtNode);
   snapLooseEnds(roads, weldedRoads, drawnAtNode, roads.map((w, i) => ({ way: w, line: weldedRoads[i], half: roadHalf[i] }))).forEach((line, i) => straightRoad.set(roads[i], line));
+  // Forks: where one wide street ends at a node and two narrower streets leave it on the far side (a two-way street splitting into two one-lane
+  // carriageways), the legs would both start on the wide street's centreline and the kerb would step in, then flare out. Start each leg half
+  // the width difference to its own side instead, so together they cover the wide street's width at the split and then diverge.
+  {
+    const at = new Map<number, OsmWay[]>();
+    for (const w of roads) if (w.nodes?.length === w.geometry.length && !w.tags?.bridge) for (const n of [w.nodes[0], w.nodes[w.nodes.length - 1]]) at.set(n, [...(at.get(n) ?? []), w]);
+    const leaving = (w: OsmWay, n: number): Vec => {
+      const l = straightRoad.get(w)!;
+      const [a, b] = w.nodes![0] === n ? [l[0], l[1]] : [l[l.length - 1], l[l.length - 2]];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+    };
+    for (const [n, ws] of at) {
+      if (ws.length !== 3) continue;
+      const sorted = [...ws].sort((x, y) => roadWidth(y.tags!) - roadWidth(x.tags!));
+      const [big, ...legs] = sorted;
+      const diff = (roadWidth(big.tags!) - roadWidth(legs[0].tags!)) * TILE_SIZE;
+      if (diff <= 0 || roadWidth(legs[0].tags!) !== roadWidth(legs[1].tags!) || big.nodes![0] === big.nodes![big.nodes!.length - 1]) continue;
+      const db = leaving(big, n);
+      const dirs = legs.map((l) => leaving(l, n));
+      if (dirs.some((d) => d[0] * db[0] + d[1] * db[1] > -0.8)) continue; // both legs must carry on from the wide street
+      const sides = dirs.map((d) => Math.sign(d[0] * -db[1] + d[1] * db[0]));
+      if (sides[0] === sides[1]) continue;
+      legs.forEach((l, i) => {
+        const line = straightRoad.get(l)!;
+        const k = l.nodes![0] === n ? 0 : line.length - 1;
+        const off = ((sides[i] * diff) / 2) / TILE_SIZE;
+        line[k] = [line[k][0] + -db[1] * off, line[k][1] + db[0] * off];
+      });
+    }
+  }
   const roadEnds = new Map<number, Vec>();
   for (const w of roads) if (w.nodes?.length === w.geometry.length) for (const [n, k] of [[w.nodes[0], 0], [w.nodes[w.nodes.length - 1], -1]] as const) roadEnds.set(n, straightRoad.get(w)!.at(k)!);
   const roadKind = (w: OsmWay): 'asphalt' | 'cobble' => {
@@ -1100,6 +1131,35 @@ function buildMap(cache: Cache) {
   const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
   const bikeWelded = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
   const bikeLines = snapLooseEnds(bikeWays, bikeWelded, drawnAtNode, roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] })));
+  // A lane end that stops inside another lane's band (a branch joining a through path) would show a rounded cap sticking out past it: run the end
+  // onto the other lane's centreline and cut it square, so nothing pokes out. Distances in tiles; `joined[i]` = [start, end].
+  const joined = bikeWays.map(() => [false, false] as [boolean, boolean]);
+  bikeWays.forEach((w, wi) => {
+    const line = bikeLines[wi];
+    if (w.tags?.bridge || line.length < 2) return;
+    for (const end of [0, 1] as const) {
+      const at = line[end ? line.length - 1 : 0];
+      let best: { d: number; q: Vec } | undefined;
+      bikeWays.forEach((o, oi) => {
+        if (oi === wi || o.tags?.bridge) return;
+        const oHalf = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(o, 'width') ?? '') || 0) / METRES_PER_TILE) / 2;
+        const ol = bikeLines[oi];
+        for (let k = 1; k < ol.length; k++) {
+          const [ax, ay] = ol[k - 1];
+          const [bx, by] = ol[k];
+          const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1e-9;
+          const u = Math.max(0, Math.min(1, ((at[0] - ax) * (bx - ax) + (at[1] - ay) * (by - ay)) / l2));
+          const q: Vec = [ax + u * (bx - ax), ay + u * (by - ay)];
+          const d = Math.hypot(at[0] - q[0], at[1] - q[1]);
+          // Only the interior of the other lane counts (not its own end), and the end must lie within its band.
+          if (u > 0 && u < 1 && d <= oHalf && (!best || d < best.d)) best = { d, q };
+        }
+      });
+      if (!best) continue;
+      line[end ? line.length - 1 : 0] = best.q;
+      joined[wi][end] = true;
+    }
+  });
   bikeWays.forEach((w, wi) => {
     const onBridge = !!tag(w, 'bridge');
     const width = Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE);
@@ -1119,8 +1179,8 @@ function buildMap(cache: Cache) {
         });
       }
       // A lane that simply stops (nothing else touches its end node) ends square.
-      const flatStart = !!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1;
-      const flatEnd = !!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1;
+      const flatStart = joined[wi][0] || (!!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1);
+      const flatEnd = joined[wi][1] || (!!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1);
       lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width, deadEnds(w)) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
       // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
       // side away from the carriageway, as a walkway deck.

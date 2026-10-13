@@ -178,6 +178,8 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `deck-in-water` (a bridge end that touches no other way with water at its centre or a corner and land within 48 px ahead; a pier further out is fine) and `near-miss` (a loose,
   non-bridge end that stops 0.5–6 px short of a carriageway it runs towards). New rules go in `validateShapes`; fix a conflict in the generator, not with another pixel rule in `SurfaceField`.
   The map has 0 conflicts: keep it that way (fetch-map prints the count).
+- Forks and lane joins: where a wide street ends at a node and two narrower one-lane carriageways leave it, each leg starts half the width difference to its own side (fork block after `snapLooseEnds` in fetch-map), so the kerb doesn't step in and flare. A bike lane end that stops inside another lane's band
+  is moved onto that lane's centreline and cut square (`joined`), so no round cap pokes out.
 - Overpass mirrors sometimes return 504 or an HTML "too busy" page. The client falls back across mirrors.
 - Output must stay deterministic: the same cache gives the same JSON.
 
