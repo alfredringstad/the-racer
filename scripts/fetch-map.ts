@@ -119,7 +119,7 @@ const GRAVEL_MAX_TILES = 3;
 /** Paved footways (sidewalks, park and courtyard paths): a paving strip this wide (m, or the `width` tag) over open ground. */
 const FOOTWAY_M = GRAVEL_PATH_M;
 /** Flights of steps: width (m) when OSM gives none. */
-const STEPS_M = 2;
+const STEPS_M = GRAVEL_PATH_M;
 /** A boardwalk end snaps to the end of a path it joins when within this many px. */
 const BOARDWALK_SNAP_PX = 12;
 const FOOTWAY_MIN_TILES = GRAVEL_MIN_TILES;
@@ -475,105 +475,70 @@ function snapLooseEnds(ways: OsmWay[], lines: Vec[][], usage: Map<number, number
   return out;
 }
 
-/** A bike path mapped alongside a street can lie so close to its centreline that the (wider) carriageway we draw covers it ("asphalt wins over lane"). Where a path runs
- *  alongside a street (within ~30°) and its centre is inside the carriageway, it is cut into `LANE_STEP_PX` steps and each point is moved sideways, away from the street's
- *  centreline, until the path's band sits just beside the carriageway. Paths that cross a street, the first `LANE_END_PX` of either end, anything near a node shared with another
- *  path, and points that would end up on a building or in water stay as they were. Lines in tiles, `half` and `laneHalfPx` in px. */
+/** Bike paths are drawn on top of the carriageways they overlap (a path mapped on or beside a street is a lane painted on it), not under them. Every stretch of a path that runs
+ *  alongside a street (within ~30°) with its band overlapping the carriageway gets a `raised` copy (narrower, `RAISED_WIDTH_TILES`), and each such run is extended along the path
+ *  to where it leaves the road (at most `RAISED_REACH_PX`, e.g. through a junction), so it joins the visible path at both ends. A path that only crosses a street stays under it. */
 const LANE_ALONGSIDE_SIN = 0.5;
-const LANE_MIN_OFFSET_PX = 5;
-const LANE_MAX_SHIFT_PX = 40;
-const LANE_ANCHOR_PX = 32;
-const LANE_END_PX = 48;
-const LANE_STEP_PX = 12;
+const RAISED_STEP_TILES = 0.5;
+const RAISED_MIN_PX = 12;
+const RAISED_GAP_PX = 24;
+const RAISED_REACH_PX = 96;
+const RAISED_OVERLAP_PX = 4;
+const RAISED_WIDTH_TILES = 1.5;
 type RoadTarget = { way: OsmWay; line: Vec[]; half: number };
-/** The nearest street (lines in tiles, `half` in px) whose carriageway holds `v` (centre inside it) and runs alongside `dir` (within ~30°), with the distance (px) to its centreline. */
-function carriagewayAt(targets: RoadTarget[], v: Vec, dir: Vec): { d: number; q: Vec; half: number } | undefined {
-  let best: { d: number; q: Vec; half: number } | undefined;
+/** Whether a street's carriageway (lines in tiles, `half` in px) holds `v` within `reach` px of its edge: the nearest one, with the distance (px) to its centreline.
+ *  With a direction, only streets running alongside it (within ~30°) count. */
+function carriagewayAt(targets: RoadTarget[], v: Vec, dir: Vec | undefined, reach = 0): { d: number; half: number } | undefined {
+  let best: { d: number; half: number } | undefined;
   for (const t of targets) {
     if (t.way.tags?.bridge) continue;
     for (let j = 1; j < t.line.length; j++) {
       const [ax, ay] = t.line[j - 1];
       const [bx, by] = t.line[j];
       const sl = Math.hypot(bx - ax, by - ay) || 1e-9;
-      if (Math.abs(dir[0] * (by - ay) - dir[1] * (bx - ax)) / sl > LANE_ALONGSIDE_SIN) continue; // crosses the street
+      if (dir && Math.abs(dir[0] * (by - ay) - dir[1] * (bx - ax)) / sl > LANE_ALONGSIDE_SIN) continue; // crosses the street
       const u = Math.max(0, Math.min(1, ((v[0] - ax) * (bx - ax) + (v[1] - ay) * (by - ay)) / (sl * sl)));
-      const q: Vec = [ax + u * (bx - ax), ay + u * (by - ay)];
-      const d = Math.hypot(v[0] - q[0], v[1] - q[1]) * TILE_SIZE;
-      if (d < t.half && (!best || d < best.d)) best = { d, q, half: t.half };
+      const d = Math.hypot(v[0] - (ax + u * (bx - ax)), v[1] - (ay + u * (by - ay))) * TILE_SIZE;
+      if (d < t.half + reach && (!best || d < best.d)) best = { d, half: t.half };
     }
   }
   return best;
 }
 
-/** Stretches of a bike path (line in tiles) that still run with their centre inside a carriageway after `clearLanesOfRoads` (squeezed against a building or another street): the
- *  path is drawn on top of the road there ("raised"). Runs shorter than `RAISED_MIN_PX` are dropped, gaps shorter than `RAISED_GAP_PX` are bridged. Points in tiles. */
-const RAISED_STEP_TILES = 0.5;
-const RAISED_MIN_PX = 12;
-const RAISED_GAP_PX = 24;
-function pinchedRuns(line: Vec[], targets: RoadTarget[]): Vec[][] {
+function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec[][] {
   const samples = samplePolylineWithDir(line, RAISED_STEP_TILES);
-  const flags = samples.map(([x, y, dx, dy]) => !!carriagewayAt(targets, [x, y], [dx, dy]));
-  const maxGap = Math.floor(RAISED_GAP_PX / (RAISED_STEP_TILES * TILE_SIZE));
-  const runs: Vec[][] = [];
+  const stepPx = RAISED_STEP_TILES * TILE_SIZE;
+  const core = samples.map(([x, y, dx, dy]) => !!carriagewayAt(targets, [x, y], [dx, dy], laneHalfPx - RAISED_OVERLAP_PX));
+  const inRoad = samples.map(([x, y]) => !!carriagewayAt(targets, [x, y], undefined));
+  const maxGap = Math.floor(RAISED_GAP_PX / stepPx);
+  const reach = Math.ceil(RAISED_REACH_PX / stepPx);
+  const runs: [number, number][] = [];
   for (let i = 0; i < samples.length; ) {
-    if (!flags[i]) { i++; continue; }
+    if (!core[i]) { i++; continue; }
     let end = i;
-    for (let j = i + 1; j < samples.length && j - end <= maxGap + 1; j++) if (flags[j]) end = j;
-    if ((end - i) * RAISED_STEP_TILES * TILE_SIZE >= RAISED_MIN_PX) runs.push(samples.slice(i, end + 1).map(([x, y]) => [x, y] as Vec));
+    for (let j = i + 1; j < samples.length && j - end <= maxGap + 1; j++) if (core[j]) end = j;
+    if ((end - i) * stepPx >= RAISED_MIN_PX) runs.push([i, end]);
     i = end + 1;
   }
-  return runs;
-}
-
-function clearLanesOfRoads(lines: Vec[][], laneHalfPx: number[], skip: boolean[], anchors: Vec[][], targets: RoadTarget[], blocked: (p: Vec) => boolean): { lanes: number; vertices: number } {
-  const dist = (a: Vec, b: Vec) => Math.hypot(a[0] - b[0], a[1] - b[1]) * TILE_SIZE;
-  const coveredBy = (v: Vec, dir: Vec) => carriagewayAt(targets, v, dir);
-  const nearAnchor = (li: number, a: Vec, b: Vec) =>
-    anchors[li].some(([x, y]) => {
-      const l2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1e-9;
-      const u = Math.max(0, Math.min(1, ((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / l2));
-      return dist([x, y], [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]) < LANE_ANCHOR_PX;
-    });
-  let movedLanes = 0;
-  let movedPoints = 0;
-  lines.forEach((line, li) => {
-    if (skip[li] || line.length < 2) return;
-    // Cut the segments that run inside a carriageway into short steps, so each part can move on its own.
-    const dense: Vec[] = [];
-    for (let i = 0; i + 1 < line.length; i++) {
-      const [a, b] = [line[i], line[i + 1]];
-      dense.push(a);
-      const len = dist(a, b);
-      const dir: Vec = [(b[0] - a[0]) / (len / TILE_SIZE || 1), (b[1] - a[1]) / (len / TILE_SIZE || 1)];
-      const n = Math.ceil(len / LANE_STEP_PX);
-      const steps: Vec[] = [];
-      for (let k = 1; k < n; k++) steps.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
-      if (n > 1 && [a, ...steps, b].some((v) => coveredBy(v, dir))) dense.push(...steps);
+  // Run on along the path while it is still inside a carriageway, if it gets out of it within reach: then the copy joins the visible path on open ground.
+  const extend = (from: number, step: 1 | -1): number => {
+    let k = from;
+    for (let n = 0; n < reach; n++) {
+      const next = k + step;
+      if (next < 0 || next >= samples.length) return from;
+      k = next;
+      if (!inRoad[k]) return k;
     }
-    dense.push(line[line.length - 1]);
-    const shifts = dense.map((v, k) => {
-      if (k === 0 || k === dense.length - 1 || dist(v, dense[0]) < LANE_END_PX || dist(v, dense[dense.length - 1]) < LANE_END_PX) return undefined;
-      if (nearAnchor(li, dense[k - 1], v) || nearAnchor(li, v, dense[k + 1])) return undefined;
-      const [a, b] = [dense[k - 1], dense[k + 1]];
-      const dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const best = coveredBy(v, [(b[0] - a[0]) / dl, (b[1] - a[1]) / dl]);
-      if (!best || best.d < LANE_MIN_OFFSET_PX) return undefined;
-      const want = best.half + laneHalfPx[li] + 1;
-      if (want - best.d > LANE_MAX_SHIFT_PX) return undefined;
-      const k2 = want / best.d;
-      const to: Vec = [best.q[0] + (v[0] - best.q[0]) * k2, best.q[1] + (v[1] - best.q[1]) * k2];
-      // Not into another carriageway (a path squeezed between two streets), onto a building or water, or across one on the way from the neighbours.
-      if (coveredBy(to, [(b[0] - a[0]) / dl, (b[1] - a[1]) / dl])) return undefined;
-      for (const o of [a, b]) for (let i = 0; i <= 6; i++) if (blocked([o[0] + ((to[0] - o[0]) * i) / 6, o[1] + ((to[1] - o[1]) * i) / 6])) return undefined;
-      return to;
-    });
-    if (!shifts.some(Boolean)) return;
-    const out = dense.map((v, k) => shifts[k] ?? v);
-    line.splice(0, line.length, ...out);
-    movedLanes++;
-    movedPoints += shifts.filter(Boolean).length;
-  });
-  return { lanes: movedLanes, vertices: movedPoints };
+    return from;
+  };
+  const out: [number, number][] = [];
+  for (const [a, b] of runs) {
+    const run: [number, number] = [inRoad[a - 1] ? extend(a, -1) : a, inRoad[b + 1] ? extend(b, 1) : b];
+    const last = out[out.length - 1];
+    if (last && run[0] <= last[1]) last[1] = Math.max(last[1], run[1]);
+    else out.push(run);
+  }
+  return out.map(([a, b]) => samples.slice(a, b + 1).map(([x, y]) => [x, y] as Vec));
 }
 
 /** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
@@ -1391,19 +1356,6 @@ function buildMap(cache: Cache) {
   const bikeRaw = bikeWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES));
   const bikeWelded = weldEnds(bikeWays, bikeRaw, straightenLines(bikeRaw), drawnAtNode, roadEnds);
   const bikeLines = snapLooseEnds(bikeWays, bikeWelded, drawnAtNode, roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] })));
-  // Nodes shared between bike ways and gravel paths (the shapes whose joints are validated): the places where paths join.
-  const highwayNodes = new Map<number, number>();
-  for (const w of els) if (w.type === 'way' && w.nodes && (isBikeWay(w) || (['footway', 'path', 'bridleway', 'track'].includes(w.tags?.highway ?? '') && UNPAVED.has(w.tags?.surface ?? '')))) for (const n of new Set(w.nodes)) highwayNodes.set(n, (highwayNodes.get(n) ?? 0) + 1);
-  // A path mapped closer to a street's centreline than the carriageway we draw is wide would be painted over (asphalt wins over lane): move it out beside the carriageway.
-  const clearedLanes = clearLanesOfRoads(
-    bikeLines,
-    bikeWays.map((w) => (Math.max(BIKE_LANE_MIN_TILES, (Number.parseFloat(tag(w, 'width') ?? '') || 0) / METRES_PER_TILE) * TILE_SIZE) / 2),
-    bikeWays.map((w) => !!w.tags?.bridge),
-    bikeWays.map((w) => w.geometry.filter((_, i) => (highwayNodes.get(w.nodes![i]) ?? 0) > 1).map(toTile)),
-    roads.map((w, i) => ({ way: w, line: straightRoad.get(w)!, half: roadHalf[i] })),
-    ([x, y]) => ['building', 'water'].includes(ground.get(Math.floor(x), Math.floor(y)) as string),
-  );
-  console.log(`Bike lanes moved out of the carriageway: ${clearedLanes.vertices} vertices on ${clearedLanes.lanes} lanes`);
   // A lane end that stops inside another lane's band (a branch joining a through path) would show a rounded cap sticking out past it: run the end
   // onto the other lane's centreline and cut it square, so nothing pokes out. Distances in tiles; `joined[i]` = [start, end].
   const joined = bikeWays.map(() => [false, false] as [boolean, boolean]);
@@ -1455,10 +1407,10 @@ function buildMap(cache: Cache) {
       const flatStart = joined[wi][0] || (!!w.nodes && (waysAtNode.get(w.nodes[0]) ?? 0) <= 1);
       const flatEnd = joined[wi][1] || (!!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1);
       lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width, deadEnds(w)) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
-      // Where the path still lies inside a carriageway (squeezed against a building), it is drawn on top of the road: a copy of that stretch, square-ended.
+      // A path overlapping a carriageway is drawn on top of the road: a narrower copy of that stretch, square-ended, run on to where it leaves the road.
       if (!vectorBridge)
-        pinchedRuns(run.pts, laneTargets).forEach((pts, n) =>
-          raisedLanes.push({ flatStart: true, flatEnd: true, raised: true, key: `lane:way/${w.id}#${lanes.length - 1}+raised${n}`, osm: `way/${w.id}`, points: pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE }),
+        raisedRuns(run.pts, (width * TILE_SIZE) / 2, laneTargets).forEach((pts, n) =>
+          raisedLanes.push({ flatStart: true, flatEnd: true, raised: true, key: `lane:way/${w.id}#${lanes.length - 1}+raised${n}`, osm: `way/${w.id}`, points: pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: Math.min(width, RAISED_WIDTH_TILES) * TILE_SIZE }),
         );
       // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
       // side away from the carriageway, as a walkway deck.
@@ -1499,7 +1451,7 @@ function buildMap(cache: Cache) {
       }
     }
   });
-  console.log(`Bike lanes drawn on top of the road where squeezed: ${raisedLanes.length} stretches`);
+  console.log(`Bike lanes drawn on top of the road: ${raisedLanes.length} stretches`);
   console.log(`Bike lanes: ${lanes.length} drawn as vectors, ${passageTiles} building tiles opened as passages`);
 
   // Unpaved footways and paths (surface gravel, compacted, dirt...: mostly park paths) are gravel strips over the open ground they cross; they change nothing in
