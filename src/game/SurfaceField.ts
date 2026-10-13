@@ -173,6 +173,7 @@ export class SurfaceFields {
 
     // 2b. A bike lane squeezed against a building lies inside the carriageway: it is drawn over the road there.
     const laneLevel = COVER.findIndex((c) => c.kind === 'lane') + 1;
+    const raised = new Uint8Array(pw * ph);
     for (const i of ids) {
       const s = this.shapes.segments[i];
       if (!s.raised) continue;
@@ -183,7 +184,10 @@ export class SurfaceFields {
       for (let py = py0; py <= py1; py++)
         for (let px = px0; px <= px1; px++) {
           const ci = (py - y0 + pm) * pw + px - x0 + pm;
-          if ((cover[ci] === 5 || cover[ci] === 6) && segmentDist(s, px + 0.5, py + 0.5) <= s.half) cover[ci] = laneLevel;
+          if ((cover[ci] === 5 || cover[ci] === 6 || cover[ci] <= laneLevel) && segmentDist(s, px + 0.5, py + 0.5) <= s.half) {
+            cover[ci] = laneLevel;
+            raised[ci] = 1;
+          }
         }
     }
 
@@ -246,6 +250,7 @@ export class SurfaceFields {
           // A walkway (level 1) is only drawn over water; everything else on open ground, and over water as a deck or shore pixel.
           // A deck pixel the outlines call water or grass on a land tile (the shoreline cuts the quay tile; a grass strip at the end of a deck) is drawn too: a walkway is otherwise skipped on land.
           if (k === 0 && (wedge[i] || (deck[i] && (kind === WATER || kind === GRASS)))) v |= DRAWN | OVER_WATER;
+          else if (k === 1 && raised[i]) v |= DRAWN; // a lane over a junction's road tiles (tiles draw plain asphalt there)
           else if (k === 0 ? level > 1 : k === 3 && (deck[i] === 1 || shore)) {
             v |= DRAWN;
             if (k === 3 && !shore) v |= OVER_WATER;

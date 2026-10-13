@@ -64,10 +64,10 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   fetch-map: not `bicycle=no`, foot-only, access-restricted or unpaved) are vector lanes (`BIKE_LANE_MIN_TILES` = 2 wide, or the mapped `width`),
   drawn by the game from their centreline (see `VectorOverlay`/`SurfaceField` below), flush with roads, tinted (`PALETTE.bikeLane`), surface
   `asphalt`. `cycleway=lane` tags on roads are still just the painted dashed marking (`scripts/lib/markings.ts`), not a lane shape.
-  A path mapped closer to a street's centreline than the carriageway we draw is wide would be painted over (asphalt wins over lane), so `clearLanesOfRoads` (fetch-map, after `snapLooseEnds`) cuts such stretches into
-  12 px steps and moves each point out beside the carriageway. It leaves ends (48 px), nodes shared with other paths, points that would land on a building, water or another carriageway, and paths that cross a street alone;
-  A path that is still inside a carriageway afterwards (pinched between a street and a building, e.g. Gamla Rådstugugatan by Trädgårdsgatan) gets a `raised` copy of that stretch in the `lanes` layer (`pinchedRuns`, key
-  `lane:way/ID#n+raisedK`, square-ended, ~76 on the map; not given to markings or validation): `SurfaceField` step 2b stamps it over asphalt/cobble, so the path shows on top of the road.
+  Bike paths are drawn on top of the carriageways they overlap, not under them: every stretch that runs alongside a street (within ~30°) with its band overlapping the carriageway gets a `raised` copy in the `lanes` layer
+  (`raisedRuns` in fetch-map; narrower, `RAISED_WIDTH_TILES` 1.5; key `lane:way/ID#n+raisedK`, square-ended; ~75 in the frame; not given to markings or validation). Each run is extended along the path to where it leaves the
+  road (at most `RAISED_REACH_PX`, so it runs through a junction and joins the visible path on open ground at both ends); a path that only crosses a street stays under it. `SurfaceField` step 2b stamps the copy over
+  asphalt/cobble and over a junction's road tiles (the `raised` mask lets it be drawn there). Paths keep their OSM line (there is no sideways nudging any more).
   `CyclistTraffic` riders (except rebels) ease sideways onto a lane that starts within `LANE_REACH` px of the road edge (probed per frame
   with `TrackMap.bikeLaneAt`) and back to the kerb line when it ends.
 - Tile roads are gone: every road, lane, walkway, bridge and tram deck is a vector shape and the map has no road tiles (`ROAD_*` and `BIKE_LANE*`
