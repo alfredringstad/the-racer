@@ -2393,6 +2393,7 @@ function buildMap(cache: Cache) {
     // The deck's rail sits at its edge, so a point a few px outside the shape still counts (flagpoles along a bridge stand on the railing).
     const bridgeDecks = [...vectorRoads, ...lanes].filter((v) => v.bridge);
     const DECK_MARGIN_PX = 4;
+    const RAIL_INSET_PX = 1.5;
     const onBridgeDeck = (x: number, y: number) =>
       bridgeDecks.some((v) => v.points.some((a, i) => {
         if (i === 0) return false;
@@ -2401,6 +2402,34 @@ function buildMap(cache: Cache) {
         const t = Math.max(0, Math.min(1, ((x - b[0]) * dx + (y - b[1]) * dy) / (dx * dx + dy * dy || 1)));
         return Math.hypot(x - (b[0] + dx * t), y - (b[1] + dy * t)) <= v.widthPx / 2 + DECK_MARGIN_PX;
       }));
+    /** Distance from a point to a deck's centreline segment, and that segment's unit normal. */
+    const nearestDeckSegment = (x: number, y: number, reach: number) => {
+      let best: { d: number; nx: number; ny: number } | undefined;
+      for (const v of bridgeDecks)
+        for (let i = 1; i < v.points.length; i++) {
+          const [a, b] = [v.points[i], v.points[i - 1]];
+          const [dx, dy] = [a[0] - b[0], a[1] - b[1]];
+          const len = Math.hypot(dx, dy) || 1;
+          const t = Math.max(0, Math.min(1, ((x - b[0]) * dx + (y - b[1]) * dy) / (len * len)));
+          const d = Math.hypot(x - (b[0] + dx * t), y - (b[1] + dy * t)) - v.widthPx / 2;
+          if (d <= reach && (!best || d < best.d)) best = { d, nx: -dy / len, ny: dx / len };
+        }
+      return best;
+    };
+    const insideDeck = (x: number, y: number) => !!nearestDeckSegment(x, y, 0);
+    /** A point on a bridge deck moves sideways, along the deck's normal, to the nearer edge of all the decks together (where the rail is), a pixel and a half inside it. */
+    const toBridgeRail = (x: number, y: number): Vec => {
+      const near = nearestDeckSegment(x, y, 0);
+      if (!near) return [x, y];
+      const edge = (sign: number) => {
+        let d = 0;
+        while (d < 48 && insideDeck(x + sign * near.nx * d, y + sign * near.ny * d)) d += 0.5;
+        return d;
+      };
+      const [up, down] = [edge(1), edge(-1)];
+      const [sign, e] = up <= down ? [1, up] : [-1, down];
+      return [x + sign * near.nx * Math.max(0, e - RAIL_INSET_PX), y + sign * near.ny * Math.max(0, e - RAIL_INSET_PX)];
+    };
     const standsOnDeckOrWater = (kind: string, x: number, y: number) => {
       const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
       if (!ground.inBounds(c, r)) return false;
@@ -2471,6 +2500,8 @@ function buildMap(cache: Cache) {
           }
         if (found) [x, y] = found;
       }
+      // A flagpole on a bridge stands on the rail, at the deck's outer edge, not in the middle of a lane.
+      if (kind === 'flagpole') [x, y] = toBridgeRail(x, y);
       if (!openAt(x, y) && !standsOnDeckOrWater(kind, x, y)) {
         dropped++;
         const [dc, dr] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];

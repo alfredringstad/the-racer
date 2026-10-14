@@ -46,7 +46,7 @@ const ART_NAMES: Record<string, string> = { statue: 'STATY', sculpture: 'SKULPTU
 /** How close (px) you must be for the sign. */
 const LABEL_REACH = 40;
 const DEPTH = 0.45;
-const PAD = 12;
+const PAD = 24;
 
 /**
  * Street furniture from the map's `furniture` layer (OSM benches, bins, shelters, bike racks, post boxes, recycling, fountains, vending
@@ -262,10 +262,14 @@ function draw(p: Piece, px: Px) {
       px(x - 2, y - 17, P.ink, 5, 1);
       break;
     case 'flagpole':
-      px(x, y - 11, P.stoneDark, 1, 12);
-      px(x + 1, y - 11, P.awningBlue, 5, 3); // the flag: yellow cross on blue
-      px(x + 1, y - 10, P.gold, 5, 1);
-      px(x + 2, y - 11, P.gold, 1, 3);
+      // A tall pole with a gilt ball on top and a Swedish flag (yellow cross on blue) flying to the east.
+      shadow(px, x, y, 3, 2);
+      px(x, y - 21, P.stoneDark, 1, 22); // the pole
+      px(x - 1, y - 23, P.gold, 3, 2); // the ball
+      px(x + 1, y - 21, P.awningBlue, 11, 7); // the flag
+      px(x + 1, y - 18, P.gold, 11, 2); // the cross: horizontal arm
+      px(x + 4, y - 21, P.gold, 2, 7); // and the vertical one, nearer the pole
+      px(x + 1, y - 14, P.ink, 11, 1, 0.25); // the flag's lower edge in shade
       px(x, y, P.ink, 1, 1);
       break;
     case 'playground': {
