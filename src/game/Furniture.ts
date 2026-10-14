@@ -46,6 +46,9 @@ const ART_NAMES: Record<string, string> = { statue: 'STATY', sculpture: 'SKULPTU
 /** How close (px) you must be for the sign. */
 const LABEL_REACH = 40;
 const DEPTH = 0.45;
+/** Kinds with a part that stands above vehicles: that part is drawn on a second canvas over them (as tree crowns are). */
+const TALL = new Set(['flagpole']);
+const TOP_DEPTH = 20;
 const PAD = 32;
 
 /**
@@ -100,7 +103,16 @@ export class Furniture {
   }
 
   drawChunk(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
-    const here = this.pieces.filter((p) => p.x > x0 - PAD && p.x < x0 + w + PAD && p.y > y0 - PAD && p.y < y0 + h + PAD);
+    return this.paint(scene, key, x0, y0, w, h, false);
+  }
+
+  /** The parts that rise above the cars (flags): per chunk like `drawChunk`, but at the depth of the tree crowns. */
+  drawTops(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
+    return this.paint(scene, key, x0, y0, w, h, true);
+  }
+
+  private paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, tops: boolean): Phaser.GameObjects.Image | undefined {
+    const here = this.pieces.filter((p) => p.x > x0 - PAD && p.x < x0 + w + PAD && p.y > y0 - PAD && p.y < y0 + h + PAD && (!tops || TALL.has(p.kind)));
     if (!here.length) return undefined;
     const tex = scene.textures.createCanvas(key, w, h)!;
     const ctx = tex.context;
@@ -109,10 +121,10 @@ export class Furniture {
       ctx.fillStyle = hex(colour);
       ctx.fillRect(Math.round(x - x0), Math.round(y - y0), wd, ht);
     };
-    for (const p of here) if (!p.labelOnly) draw(p, px);
+    for (const p of here) if (!p.labelOnly) draw(p, px, tops);
     ctx.globalAlpha = 1;
     tex.refresh();
-    return scene.add.image(x0, y0, key).setOrigin(0).setDepth(DEPTH);
+    return scene.add.image(x0, y0, key).setOrigin(0).setDepth(tops ? TOP_DEPTH : DEPTH);
   }
 }
 
@@ -128,8 +140,9 @@ const noise = (x: number, y: number) => {
 /** A drop shadow under a thing `w`×`h` px centred on (x, y), a pixel to the south-east. */
 const shadow = (px: Px, x: number, y: number, w: number, h: number) => px(x - w / 2 + 1, y - h / 2 + 1, PALETTE.ink, w, h, 0.28);
 
-function draw(p: Piece, px: Px) {
+function draw(p: Piece, px: Px, tops: boolean) {
   const P = PALETTE;
+  if (tops && p.kind !== 'flagpole') return;
   const x = Math.round(p.x);
   const y = Math.round(p.y);
   switch (p.kind) {
@@ -262,15 +275,20 @@ function draw(p: Piece, px: Px) {
       px(x - 2, y - 17, P.ink, 5, 1);
       break;
     case 'flagpole':
-      // A tall pole with a gilt ball on top and a Swedish flag (yellow cross on blue, 8:5) flying to the east.
-      shadow(px, x, y, 3, 2);
-      px(x, y - 28, P.stoneDark, 1, 29); // the pole
+      // A tall pole with a gilt ball on top and a Swedish flag (yellow cross on blue, 8:5) flying to the east. The foot is on the ground; the pole above it, the ball and the
+      // flag are drawn over vehicles.
+      if (!tops) {
+        shadow(px, x, y, 3, 2);
+        px(x, y - 3, P.stoneDark, 1, 4);
+        px(x, y, P.ink, 1, 1);
+        break;
+      }
+      px(x, y - 28, P.stoneDark, 1, 25); // the pole
       px(x - 1, y - 30, P.gold, 3, 2); // the ball
       px(x + 1, y - 28, P.awningBlue, 16, 10); // the flag
       px(x + 1, y - 24, P.gold, 16, 2); // the cross: horizontal arm
       px(x + 5, y - 28, P.gold, 2, 10); // and the vertical one, nearer the pole
       px(x + 1, y - 18, P.ink, 16, 1, 0.25); // the flag's lower edge in shade
-      px(x, y, P.ink, 1, 1);
       break;
     case 'playground': {
       // A sandpit with a wooden rim and a swing set behind it (a frame, two seats on chains); mirrored on half of them by position.
