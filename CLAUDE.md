@@ -191,7 +191,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `RoadMarkings` still support all kinds. Parking `slots` come from `scripts/lib/parking.ts`, unchanged. Signs and signals (`signs.ts`, `signals.ts`) are separate and untouched.
   - `marking.zebra.bike` (`bikeCrossings`): a lane end that stops at a road edge (within `EDGE_SLACK_PX`, heading into it) or a lane that runs across a road gives a *contact*; two contacts on opposite sides of the
     same road within `MAX_OFFSET_PX` along it become one zebra, square to the road (normal at the midpoint along the centreline), edge to edge, depth 3 m. Only non-bridge asphalt/cobble road shapes; tram decks excluded.
-    Key `zebra:bike:<road key>:<lane keys>@<s>`. About 130 on the map. `snapZebras` (edits.ts) still snaps their ends to the road edge.
+    Key `zebra:bike:<road key>:<lane keys>@<s>`. About 230 on the map: the rule also takes paved `footway` and `gravel` path shapes as lanes (fetch-map passes them in with `lanes`), so every place a foot or bike path crosses a road gets one (about 90 from footways; keys still say `zebra:bike`). OSM `highway=crossing` nodes are not used. `snapZebras` (edits.ts) still snaps their ends to the road edge.
 - Validation (`scripts/lib/validate.ts`, run at the end of `buildMap`): checks the emitted road and lane shapes against each other before anything is drawn and writes
   `data/map-conflicts.json` (committed). Rule `ends-apart`: where an end of one way's shape sits on an OSM node another way's shape also uses, it must continue the other
   (ends within 2 px, only checked at plain two-way joints; three or more ways meeting hide the ends under the crossing street) or lie inside its carriageway. Straightening, simplifying

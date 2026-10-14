@@ -2656,7 +2656,10 @@ function buildMap(cache: Cache) {
   const squareIndex = new ShapeIndex([], [], squareAreas);
   // Markings are drawn by rules over the emitted shapes (see scripts/lib/markings.ts).
   const markings: Marking[] = bikeCrossings(
-    lanes,
+    [
+      ...lanes,
+      ...vectorRoads.filter((v) => (v.kind === 'footway' || v.kind === 'gravel') && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx })),
+    ],
     vectorRoads.filter((v) => (v.kind === 'asphalt' || v.kind === 'cobble') && v.highway !== 'tram' && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx })),
     METRES_PER_TILE / TILE_SIZE,
   ).filter((mk) => mk.kind === 'arrow' ? inside(mk) : mk.points.some(inside));
