@@ -562,9 +562,9 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
   return out.map(([a, b]) => samples.slice(a, b + 1).map(([x, y]) => [x, y] as Vec));
 }
 
-/** A path that ends at a node on a street (so it meets the carriageway square-on, with no zebra to show it) would vanish under the asphalt: give each such end a raised stub from where
- *  the path enters the carriageway up to its end, unless a raised run already covers the end. */
-function raisedStubs(line: Vec[], targets: RoadTarget[], runs: Vec[][]): Vec[][] {
+/** A path that meets a street square-on and carries on across it (another path leaves the same node) would vanish under the asphalt: give such an end a raised stub from where the path enters
+ *  the carriageway up to its end (the street's centreline), unless a raised run already covers it. A path that simply stops at the street (no other path at the node) ends at the kerb. */
+function raisedStubs(line: Vec[], targets: RoadTarget[], runs: Vec[][], continued: [boolean, boolean]): Vec[][] {
   const samples = samplePolylineWithDir(line, RAISED_STEP_TILES, true);
   const stepPx = RAISED_STEP_TILES * TILE_SIZE;
   const inRoad = samples.map(([x, y]) => !!carriagewayAt(targets, [x, y], undefined));
@@ -573,7 +573,7 @@ function raisedStubs(line: Vec[], targets: RoadTarget[], runs: Vec[][]): Vec[][]
   for (const end of [0, 1] as const) {
     const last = end ? samples.length - 1 : 0;
     const step = end ? -1 : 1;
-    if (!inRoad[last]) continue;
+    if (!continued[end] || !inRoad[last]) continue;
     const [ex, ey] = samples[last];
     if (runs.some((r) => r.some(([x, y]) => Math.hypot(x - ex, y - ey) * TILE_SIZE <= RAISED_OVERLAP_PX))) continue;
     let k = last;
@@ -1001,6 +1001,15 @@ function buildMap(cache: Cache) {
   // A street that simply stops (no other road or bike way touches its last node; footways don't count) ends square too, not in a half-circle.
   const waysAtNode = new Map<number, number>();
   for (const w of els) if (w.type === 'way' && w.tags?.highway && ((isDrawnRoad(w.tags.highway, w.tags) && !buriedService.has(w.id)) || isBikeWay(w) || isTransitStreet(w)) && w.nodes) for (const n of new Set(w.nodes)) waysAtNode.set(n, (waysAtNode.get(n) ?? 0) + 1);
+  // Nodes shared by footways, paths and cycleways (crossing links excluded, they are not drawn): where one of them carries on from a path's end.
+  const pathsAtNode = new Map<number, Set<number>>();
+  for (const w of els)
+    if (w.type === 'way' && w.nodes && /^(footway|path|cycleway|bridleway|steps)$/.test(w.tags?.highway ?? '') && w.tags?.footway !== 'crossing' && !w.tags?.crossing)
+      for (const n of w.nodes) pathsAtNode.set(n, (pathsAtNode.get(n) ?? new Set<number>()).add(w.id));
+  const continuesAt = (w: OsmWay, end: 0 | 1): boolean => {
+    const node = w.nodes?.[end ? w.nodes.length - 1 : 0];
+    return node !== undefined && [...(pathsAtNode.get(node) ?? [])].some((id) => id !== w.id);
+  };
   const bikeWays = els.filter((w): w is OsmWay => w.type === 'way' && isBikeWay(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !underground(w));
   // How many drawn ways (streets and bike ways) use each node, for `weldEnds`.
   const drawnAtNode = new Map<number, number>();
@@ -1475,7 +1484,7 @@ function buildMap(cache: Cache) {
       // A path overlapping a carriageway is drawn on top of the road: a narrower copy of that stretch, square-ended, run on to where it leaves the road.
       if (!vectorBridge) {
         const runs = raisedRuns(run.pts, (width * TILE_SIZE) / 2, laneTargets);
-        [...runs, ...raisedStubs(run.pts, laneTargets, runs)].forEach((pts, n) =>
+        [...runs, ...raisedStubs(run.pts, laneTargets, runs, [continuesAt(w, 0), continuesAt(w, 1)])].forEach((pts, n) =>
           raisedLanes.push({ flatStart: true, flatEnd: true, raised: true, key: `lane:way/${w.id}#${lanes.length - 1}+raised${n}`, osm: `way/${w.id}`, points: pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: Math.min(width, RAISED_WIDTH_TILES) * TILE_SIZE }),
         );
       }
