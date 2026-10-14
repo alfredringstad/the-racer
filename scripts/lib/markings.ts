@@ -2,7 +2,8 @@
 // All rules work in map pixels on the emitted vector shapes (roads and bike lanes), so paint always lines up with what is drawn.
 //
 // Rules so far:
-//   - marking.zebra.bike: a zebra crossing where a bike or foot path meets a road from both sides, laid square to the road.
+//   - marking.crossing.bike: a bike crossing (two dashed lines the width of the path) where a bike path meets a road from both sides.
+//   - marking.zebra.foot: a zebra crossing where a footway or gravel path meets a road from both sides, laid square to the road.
 //   - marking.zebra.node: a mapped crossing node no path leads to (sidewalk to sidewalk), laid square to its road.
 // (Centre lines, lane dividers, stop lines, give-way teeth and turn arrows were removed; add them back as rules here.)
 
@@ -21,7 +22,7 @@ export interface Provenance {
 
 export type Marking = Provenance &
   (
-    | { kind: 'line'; points: Pt[]; dash: number; gap: number; style: 'centre' | 'lane' | 'bike' }
+    | { kind: 'line'; points: Pt[]; dash: number; gap: number; style: 'centre' | 'lane' | 'bike' | 'crossing' }
     | { kind: 'stop'; points: [Pt, Pt]; width: number }
     | { kind: 'giveway'; points: [Pt, Pt]; towards: Pt } // teeth point towards `towards` (approaching traffic)
     | { kind: 'zebra'; points: [Pt, Pt]; depth: number } // a→b spans the road; stripes run along the road
@@ -116,12 +117,45 @@ function pointAt(pts: [number, number][], s: number) {
   return { x: pts[0][0], y: pts[0][1], tx: 1, ty: 0 };
 }
 
+/** A crossing that was placed: the road it crosses, where along it, and what was drawn. */
+export interface PlacedCrossing {
+  road: RuleRoad;
+  s: number;
+  marks: Marking[];
+}
+
+/** A Swedish cykelpassage: two rows of white squares (px, ~0.7 m) a little over a square apart. */
+const BIKE_SQUARE_PX = 5;
+const BIKE_SQUARE_GAP_PX = 7;
+/** A bike crossing is this wide (px) at most; a pedestrian zebra beside it keeps `ZEBRA_GAP_PX` clear of its edge. */
+const BIKE_CROSSING_MAX_PX = 24;
+const ZEBRA_GAP_PX = 3;
+
+/** Moves a pedestrian crossing at `s` along `road` until it clears the bike crossings there, away from them (towards `prefer` when it sits on one). */
+function clearOfBikes(road: RuleRoad, s: number, bikes: PlacedCrossing[], zebraDepth: number, prefer: 1 | -1 = 1): number {
+  let total = 0;
+  for (let i = 1; i < road.points.length; i++) total += Math.hypot(road.points[i][0] - road.points[i - 1][0], road.points[i][1] - road.points[i - 1][1]);
+  let at = s;
+  for (let pass = 0; pass < 3; pass++)
+    for (const b of bikes) {
+      if (b.road !== road) continue;
+      const clear = BIKE_CROSSING_MAX_PX / 2 + ZEBRA_GAP_PX + zebraDepth / 2;
+      const d = at - b.s;
+      if (Math.abs(d) >= clear) continue;
+      const side = d === 0 ? prefer : Math.sign(d);
+      // Stay on the road: a crossing beside one at the end of an arm goes the other way.
+      const target = b.s + side * clear;
+      at = target > total || target < 0 ? b.s - side * clear : target;
+    }
+  return at;
+}
+
 /**
- * Rule `marking.zebra.bike`: where a bike path ends at a road and another path ends at the same road on the other side (or one path simply
+ * Rule `marking.crossing.bike` / `marking.zebra.foot`: where a bike path ends at a road and another path ends at the same road on the other side (or one path simply
  * runs across it), the cyclists cross there, so the crossing is a zebra. It is laid square to the road, centred between the two path ends
  * (along the road), and spans the carriageway edge to edge.
  */
-export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: number): Marking[] {
+export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: number, kind: 'bike' | 'foot', bikes: PlacedCrossing[] = []): PlacedCrossing[] {
   const m = (metres: number) => metres / mPerPx;
   const contacts: Contact[] = [];
 
@@ -228,20 +262,24 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
     }
   pairs.sort((p, q) => p.off - q.off || (p.a.lane.key + p.b.lane.key < q.a.lane.key + q.b.lane.key ? -1 : 1));
   const used = new Set<Contact>();
-  const out: Marking[] = [];
+  const out: PlacedCrossing[] = [];
   const placed: { road: RuleRoad; s: number }[] = [];
+  const depth = m(3);
   for (const { a, b } of pairs) {
     if (used.has(a) || used.has(b)) continue;
-    // A footway beside a bike path makes a second pair at the same place: one zebra covers both.
+    // A footway beside a bike path makes a second pair at the same place: one crossing covers both.
     if (placed.some((q) => q.road === a.road && Math.abs(q.s - (a.s + b.s) / 2) < SAME_ZEBRA_PX)) continue;
     placed.push({ road: a.road, s: (a.s + b.s) / 2 });
     used.add(a);
     used.add(b);
     const road = a.road;
     const half = road.widthPx / 2;
-    const c = pointAt(road.points, (a.s + b.s) / 2);
+    let s = (a.s + b.s) / 2;
+    // A pedestrian zebra goes beside a bike crossing, on the side its path came from.
+    const shifted = kind === 'foot' ? clearOfBikes(road, s, bikes, depth) : s;
+    const c = pointAt(road.points, shifted);
     // Square to the road: from one edge to the other along the normal. Where the road bends under the crossing (the normal at the midpoint says nothing about
-    // how the path crosses) the zebra follows the path instead: both contacts' directions, turned to point the same way across the road.
+    // how the path crosses) the crossing follows the path instead: both contacts' directions, turned to point the same way across the road.
     let nx = -c.ty;
     let ny = c.tx;
     let cx = c.x;
@@ -251,7 +289,7 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
     let ax_ = a.dx * sgn(a) + b.dx * sgn(b);
     let ay_ = a.dy * sgn(a) + b.dy * sgn(b);
     const al = Math.hypot(ax_, ay_);
-    if (al > 0.5) {
+    if (al > 0.5 && shifted === s) {
       ax_ /= al;
       ay_ /= al;
       if (ax_ * nx + ay_ * ny < 0) {
@@ -259,7 +297,8 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         ay_ = -ay_;
       }
       const cos = ax_ * nx + ay_ * ny;
-      if (cos < Math.cos(PATH_AXIS_MIN) && cos > Math.cos(PATH_AXIS_MAX)) {
+      // A bike crossing always follows the path it continues (it must line up with the drawn lane); a pedestrian zebra only where the road bends under it.
+      if (kind === 'bike' ? cos > Math.cos(PATH_AXIS_MAX) : cos < Math.cos(PATH_AXIS_MIN) && cos > Math.cos(PATH_AXIS_MAX)) {
         nx = ax_;
         ny = ay_;
         cx = (a.x + b.x) / 2;
@@ -267,31 +306,64 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         reach = (half - 1) / cos;
       }
     }
+    s = shifted;
     const lanes = [a.lane, b.lane];
-    out.push({
-      kind: 'zebra',
-      points: [
-        { x: cx + nx * reach, y: cy + ny * reach },
-        { x: cx - nx * reach, y: cy - ny * reach },
-      ],
-      depth: m(3),
-      key: `zebra:bike:${road.key}:${lanes.map((l) => l.key).sort().join('+')}@${Math.round((a.s + b.s) / 2)}`,
-      rule: 'marking.zebra.bike',
-      osm: [...new Set([road.osm, a.lane.osm, b.lane.osm])],
-    });
+    const laneKeys = lanes.map((l) => l.key).sort().join('+');
+    const osm = [...new Set([road.osm, a.lane.osm, b.lane.osm])];
+    const at = `${laneKeys}@${Math.round(s)}`;
+    if (kind === 'foot') {
+      out.push({
+        road,
+        s,
+        marks: [
+          {
+            kind: 'zebra',
+            points: [
+              { x: cx + nx * reach, y: cy + ny * reach },
+              { x: cx - nx * reach, y: cy - ny * reach },
+            ],
+            depth,
+            key: `zebra:foot:${road.key}:${at}`,
+            rule: 'marking.zebra.foot',
+            osm,
+          },
+        ],
+      });
+    } else {
+      // Two dashed lines along the crossing, at the edges of the path.
+      // Rows centred half a square inside the path's edges, so the squares lie within the lane as drawn.
+      const w = Math.min(Math.max(a.lane.widthPx, b.lane.widthPx), BIKE_CROSSING_MAX_PX) / 2 - BIKE_SQUARE_PX / 2;
+      const marks: Marking[] = ([1, -1] as const).map((side, i) => ({
+        kind: 'line',
+        points: [
+          { x: cx - ny * w * side + nx * (reach - 1), y: cy + nx * w * side + ny * (reach - 1) },
+          { x: cx - ny * w * side - nx * (reach - 1), y: cy + nx * w * side - ny * (reach - 1) },
+        ],
+        dash: BIKE_SQUARE_PX,
+        gap: BIKE_SQUARE_GAP_PX,
+        style: 'crossing',
+        key: `crossing:bike:${road.key}:${at}#${i}`,
+        rule: 'marking.crossing.bike',
+        osm,
+      }));
+      out.push({ road, s, marks });
+    }
   }
-  return out.sort((p, q) => (p.key < q.key ? -1 : 1));
+  return out.sort((p, q) => (p.marks[0].key < q.marks[0].key ? -1 : 1));
 }
 
 /** A mapped pedestrian crossing: an OSM `highway=crossing` node on a road way, in map pixels. */
 export interface CrossingNode {
   id: number;
+  junction?: boolean; // the node is shared with other roads: a crossing only where a bike crossing already marks the arm
   osm: string; // the road way it sits on, `way/ID`
   x: number;
   y: number;
 }
 
 const NODE_ZEBRA_ROAD_REACH_PX = 10;
+/** A junction node counts for an arm when a bike crossing lies this close (px) to it along the arm. */
+const NODE_BIKE_REACH_PX = 70;
 /** A node crossing is dropped when another zebra's centre is this close (px). */
 const NODE_ZEBRA_DUPLICATE_PX = 26;
 
@@ -301,7 +373,7 @@ const NODE_ZEBRA_DUPLICATE_PX = 26;
  * edge to edge. A node at a junction (the road's end) is moved along the road until the zebra clears the other carriageways. Nodes marked
  * `crossing:markings=no`/`unmarked`, and ones already covered by `existing` zebras (or an earlier node of this rule) are skipped.
  */
-export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, string> })[], roads: RuleRoad[], existing: Marking[], mPerPx: number): Marking[] {
+export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, string> })[], roads: RuleRoad[], existing: Marking[], mPerPx: number, bikes: PlacedCrossing[] = []): Marking[] {
   const depth = 3 / mPerPx;
   const centres: Pt[] = existing.flatMap((mk) => (mk.kind === 'zebra' ? [{ x: (mk.points[0].x + mk.points[1].x) / 2, y: (mk.points[0].y + mk.points[1].y) / 2 }] : []));
   const out: Marking[] = [];
@@ -318,6 +390,8 @@ export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, stri
       continue;
     }
     const { road } = best;
+    // A junction's node doesn't say which arm is crossed; a bike crossing on the arm does (pedestrians cross beside cyclists).
+    if (n.junction && !bikes.some((b) => b.road === road && Math.abs(b.s - best!.s) < NODE_BIKE_REACH_PX)) continue;
     const half = road.widthPx / 2;
     let total = 0;
     for (let i = 1; i < road.points.length; i++) total += Math.hypot(road.points[i][0] - road.points[i - 1][0], road.points[i][1] - road.points[i - 1][1]);
@@ -331,6 +405,11 @@ export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, stri
     for (let k = 0; k < 40 && !clear(s); k++) s = Math.max(0, Math.min(total, s + dir * 2));
     if (!clear(s)) {
       if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'not clear', Math.round(n.x), Math.round(n.y));
+      continue;
+    }
+    s = clearOfBikes(road, s, bikes, depth); // beside a bike crossing, not on it
+    if (!clear(s)) {
+      if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'not clear beside the bike crossing', Math.round(n.x), Math.round(n.y));
       continue;
     }
     const c = pointAt(road.points, s);
