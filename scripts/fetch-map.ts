@@ -519,7 +519,7 @@ function carriagewayAt(targets: RoadTarget[], v: Vec, dir: Vec | undefined, reac
 }
 
 function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec[][] {
-  const samples = samplePolylineWithDir(line, RAISED_STEP_TILES);
+  const samples = samplePolylineWithDir(line, RAISED_STEP_TILES, true);
   const stepPx = RAISED_STEP_TILES * TILE_SIZE;
   const core = samples.map(([x, y, dx, dy]) => !!carriagewayAt(targets, [x, y], [dx, dy], laneHalfPx - RAISED_OVERLAP_PX));
   const roadAt = samples.map(([x, y]) => carriagewayAt(targets, [x, y], undefined));
@@ -565,7 +565,7 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
 /** A path that ends at a node on a street (so it meets the carriageway square-on, with no zebra to show it) would vanish under the asphalt: give each such end a raised stub from where
  *  the path enters the carriageway up to its end, unless a raised run already covers the end. */
 function raisedStubs(line: Vec[], targets: RoadTarget[], runs: Vec[][]): Vec[][] {
-  const samples = samplePolylineWithDir(line, RAISED_STEP_TILES);
+  const samples = samplePolylineWithDir(line, RAISED_STEP_TILES, true);
   const stepPx = RAISED_STEP_TILES * TILE_SIZE;
   const inRoad = samples.map(([x, y]) => !!carriagewayAt(targets, [x, y], undefined));
   const reach = Math.ceil(RAISED_REACH_PX / stepPx);
@@ -2686,6 +2686,18 @@ function buildMap(cache: Cache) {
   const mPerPx = METRES_PER_TILE / TILE_SIZE;
   // Bike paths get a bike crossing (dashed lines); footways and gravel paths a zebra, set beside any bike crossing at the same spot.
   const bikeCross = pathCrossings(lanes, crossable, mPerPx, 'bike');
+  // The solid band under each bike crossing's squares: the same centreline, a little over each kerb so it joins the visible path, drawn over the asphalt like any raised lane.
+  for (const c of bikeCross) {
+    if (!c.centre || !c.widthPx) continue;
+    const pts = c.centre.map(([x, y]) => [x, y] as Vec);
+    const grow = (from: Vec, to: Vec): Vec => {
+      const l = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1;
+      return [to[0] + ((to[0] - from[0]) / l) * 3, to[1] + ((to[1] - from[1]) / l) * 3];
+    };
+    pts[0] = grow(pts[1], pts[0]);
+    pts[pts.length - 1] = grow(pts[pts.length - 2], pts[pts.length - 1]);
+    raisedLanes.push({ flatStart: true, flatEnd: true, raised: true, key: c.marks[0].key.replace('crossing:bike:', 'lane:cross:').replace(/#\d$/, ''), osm: c.marks[0].osm[0], points: pts.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Vec), widthPx: c.widthPx });
+  }
   const footCross = pathCrossings(
     vectorRoads.filter((v) => (v.kind === 'footway' || v.kind === 'gravel') && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx })),
     crossable,

@@ -106,7 +106,7 @@ export function samplePolyline(line: Vec[], step: number): Vec[] {
 }
 
 /** Like samplePolyline, but each sample also carries the unit direction of travel: [x, y, dx, dy]. */
-export function samplePolylineWithDir(line: Vec[], step: number): [number, number, number, number][] {
+export function samplePolylineWithDir(line: Vec[], step: number, withEnd = false): [number, number, number, number][] {
   const out: [number, number, number, number][] = [];
   let carry = 0;
   for (let i = 1; i < line.length; i++) {
@@ -119,6 +119,14 @@ export function samplePolylineWithDir(line: Vec[], step: number): [number, numbe
     let d = carry;
     for (; d < len; d += step) out.push([ax + dx * d, ay + dy * d, dx, dy]);
     carry = d - len;
+  }
+  // The last vertex too (the samples stop up to `step` short of it).
+  if (withEnd && line.length > 1) {
+    const [ax, ay] = line[line.length - 2];
+    const [bx, by] = line[line.length - 1];
+    const len = Math.hypot(bx - ax, by - ay);
+    const last = out[out.length - 1];
+    if (len && last && Math.hypot(last[0] - bx, last[1] - by) > 1e-6) out.push([bx, by, (bx - ax) / len, (by - ay) / len]);
   }
   return out;
 }

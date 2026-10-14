@@ -84,31 +84,51 @@ export class RoadMarkings {
     // Nothing is painted on a splitter island.
     const shapes = this.shapes;
     const offIsland: Plot = (x, y) => !shapes.inIsland(Math.round(x - x0) + x0 + 0.5, Math.round(y - y0) + y0 + 0.5) && plot(x, y);
-    for (const m of marks) drawMark(m, m.kind === 'zebra' || (m.kind === 'line' && m.style === 'crossing') ? roadOnly : offIsland);
+    const fits = (x: number, y: number) => onRoad(x, y) && !shapes.inIsland(x, y);
+    for (const m of marks) drawMark(m, m.kind === 'zebra' ? roadOnly : offIsland, fits);
     tex.refresh();
     return scene.add.image(x0, y0, key).setOrigin(0).setDepth(0.5);
   }
 }
 
-/** A row of filled squares (`size` px) along a straight line, `gap` apart, centred on it (a Swedish bike crossing). */
-function drawSquares(pts: Pt[], size: number, gap: number, plot: Plot) {
-  const [a, b] = [pts[0], pts[pts.length - 1]];
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
+/** A row of filled squares (`size` px) along a line, `gap` apart, centred on it (a Swedish bike crossing). A square that doesn't fit on the road (`fits`) is left out. */
+function drawSquares(pts: Pt[], size: number, gap: number, plot: Plot, fits: (x: number, y: number) => boolean) {
+  const lens: number[] = [0];
+  for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const len = lens[lens.length - 1];
   if (len < size) return;
   const n = Math.floor((len + gap) / (size + gap));
-  const ux = (b.x - a.x) / len;
-  const uy = (b.y - a.y) / len;
   const start = (len - (n * size + (n - 1) * gap)) / 2;
+  /** Point and unit direction at arc length s. */
+  const at = (s: number) => {
+    let i = 1;
+    while (i < pts.length - 1 && lens[i] < s) i++;
+    const l = lens[i] - lens[i - 1] || 1;
+    const u = (s - lens[i - 1]) / l;
+    return { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * u, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * u, dx: (pts[i].x - pts[i - 1].x) / l, dy: (pts[i].y - pts[i - 1].y) / l };
+  };
   for (let i = 0; i < n; i++) {
     const s = start + i * (size + gap);
-    fillPolygon(thickSegment({ x: a.x + ux * s, y: a.y + uy * s }, { x: a.x + ux * (s + size), y: a.y + uy * (s + size) }, size), plot);
+    const c = at(s + size / 2);
+    const hx = c.dx * (size / 2);
+    const hy = c.dy * (size / 2);
+    const nx = -c.dy * (size / 2);
+    const ny = c.dx * (size / 2);
+    const corners = [
+      { x: c.x - hx - nx, y: c.y - hy - ny },
+      { x: c.x + hx - nx, y: c.y + hy - ny },
+      { x: c.x + hx + nx, y: c.y + hy + ny },
+      { x: c.x - hx + nx, y: c.y - hy + ny },
+    ];
+    if (![c, ...corners].every((p) => fits(p.x, p.y))) continue;
+    fillPolygon(corners, plot);
   }
 }
 
-function drawMark(m: Mark, plot: Plot) {
+function drawMark(m: Mark, plot: Plot, fits: (x: number, y: number) => boolean) {
   switch (m.kind) {
     case 'line':
-      if (m.style === 'crossing') drawSquares(m.points, m.dash, m.gap, plot);
+      if (m.style === 'crossing') drawSquares(m.points, m.dash, m.gap, plot, fits);
       else drawDashed(m.points, m.dash, m.gap, plot);
       break;
     case 'stop':

@@ -80,6 +80,7 @@ interface Contact {
   y: number;
   dx: number; // the path's direction there, pointing into the road
   dy: number;
+  path: [number, number][]; // the path from this contact on into the road: all of it for a lane running across (entry contact), up to its end for an end inside the carriageway, else just the point
 }
 
 /** Nearest point on a polyline: distance, arc length along it, unit tangent there and signed side (+1 left of travel, -1 right). */
@@ -122,6 +123,9 @@ export interface PlacedCrossing {
   road: RuleRoad;
   s: number;
   marks: Marking[];
+  /** A bike crossing's centreline (map px) and the width of the solid band to draw under its squares. */
+  centre?: [number, number][];
+  widthPx?: number;
 }
 
 /** A Swedish cykelpassage: two rows of white squares (px, ~0.7 m) a little over a square apart. */
@@ -148,6 +152,35 @@ function clearOfBikes(road: RuleRoad, s: number, bikes: PlacedCrossing[], zebraD
       at = target > total || target < 0 ? b.s - side * clear : target;
     }
   return at;
+}
+
+/** `pts` shifted sideways by `off` (px, positive = left of travel); a bend is mitred (capped), so the offset line stays at `off` from the original. */
+function offsetLine(pts: [number, number][], off: number): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const seg = (a: [number, number], b: [number, number]) => {
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return { x: -(b[1] - a[1]) / l, y: (b[0] - a[0]) / l };
+    };
+    const n0 = i > 0 ? seg(pts[i - 1], pts[i]) : undefined;
+    const n1 = i < pts.length - 1 ? seg(pts[i], pts[i + 1]) : undefined;
+    const nx = (n0?.x ?? n1!.x) + (n1?.x ?? n0!.x);
+    const ny = (n0?.y ?? n1!.y) + (n1?.y ?? n0!.y);
+    const nl = Math.hypot(nx, ny) || 1;
+    const ux = nx / nl;
+    const uy = ny / nl;
+    const base = n0 ?? n1!;
+    const cos = Math.max(0.5, ux * base.x + uy * base.y);
+    out.push({ x: pts[i][0] + (ux * off) / cos, y: pts[i][1] + (uy * off) / cos });
+  }
+  return out;
+}
+
+/** A path with consecutive points closer than `min` px merged. */
+function thin(pts: [number, number][], min = 0.5): [number, number][] {
+  const out: [number, number][] = [];
+  for (const p of pts) if (!out.length || Math.hypot(p[0] - out[out.length - 1][0], p[1] - out[out.length - 1][1]) >= min) out.push(p);
+  return out;
 }
 
 /**
@@ -181,7 +214,7 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         const towardsY = -pr.side * pr.tx;
         if (dx * towardsX + dy * towardsY < Math.cos(MAX_APPROACH)) continue;
         const gap = Math.abs(pr.d - half);
-        if (!best || gap < best.gap) best = { lane, road, side: pr.side, s: pr.s, gap, x, y, dx, dy };
+        if (!best || gap < best.gap) best = { lane, road, side: pr.side, s: pr.s, gap, x, y, dx, dy, path: [[x, y]] };
       }
       if (best) contacts.push(best);
       else {
@@ -192,9 +225,12 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
           const half = inner.widthPx / 2;
           // Walk back along the path to the first point outside the carriageway.
           let walked = 0;
-          for (let i = end ? pts.length - 1 : 0; end ? i > 0 : i < pts.length - 1; i += end ? -1 : 1) {
+          const startIdx = end ? pts.length - 1 : 0;
+          const back: [number, number][] = [[x, y]];
+          for (let i = startIdx; end ? i > 0 : i < pts.length - 1; i += end ? -1 : 1) {
             const [ax, ay] = pts[i];
             const [bx, by] = pts[i + (end ? -1 : 1)];
+            if (i !== startIdx) back.push([ax, ay]);
             const l = Math.hypot(bx - ax, by - ay);
             const steps = Math.max(1, Math.ceil(l / 2));
             for (let k = 1; k <= steps; k++) {
@@ -202,7 +238,7 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
               const qy = ay + ((by - ay) * k) / steps;
               const pr = project(inner.points, qx, qy);
               if (pr.d >= half) {
-                contacts.push({ lane, road: inner, side: pr.side, s: pr.s, x: qx, y: qy, dx: -(bx - ax) / (l || 1), dy: -(by - ay) / (l || 1) });
+                contacts.push({ lane, road: inner, side: pr.side, s: pr.s, x: qx, y: qy, dx: -(bx - ax) / (l || 1), dy: -(by - ay) / (l || 1), path: [[qx, qy], ...back.reverse()] });
                 i = end ? 0 : pts.length;
                 break;
               }
@@ -220,6 +256,7 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
     for (const road of roads) {
       const half = road.widthPx / 2;
       let entry: { side: 1 | -1; s: number; x: number; y: number; dx: number; dy: number } | undefined;
+      let inside: [number, number][] = [];
       let prevInside = false;
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay] = pts[i - 1];
@@ -235,13 +272,19 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
           const uy = (by - ay) / (l || 1);
           if (now && !prevInside) {
             // The lane starts outside the road (a path that starts inside it is an end, handled above).
-            if (!(i === 1 && k === 0)) entry = { side: pr.side, s: pr.s, x, y, dx: ux, dy: uy };
+            if (!(i === 1 && k === 0)) {
+              entry = { side: pr.side, s: pr.s, x, y, dx: ux, dy: uy };
+              inside = [[x, y]];
+            }
           } else if (!now && prevInside && entry) {
             if (pr.side !== entry.side) {
-              contacts.push({ lane, road, side: entry.side, s: entry.s, x: entry.x, y: entry.y, dx: entry.dx, dy: entry.dy });
-              contacts.push({ lane, road, side: pr.side, s: pr.s, x, y, dx: -ux, dy: -uy });
+              contacts.push({ lane, road, side: entry.side, s: entry.s, x: entry.x, y: entry.y, dx: entry.dx, dy: entry.dy, path: inside });
+              contacts.push({ lane, road, side: pr.side, s: pr.s, x, y, dx: -ux, dy: -uy, path: [[x, y]] });
             }
             entry = undefined;
+          } else if (now && entry) {
+            const last = inside[inside.length - 1];
+            if (Math.hypot(x - last[0], y - last[1]) >= 4) inside.push([x, y]);
           }
           prevInside = now;
         }
@@ -330,15 +373,18 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         ],
       });
     } else {
-      // Two dashed lines along the crossing, at the edges of the path.
+      // Two rows of squares along the crossing, at the edges of the path. The crossing follows the path as drawn: its vertices inside the road
+      // (both half-lanes where OSM splits the path at a node on the road), so the rows and the solid band stay with the lane round a bend. With only the
+      // two kerb points to go on (a gap in the path) it is the straight line square to the road laid out above.
+      const joined = thin([...a.path, ...[...b.path].reverse()]);
+      const joinedLength = joined.reduce((t, q, i) => (i ? t + Math.hypot(q[0] - joined[i - 1][0], q[1] - joined[i - 1][1]) : 0), 0);
+      const centre: [number, number][] = joined.length >= 3 && joinedLength <= road.widthPx * 2 + 30 ? joined : [[cx - nx * reach, cy - ny * reach], [cx + nx * reach, cy + ny * reach]];
+      const width = Math.min(Math.max(a.lane.widthPx, b.lane.widthPx), BIKE_CROSSING_MAX_PX);
       // Rows centred half a square inside the path's edges, so the squares lie within the lane as drawn.
-      const w = Math.min(Math.max(a.lane.widthPx, b.lane.widthPx), BIKE_CROSSING_MAX_PX) / 2 - BIKE_SQUARE_PX / 2;
+      const w = width / 2 - BIKE_SQUARE_PX / 2;
       const marks: Marking[] = ([1, -1] as const).map((side, i) => ({
         kind: 'line',
-        points: [
-          { x: cx - ny * w * side + nx * (reach - 1), y: cy + nx * w * side + ny * (reach - 1) },
-          { x: cx - ny * w * side - nx * (reach - 1), y: cy + nx * w * side - ny * (reach - 1) },
-        ],
+        points: offsetLine(centre, w * side),
         dash: BIKE_SQUARE_PX,
         gap: BIKE_SQUARE_GAP_PX,
         style: 'crossing',
@@ -346,7 +392,7 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         rule: 'marking.crossing.bike',
         osm,
       }));
-      out.push({ road, s, marks });
+      out.push({ road, s, marks, centre, widthPx: width });
     }
   }
   return out.sort((p, q) => (p.marks[0].key < q.marks[0].key ? -1 : 1));
