@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
 import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, poiLabel, roofTintOf, wallTintOf, facadeRows, roofLookOf, type RoofShape } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
-import { bikeCrossings, type Marking } from './lib/markings';
+import { bikeCrossings, nodeCrossings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
 import { buildSigns, type Sign } from './lib/signs';
 import { applyEdits, encodeCells, parseEditLog, type Edit } from '../src/editor/edits';
@@ -2663,6 +2663,26 @@ function buildMap(cache: Cache) {
     vectorRoads.filter((v) => (v.kind === 'asphalt' || v.kind === 'cobble') && v.highway !== 'tram' && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx })),
     METRES_PER_TILE / TILE_SIZE,
   ).filter((mk) => mk.kind === 'arrow' ? inside(mk) : mk.points.some(inside));
+  // Crossings mapped as nodes that no path leads to: on the road through the node (not at junctions).
+  markings.push(
+    ...nodeCrossings(
+      els.flatMap((e) => {
+        if (e.type !== 'node' || e.tags?.highway !== 'crossing') return [];
+        const through = roads.filter((w) => w.nodes?.includes(e.id));
+        if (through.length !== 1) return []; // a junction's node doesn't say which arm is crossed; paths decide there
+        return through
+          .filter((w) => w.nodes!.length === w.geometry.length && !w.tags!.bridge)
+          .sort((a, b) => a.id - b.id)
+          .map((w) => {
+            const [x, y] = straightRoad.get(w)![w.nodes!.indexOf(e.id)];
+            return { id: e.id, osm: `way/${w.id}`, x: x * TILE_SIZE, y: y * TILE_SIZE, tags: e.tags! };
+          });
+      }),
+      vectorRoads.filter((v) => (v.kind === 'asphalt' || v.kind === 'cobble') && v.highway !== 'tram' && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx })),
+      markings,
+      METRES_PER_TILE / TILE_SIZE,
+    ).filter((mk) => mk.kind === 'zebra' && mk.points.some(inside)),
+  );
   // Parking stalls: on plain asphalt tiles of the lot that no road, bike lane or decor covers. Surface car parks get them
   // by default; the editor's yes/no decisions (layer `parking`, op `set`, `slots`) override that for any lot or asphalt square.
   const decisions = new Map<string, boolean>();

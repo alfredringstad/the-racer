@@ -2,7 +2,8 @@
 // All rules work in map pixels on the emitted vector shapes (roads and bike lanes), so paint always lines up with what is drawn.
 //
 // Rules so far:
-//   - marking.zebra.bike: a zebra crossing where a bike path meets a road from both sides, laid square to the road.
+//   - marking.zebra.bike: a zebra crossing where a bike or foot path meets a road from both sides, laid square to the road.
+//   - marking.zebra.node: a mapped crossing node no path leads to (sidewalk to sidewalk), laid square to its road.
 // (Centre lines, lane dividers, stop lines, give-way teeth and turn arrows were removed; add them back as rules here.)
 
 import type { Pt } from '../../src/game/polyline';
@@ -60,6 +61,10 @@ const EDGE_INSIDE_PX = 6;
 /** Two lane ends face each other across a road when they are at most this far (px) apart along the road. */
 const MAX_OFFSET_PX = 56;
 /** The lane must head towards the road: angle between its direction and the road's normal at most this. */
+/** How far back along a path to look for where it entered the road it ends in (px). */
+const MAX_WALK_BACK_PX = 60;
+/** Zebras on one road closer than this (px) along it are the same crossing. */
+const SAME_ZEBRA_PX = 16;
 const MAX_APPROACH = (55 * Math.PI) / 180;
 
 interface Contact {
@@ -138,6 +143,37 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         if (!best || gap < best.gap) best = { lane, road, side: pr.side, s: pr.s, gap };
       }
       if (best) contacts.push(best);
+      else {
+        // An end deep inside a carriageway (a path split at a crossing node on the road's centreline): the contact is where the path entered the road.
+        let inner: RuleRoad | undefined;
+        for (const road of roads) if (project(road.points, x, y).d < road.widthPx / 2 - EDGE_INSIDE_PX && (!inner || road.widthPx > inner.widthPx)) inner = road;
+        if (inner) {
+          const half = inner.widthPx / 2;
+          // Walk back along the path to the first point outside the carriageway.
+          let walked = 0;
+          for (let i = end ? pts.length - 1 : 0; end ? i > 0 : i < pts.length - 1; i += end ? -1 : 1) {
+            const [ax, ay] = pts[i];
+            const [bx, by] = pts[i + (end ? -1 : 1)];
+            const l = Math.hypot(bx - ax, by - ay);
+            const steps = Math.max(1, Math.ceil(l / 2));
+            for (let k = 1; k <= steps; k++) {
+              const qx = ax + ((bx - ax) * k) / steps;
+              const qy = ay + ((by - ay) * k) / steps;
+              const pr = project(inner.points, qx, qy);
+              if (pr.d >= half) {
+                contacts.push({ lane, road: inner, side: pr.side, s: pr.s });
+                i = end ? 0 : pts.length;
+                break;
+              }
+              walked += l / steps;
+              if (walked > MAX_WALK_BACK_PX) {
+                i = end ? 0 : pts.length;
+                break;
+              }
+            }
+          }
+        }
+      }
     }
     // A lane running across a road: it enters the carriageway on one side and leaves it on the other.
     for (const road of roads) {
@@ -184,8 +220,12 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
   pairs.sort((p, q) => p.off - q.off || (p.a.lane.key + p.b.lane.key < q.a.lane.key + q.b.lane.key ? -1 : 1));
   const used = new Set<Contact>();
   const out: Marking[] = [];
+  const placed: { road: RuleRoad; s: number }[] = [];
   for (const { a, b } of pairs) {
     if (used.has(a) || used.has(b)) continue;
+    // A footway beside a bike path makes a second pair at the same place: one zebra covers both.
+    if (placed.some((q) => q.road === a.road && Math.abs(q.s - (a.s + b.s) / 2) < SAME_ZEBRA_PX)) continue;
+    placed.push({ road: a.road, s: (a.s + b.s) / 2 });
     used.add(a);
     used.add(b);
     const road = a.road;
@@ -208,4 +248,77 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
     });
   }
   return out.sort((p, q) => (p.key < q.key ? -1 : 1));
+}
+
+/** A mapped pedestrian crossing: an OSM `highway=crossing` node on a road way, in map pixels. */
+export interface CrossingNode {
+  id: number;
+  osm: string; // the road way it sits on, `way/ID`
+  x: number;
+  y: number;
+}
+
+const NODE_ZEBRA_ROAD_REACH_PX = 10;
+/** A node crossing is dropped when another zebra's centre is this close (px). */
+const NODE_ZEBRA_DUPLICATE_PX = 26;
+
+/**
+ * Rule `marking.zebra.node`: a crossing mapped as a node where no path reaches both kerbs (sidewalk to sidewalk, as across a side street's mouth).
+ * The node only says which road it is on and roughly where; the zebra is laid square to that road's drawn centreline at the node's position along it,
+ * edge to edge. A node at a junction (the road's end) is moved along the road until the zebra clears the other carriageways. Nodes marked
+ * `crossing:markings=no`/`unmarked`, and ones already covered by `existing` zebras (or an earlier node of this rule) are skipped.
+ */
+export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, string> })[], roads: RuleRoad[], existing: Marking[], mPerPx: number): Marking[] {
+  const depth = 3 / mPerPx;
+  const centres: Pt[] = existing.flatMap((mk) => (mk.kind === 'zebra' ? [{ x: (mk.points[0].x + mk.points[1].x) / 2, y: (mk.points[0].y + mk.points[1].y) / 2 }] : []));
+  const out: Marking[] = [];
+  for (const n of [...nodes].sort((a, b) => a.id - b.id || (a.osm < b.osm ? -1 : 1))) {
+    if (n.tags['crossing:markings'] === 'no' || n.tags.crossing === 'unmarked') continue;
+    let best: { road: RuleRoad; d: number; s: number } | undefined;
+    for (const road of roads) {
+      if (road.osm !== n.osm) continue;
+      const pr = project(road.points, n.x, n.y);
+      if (pr.d <= NODE_ZEBRA_ROAD_REACH_PX && (!best || pr.d < best.d)) best = { road, d: pr.d, s: pr.s };
+    }
+    if (!best) {
+      if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, n.osm, 'no road', Math.round(n.x), Math.round(n.y));
+      continue;
+    }
+    const { road } = best;
+    const half = road.widthPx / 2;
+    let total = 0;
+    for (let i = 1; i < road.points.length; i++) total += Math.hypot(road.points[i][0] - road.points[i - 1][0], road.points[i][1] - road.points[i - 1][1]);
+    const clear = (s: number) => {
+      const c = pointAt(road.points, s);
+      return roads.every((o) => o === road || o.osm === road.osm || project(o.points, c.x, c.y).d > o.widthPx / 2 + depth / 2 + 1);
+    };
+    // Away from the nearer end first, in 2 px steps.
+    const dir = best.s < total / 2 ? 1 : -1;
+    let s = best.s;
+    for (let k = 0; k < 40 && !clear(s); k++) s = Math.max(0, Math.min(total, s + dir * 2));
+    if (!clear(s)) {
+      if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'not clear', Math.round(n.x), Math.round(n.y));
+      continue;
+    }
+    const c = pointAt(road.points, s);
+    if (centres.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < NODE_ZEBRA_DUPLICATE_PX)) {
+      if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'duplicate', Math.round(c.x), Math.round(c.y));
+      continue;
+    }
+    centres.push({ x: c.x, y: c.y });
+    const nx = -c.ty;
+    const ny = c.tx;
+    out.push({
+      kind: 'zebra',
+      points: [
+        { x: c.x + nx * (half - 1), y: c.y + ny * (half - 1) },
+        { x: c.x - nx * (half - 1), y: c.y - ny * (half - 1) },
+      ],
+      depth,
+      key: `zebra:node:${road.key}:node/${n.id}`,
+      rule: 'marking.zebra.node',
+      osm: [road.osm, `node/${n.id}`],
+    });
+  }
+  return out;
 }
