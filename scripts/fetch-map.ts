@@ -140,6 +140,12 @@ const REFUGE_TRAM_CLEARANCE_PX = 36;
 const BIKE_LANE_SIMPLIFY_TILES = 0.5;
 /** Width (tiles) of a pedestrian bridge (a footway or path with `bridge`): the sidewalks and walkways beside road bridges. */
 const WALKWAY_TILES = 2;
+/** Streams (`waterway=stream|ditch|drain|canal` lines) are drawn as water this wide (tiles); a real brook is narrower than one tile, but the ground grid can't show less. */
+const STREAM_WIDTH_TILES = 1;
+/** Stream water keeps this far (tiles) from a path's centreline, so the path stays whole; and this far from a footbridge it doesn't back off. */
+const STREAM_PATH_CLEAR_TILES = 1.4;
+const STREAM_BRIDGE_REACH_TILES = 4;
+const STREAM_KINDS = new Set(['stream', 'canal', 'ditch', 'drain']);
 /** A footway deck is extended over water up to this far (px) at each end, plus `WALKWAY_TUCK_PX` under the quay. */
 const WALKWAY_EXTEND_PX = 48;
 const WALKWAY_TUCK_PX = 14;
@@ -323,6 +329,7 @@ function extrasQuery(b: Cache['featuresBbox']) {
   node["tourism"~"^(artwork|attraction|information)$"]; way["tourism"="artwork"];
   node["historic"]; way["historic"~"^(memorial|monument)$"];
   node["power"~"^(pole|tower)$"];
+  way["waterway"~"^(stream|canal|ditch|drain)$"];
 );
 out geom;`;
 }
@@ -750,6 +757,79 @@ function buildMap(cache: Cache) {
       fillArea(el, 'water');
       keepShape(el, 'water');
     }
+  // Streams, ditches and drains (extras cache, `waterway=*` lines): water of `STREAM_WIDTH_TILES` along the centreline, so a brook like Lekbäcken is solid and paths over it need a footbridge.
+  // Each segment is its own little rectangle (one `group` each, so overlaps at bends union instead of cancelling under even-odd), stretched half a width past both ends to close the joints.
+  // Culverts and other tunnelled sections stay dry.
+  const streamCells = new Grid<boolean>(cols, rows, false);
+  {
+    // OSM maps brooks and the paths beside them a metre or two apart, which the 2.25 m grid can't tell: the water would swallow the path. Dense samples of the stream
+    // that come closer than `STREAM_PATH_CLEAR_TILES` to a path (not near a footbridge, where it is meant to cross) are pushed to that distance, staying on the side they were on.
+    const pathLines: Vec[][] = [];
+    const bridgePts: Vec[] = [];
+    for (const w of els) {
+      if (w.type !== 'way' || underground(w) || !['footway', 'path', 'steps', 'cycleway', 'bridleway', 'track'].includes(tag(w, 'highway') ?? '')) continue;
+      if (tag(w, 'bridge')) bridgePts.push(...w.geometry.map(toTile));
+      else if (!tag(w, 'tunnel') && tag(w, 'footway') !== 'crossing') pathLines.push(w.geometry.map(toTile));
+    }
+    const steerClear = (raw: Vec[]): Vec[] => {
+      const dense: Vec[] = [raw[0]];
+      for (let i = 0; i + 1 < raw.length; i++) {
+        const n = Math.max(1, Math.round(Math.hypot(raw[i + 1][0] - raw[i][0], raw[i + 1][1] - raw[i][1])));
+        for (let k = 1; k <= n; k++) dense.push([raw[i][0] + ((raw[i + 1][0] - raw[i][0]) * k) / n, raw[i][1] + ((raw[i + 1][1] - raw[i][1]) * k) / n]);
+      }
+      let side = 1;
+      return dense.map(([x, y]) => {
+        if (bridgePts.some(([bx, by]) => Math.hypot(bx - x, by - y) < STREAM_BRIDGE_REACH_TILES)) return [x, y] as Vec;
+        let best = Infinity;
+        let nx = 0;
+        let ny = 0;
+        let signed = 0;
+        let tan: Vec = [1, 0];
+        for (const line of pathLines)
+          for (let i = 0; i + 1 < line.length; i++) {
+            const [ax, ay] = line[i];
+            const [ex, ey] = [line[i + 1][0] - ax, line[i + 1][1] - ay];
+            const l2 = ex * ex + ey * ey || 1;
+            const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / l2));
+            const [qx, qy] = [ax + ex * t, ay + ey * t];
+            const d = Math.hypot(x - qx, y - qy);
+            if (d < best) [best, nx, ny, signed, tan] = [d, qx, qy, ((x - ax) * ey - (y - ay) * ex) / Math.sqrt(l2), [ex / Math.sqrt(l2), ey / Math.sqrt(l2)]];
+          }
+        if (best >= STREAM_PATH_CLEAR_TILES) return [x, y] as Vec;
+        // Away from the nearest point of the path; right on it, keep the side of the previous sample.
+        if (Math.abs(signed) > 0.25) side = Math.sign(signed);
+        // `signed` > 0 means the sample lies on the (ty, -tx) side of the path; right on the line, step out to the side the stream was on before.
+        const dir: Vec = best > 0.05 ? [(x - nx) / best, (y - ny) / best] : [tan[1] * side, -tan[0] * side];
+        return [nx + dir[0] * STREAM_PATH_CLEAR_TILES, ny + dir[1] * STREAM_PATH_CLEAR_TILES] as Vec;
+      });
+    };
+    let streamWays = 0;
+    let streamSegments = 0;
+    for (const el of cache.extras?.elements ?? []) {
+      if (el.type !== 'way' || !STREAM_KINDS.has(tag(el, 'waterway') ?? '') || tag(el, 'tunnel') || underground(el)) continue;
+      const line = simplifyLine(steerClear(el.geometry.map(toTile)), 0.2);
+      let used = false;
+      for (let i = 0; i + 1 < line.length; i++) {
+        const [ax, ay] = line[i];
+        const [bx, by] = line[i + 1];
+        const len = Math.hypot(bx - ax, by - ay);
+        if (len < 1e-6) continue;
+        const h = STREAM_WIDTH_TILES / 2;
+        const [dx, dy] = [((bx - ax) / len) * h, ((by - ay) / len) * h];
+        const ring: Vec[] = [[ax - dx - dy, ay - dy + dx], [bx + dx - dy, by + dy + dx], [bx + dx + dy, by + dy - dx], [ax - dx + dy, ay - dy - dx]];
+        if (Math.max(...ring.map(([x]) => x)) < 0 || Math.min(...ring.map(([x]) => x)) > cols || Math.max(...ring.map(([, y]) => y)) < 0 || Math.min(...ring.map(([, y]) => y)) > rows) continue;
+        fillRings(ground, [ring], (c, r) => {
+          ground.set(c, r, 'water');
+          streamCells.set(c, r, true);
+        });
+        areaShapes.push({ kind: 'water', group: `stream/${el.id}#${i}`, key: `water:stream/${el.id}#${i}`, points: ring.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec) });
+        streamSegments++;
+        used = true;
+      }
+      if (used) streamWays++;
+    }
+    console.log(`Streams: ${streamWays} ways, ${streamSegments} segments of water`);
+  }
   // Remember the water before roads and decks are painted over it: those spans are bridges a boat can pass under.
   const wasWater = new Grid<boolean>(cols, rows, false);
   ground.cells.forEach((g, i) => (wasWater.cells[i] = g === 'water'));
@@ -1562,11 +1642,12 @@ function buildMap(cache: Cache) {
   // Water also counts where only the outlines say so: a canal narrower than a tile is not water in `ground`.
   const waterGroups = new Map<string, Vec[][]>();
   for (const a of areaShapes) if (a.kind === 'water') waterGroups.set(a.group, [...(waterGroups.get(a.group) ?? []), a.points.map(([x, y]) => [x / TILE_SIZE, y / TILE_SIZE] as Vec)]);
-  const inWaterOutline = (x: number, y: number) => {
-    for (const rings of waterGroups.values()) if (rings.filter((r) => pointInPolygon(x, y, r)).length % 2 === 1) return true;
+  const inWaterOutline = (x: number, y: number, streams = true) => {
+    for (const [group, rings] of waterGroups) if (streams || !group.startsWith('stream/')) if (rings.filter((r) => pointInPolygon(x, y, r)).length % 2 === 1) return true;
     return false;
   };
-  const crossesWater = (w: OsmWay) => {
+  /** Does the way run over water? `streams` = false counts only lakes and rivers, not the narrow streams drawn from `waterway` lines. */
+  const crossesWater = (w: OsmWay, streams = true) => {
     const pts = w.geometry.map(toTile);
     for (let i = 0; i + 1 < pts.length; i++) {
       const [ax, ay] = pts[i];
@@ -1575,13 +1656,13 @@ function buildMap(cache: Cache) {
       for (let k = 0; k <= n; k++) {
         const x = ax + ((bx - ax) * k) / n;
         const y = ay + ((by - ay) * k) / n;
-        if (ground.get(Math.floor(x), Math.floor(y)) === 'water' || inWaterOutline(x, y)) return true;
+        if ((ground.get(Math.floor(x), Math.floor(y)) === 'water' && (streams || !streamCells.get(Math.floor(x), Math.floor(y)))) || inWaterOutline(x, y, streams)) return true;
       }
     }
     return false;
   };
-  // A wooden footbridge that crosses no water (over a ditch or a slope) is a plank deck with handrails (`boardwalk`), as wide as the paths it joins.
-  const isBoardwalk = (w: OsmWay) => !!tag(w, 'bridge') && tag(w, 'surface') === 'wood' && ['footway', 'path'].includes(tag(w, 'highway') ?? '') && !isBikeWay(w) && !crossesWater(w);
+  // A wooden footbridge over a ditch, a slope or a stream (not a lake or river: those get the stone walkway deck) is a plank deck with handrails (`boardwalk`), as wide as the paths it joins; over water it is flagged `bridge`, so the deck is drawn over the water pixels.
+  const isBoardwalk = (w: OsmWay) => !!tag(w, 'bridge') && tag(w, 'surface') === 'wood' && ['footway', 'path'].includes(tag(w, 'highway') ?? '') && !isBikeWay(w) && !crossesWater(w, false);
   // A footway is only left out as underground when it says so (`location=underground`, `covered`; `tunnel` and `indoor` are tested below): a bare `layer=-1` is a path dipping under a bridge or ramp.
   const buriedFootway = (w: OsmWay) => tag(w, 'location') === 'underground' || tag(w, 'covered') === 'yes';
   const footWays = els.filter(
@@ -1660,6 +1741,7 @@ function buildMap(cache: Cache) {
         key: `boardwalk:way/${w.id}#${vectorRoads.length}`,
         osm: `way/${w.id}`,
         kind: 'boardwalk',
+        ...(crossesWater(w) ? { bridge: true } : {}),
         highway: w.tags!.highway,
         widthPx,
         ...caps,
@@ -1697,7 +1779,7 @@ function buildMap(cache: Cache) {
   // footbridges, as vector walkway decks drawn over the water with railings.
   {
     const walkWays = els.filter(
-      (w): w is OsmWay => w.type === 'way' && (tag(w, 'highway') === 'footway' || tag(w, 'highway') === 'path') && !!tag(w, 'bridge') && crossesWater(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !isBikeWay(w) && !underground(w),
+      (w): w is OsmWay => w.type === 'way' && (tag(w, 'highway') === 'footway' || tag(w, 'highway') === 'path') && !!tag(w, 'bridge') && crossesWater(w) && !tag(w, 'tunnel') && tag(w, 'area') !== 'yes' && !isBikeWay(w) && !isBoardwalk(w) && !underground(w),
     );
     const walkLines = straightenLines(walkWays.map((w) => simplifyLine(w.geometry.map(toTile), BIKE_LANE_SIMPLIFY_TILES)));
     let walkShapes = 0;
