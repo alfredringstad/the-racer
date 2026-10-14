@@ -2389,12 +2389,33 @@ function buildMap(cache: Cache) {
       const road = count((g) => isRoad(g));
       return road.ns >= road.ew; // a street to the north or south runs east-west
     };
+    // A bridge deck (a vector shape flagged `bridge`) is solid ground for things on it, though its tiles are water; art and fountains may also stand in the water itself.
+    // The deck's rail sits at its edge, so a point a few px outside the shape still counts (flagpoles along a bridge stand on the railing).
+    const bridgeDecks = [...vectorRoads, ...lanes].filter((v) => v.bridge);
+    const DECK_MARGIN_PX = 4;
+    const onBridgeDeck = (x: number, y: number) =>
+      bridgeDecks.some((v) => v.points.some((a, i) => {
+        if (i === 0) return false;
+        const b = v.points[i - 1];
+        const [dx, dy] = [a[0] - b[0], a[1] - b[1]];
+        const t = Math.max(0, Math.min(1, ((x - b[0]) * dx + (y - b[1]) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(x - (b[0] + dx * t), y - (b[1] + dy * t)) <= v.widthPx / 2 + DECK_MARGIN_PX;
+      }));
+    const standsOnDeckOrWater = (kind: string, x: number, y: number) => {
+      const [c, r] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+      if (!ground.inBounds(c, r)) return false;
+      if (ground.get(c, r) === 'water' && ['fountain', 'sculpture', 'monument', 'statue'].includes(kind)) return true;
+      // Flagpoles are mapped along streets and boulevard medians (four stand in the middle of a four-tile street): they may stand on road ground.
+      if (kind === 'flagpole' && isRoad(ground.get(c, r))) return true;
+      return onBridgeDeck(x, y) && kind !== 'busstop';
+    };
     const hasStatueTileNear = (x: number, y: number) => {
       const [c0, r0] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
       for (let r = r0 - 3; r <= r0 + 3; r++) for (let c = c0 - 3; c <= c0 + 3; c++) if (extraDecor.get(c, r) === T.STATUE) return true;
       return false;
     };
     const counts: Record<string, number> = {};
+    const droppedWhy: Record<string, number> = {};
     let dropped = 0;
     for (const e of cache.extras?.elements ?? []) {
       const kind = furnitureKind(e);
@@ -2439,17 +2460,23 @@ function buildMap(cache: Cache) {
           y += worst.ny * (worst.need - worst.d + 0.5);
         }
       }
-      if (kind === 'busstop' && !openAt(x, y) && ground.inBounds(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))) {
+      // Anything else the tile grid puts just off open ground (a bench at a kerb, a flagpole on the quay edge, a post box on a wall) moves to the nearest open pixel within FURNITURE_SNAP_PX.
+      if (!openAt(x, y) && ground.inBounds(Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE))) {
         let found: Vec | undefined;
-        for (let d = 3; d <= BUS_STOP_SNAP_PX && !found; d += 2)
+        const reach = kind === 'busstop' ? BUS_STOP_SNAP_PX : FURNITURE_SNAP_PX;
+        for (let d = 3; d <= reach && !found; d += 2)
           for (let k = 0; k < 24 && !found; k++) {
             const [sx, sy] = [x + Math.cos((k / 24) * 2 * Math.PI) * d, y + Math.sin((k / 24) * 2 * Math.PI) * d];
             if (openAt(sx, sy)) found = [sx, sy];
           }
         if (found) [x, y] = found;
       }
-      if (!openAt(x, y)) {
+      if (!openAt(x, y) && !standsOnDeckOrWater(kind, x, y)) {
         dropped++;
+        const [dc, dr] = [Math.floor(x / TILE_SIZE), Math.floor(y / TILE_SIZE)];
+        const why = ground.inBounds(dc, dr) ? `on ${ground.get(dc, dr)}` : 'outside the map';
+        droppedWhy[`${kind} ${why}`] = (droppedWhy[`${kind} ${why}`] ?? 0) + 1;
+        if (process.env.DEBUG_FURNITURE && ground.inBounds(dc, dr)) console.log(`  dropped ${kind} ${e.type}/${e.id} at ${Math.round(x)},${Math.round(y)} ${why} ${JSON.stringify(e.tags)}`);
         continue;
       }
       counts[kind] = (counts[kind] ?? 0) + 1;
@@ -2469,6 +2496,7 @@ function buildMap(cache: Cache) {
       });
     }
     console.log(`Street furniture: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}; not on open ground (dropped): ${dropped}`);
+    if (process.env.DEBUG_FURNITURE) console.log('Dropped furniture:', JSON.stringify(droppedWhy));
   }
 
   // Entrances (extras cache): every entrance on a wall gets a stoop on the open ground outside it and a canopy on the roof edge, so doors show on walls the 3/4 view hides
@@ -3611,6 +3639,8 @@ const LABELLED = new Set(['busstop', 'statue', 'sculpture', 'stele', 'monument',
 
 /** A bus stop node that is not on open ground looks this far (px) for the kerb to put its sign on. */
 const BUS_STOP_SNAP_PX = 56;
+/** Other furniture off open ground looks this far (px) for the nearest open pixel before it is dropped. */
+const FURNITURE_SNAP_PX = 10;
 /** A bus stop sign stands this far (px) beyond the carriageway's edge. */
 const BUS_STOP_KERB_MARGIN_PX = 3;
 
