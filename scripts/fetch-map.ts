@@ -562,6 +562,31 @@ function raisedRuns(line: Vec[], laneHalfPx: number, targets: RoadTarget[]): Vec
   return out.map(([a, b]) => samples.slice(a, b + 1).map(([x, y]) => [x, y] as Vec));
 }
 
+/** A path that ends at a node on a street (so it meets the carriageway square-on, with no zebra to show it) would vanish under the asphalt: give each such end a raised stub from where
+ *  the path enters the carriageway up to its end, unless a raised run already covers the end. */
+function raisedStubs(line: Vec[], targets: RoadTarget[], runs: Vec[][]): Vec[][] {
+  const samples = samplePolylineWithDir(line, RAISED_STEP_TILES);
+  const stepPx = RAISED_STEP_TILES * TILE_SIZE;
+  const inRoad = samples.map(([x, y]) => !!carriagewayAt(targets, [x, y], undefined));
+  const reach = Math.ceil(RAISED_REACH_PX / stepPx);
+  const out: Vec[][] = [];
+  for (const end of [0, 1] as const) {
+    const last = end ? samples.length - 1 : 0;
+    const step = end ? -1 : 1;
+    if (!inRoad[last]) continue;
+    const [ex, ey] = samples[last];
+    if (runs.some((r) => r.some(([x, y]) => Math.hypot(x - ex, y - ey) * TILE_SIZE <= RAISED_OVERLAP_PX))) continue;
+    let k = last;
+    let n = 0;
+    while (n < reach && k + step >= 0 && k + step < samples.length && inRoad[k]) { k += step; n++; }
+    if (inRoad[k] || n * stepPx < RAISED_MIN_PX) continue; // never got out of the road within reach
+    const from = Math.min(k, last);
+    const to = Math.max(k, last);
+    out.push(samples.slice(from, to + 1).map(([x, y]) => [x, y] as Vec));
+  }
+  return out;
+}
+
 /** A bridge deck stops where OSM's bridge does, but the quay is oblique to it: one corner of the square end can hang over water. Extend each end (in tile
  *  units, along its tangent) until the centre and both corners of the end are on land, at most `BRIDGE_EXTEND_PX`, plus a little under the quay. */
 const BRIDGE_EXTEND_PX = 48;
@@ -1448,10 +1473,12 @@ function buildMap(cache: Cache) {
       const flatEnd = joined[wi][1] || (!!w.nodes && (waysAtNode.get(w.nodes[w.nodes.length - 1]) ?? 0) <= 1);
       lanes.push({ ...(flatStart ? { flatStart } : {}), ...(flatEnd ? { flatEnd } : {}), key: `lane:way/${w.id}#${lanes.length}`, osm: `way/${w.id}`, points: (vectorBridge ? extendBridgeEnds(ground, run.pts, width, deadEnds(w)) : run.pts).map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: width * TILE_SIZE, ...(vectorBridge ? { bridge: true } : {}) });
       // A path overlapping a carriageway is drawn on top of the road: a narrower copy of that stretch, square-ended, run on to where it leaves the road.
-      if (!vectorBridge)
-        raisedRuns(run.pts, (width * TILE_SIZE) / 2, laneTargets).forEach((pts, n) =>
+      if (!vectorBridge) {
+        const runs = raisedRuns(run.pts, (width * TILE_SIZE) / 2, laneTargets);
+        [...runs, ...raisedStubs(run.pts, laneTargets, runs)].forEach((pts, n) =>
           raisedLanes.push({ flatStart: true, flatEnd: true, raised: true, key: `lane:way/${w.id}#${lanes.length - 1}+raised${n}`, osm: `way/${w.id}`, points: pts.map(([x, y]) => [Math.round(x * TILE_SIZE * 10) / 10, Math.round(y * TILE_SIZE * 10) / 10] as Vec), widthPx: Math.min(width, RAISED_WIDTH_TILES) * TILE_SIZE }),
         );
+      }
       // A segregated shared path on a bridge (foot and bicycle designated): the lane is the cycle half, the footway runs beside it on the
       // side away from the carriageway, as a walkway deck.
       if (vectorBridge && tag(w, 'foot') === 'designated' && tag(w, 'segregated') === 'yes') {

@@ -65,6 +65,9 @@ const MAX_OFFSET_PX = 56;
 const MAX_WALK_BACK_PX = 60;
 /** Zebras on one road closer than this (px) along it are the same crossing. */
 const SAME_ZEBRA_PX = 16;
+/** A zebra follows the path rather than the road's normal when they differ by more than this (rad) and less than the max. */
+const PATH_AXIS_MIN = (10 * Math.PI) / 180;
+const PATH_AXIS_MAX = (50 * Math.PI) / 180;
 const MAX_APPROACH = (55 * Math.PI) / 180;
 
 interface Contact {
@@ -72,6 +75,10 @@ interface Contact {
   road: RuleRoad;
   side: 1 | -1; // which side of the road's centreline the lane is on
   s: number; // distance along the road of the contact
+  x: number; // where the path meets the carriageway
+  y: number;
+  dx: number; // the path's direction there, pointing into the road
+  dy: number;
 }
 
 /** Nearest point on a polyline: distance, arc length along it, unit tangent there and signed side (+1 left of travel, -1 right). */
@@ -140,7 +147,7 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
         const towardsY = -pr.side * pr.tx;
         if (dx * towardsX + dy * towardsY < Math.cos(MAX_APPROACH)) continue;
         const gap = Math.abs(pr.d - half);
-        if (!best || gap < best.gap) best = { lane, road, side: pr.side, s: pr.s, gap };
+        if (!best || gap < best.gap) best = { lane, road, side: pr.side, s: pr.s, gap, x, y, dx, dy };
       }
       if (best) contacts.push(best);
       else {
@@ -161,7 +168,7 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
               const qy = ay + ((by - ay) * k) / steps;
               const pr = project(inner.points, qx, qy);
               if (pr.d >= half) {
-                contacts.push({ lane, road: inner, side: pr.side, s: pr.s });
+                contacts.push({ lane, road: inner, side: pr.side, s: pr.s, x: qx, y: qy, dx: -(bx - ax) / (l || 1), dy: -(by - ay) / (l || 1) });
                 i = end ? 0 : pts.length;
                 break;
               }
@@ -178,7 +185,7 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
     // A lane running across a road: it enters the carriageway on one side and leaves it on the other.
     for (const road of roads) {
       const half = road.widthPx / 2;
-      let entry: { side: 1 | -1; s: number } | undefined;
+      let entry: { side: 1 | -1; s: number; x: number; y: number; dx: number; dy: number } | undefined;
       let prevInside = false;
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay] = pts[i - 1];
@@ -190,13 +197,15 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
           const y = ay + ((by - ay) * k) / steps;
           const pr = project(road.points, x, y);
           const now = pr.d < half;
+          const ux = (bx - ax) / (l || 1);
+          const uy = (by - ay) / (l || 1);
           if (now && !prevInside) {
             // The lane starts outside the road (a path that starts inside it is an end, handled above).
-            if (!(i === 1 && k === 0)) entry = { side: pr.side, s: pr.s };
+            if (!(i === 1 && k === 0)) entry = { side: pr.side, s: pr.s, x, y, dx: ux, dy: uy };
           } else if (!now && prevInside && entry) {
             if (pr.side !== entry.side) {
-              contacts.push({ lane, road, side: entry.side, s: entry.s });
-              contacts.push({ lane, road, side: pr.side, s: pr.s });
+              contacts.push({ lane, road, side: entry.side, s: entry.s, x: entry.x, y: entry.y, dx: entry.dx, dy: entry.dy });
+              contacts.push({ lane, road, side: pr.side, s: pr.s, x, y, dx: -ux, dy: -uy });
             }
             entry = undefined;
           }
@@ -231,15 +240,39 @@ export function bikeCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
     const road = a.road;
     const half = road.widthPx / 2;
     const c = pointAt(road.points, (a.s + b.s) / 2);
-    // Square to the road: from one edge to the other along the normal.
-    const nx = -c.ty;
-    const ny = c.tx;
+    // Square to the road: from one edge to the other along the normal. Where the road bends under the crossing (the normal at the midpoint says nothing about
+    // how the path crosses) the zebra follows the path instead: both contacts' directions, turned to point the same way across the road.
+    let nx = -c.ty;
+    let ny = c.tx;
+    let cx = c.x;
+    let cy = c.y;
+    let reach = half - 1;
+    const sgn = (v: Contact) => (v.side === a.side ? 1 : -1); // a's direction points into the road from a's side, b's from the other
+    let ax_ = a.dx * sgn(a) + b.dx * sgn(b);
+    let ay_ = a.dy * sgn(a) + b.dy * sgn(b);
+    const al = Math.hypot(ax_, ay_);
+    if (al > 0.5) {
+      ax_ /= al;
+      ay_ /= al;
+      if (ax_ * nx + ay_ * ny < 0) {
+        ax_ = -ax_;
+        ay_ = -ay_;
+      }
+      const cos = ax_ * nx + ay_ * ny;
+      if (cos < Math.cos(PATH_AXIS_MIN) && cos > Math.cos(PATH_AXIS_MAX)) {
+        nx = ax_;
+        ny = ay_;
+        cx = (a.x + b.x) / 2;
+        cy = (a.y + b.y) / 2;
+        reach = (half - 1) / cos;
+      }
+    }
     const lanes = [a.lane, b.lane];
     out.push({
       kind: 'zebra',
       points: [
-        { x: c.x + nx * (half - 1), y: c.y + ny * (half - 1) },
-        { x: c.x - nx * (half - 1), y: c.y - ny * (half - 1) },
+        { x: cx + nx * reach, y: cy + ny * reach },
+        { x: cx - nx * reach, y: cy - ny * reach },
       ],
       depth: m(3),
       key: `zebra:bike:${road.key}:${lanes.map((l) => l.key).sort().join('+')}@${Math.round((a.s + b.s) / 2)}`,
