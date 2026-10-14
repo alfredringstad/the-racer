@@ -60,6 +60,8 @@ export interface Field {
   data: Uint8Array;
   /** Per pixel, 1 = riser line, 2 = lit nosing of a tread, 3 = plank seam, 4/5 = plank (boardwalks), 0 elsewhere (undefined when the chunk has no steps). */
   treads?: Uint8Array;
+  /** Per pixel, 1 = cobble square that no street covers (undefined when the chunk has none): the overlay edges it where it meets a cobbled street. */
+  plaza?: Uint8Array;
   /** The grass/paving/water outlines' per-pixel kinds (undefined when no tile of the chunk is a boundary tile). */
   ground?: GroundData;
 }
@@ -136,10 +138,12 @@ export class SurfaceFields {
             any = true;
           }
     }
+    let plaza: Uint8Array | undefined;
     for (const a of areas) {
       const level = levelOf(a.kind);
       if (!level) continue;
       fillArea(a, x0 - pm, y0 - pm, pw, ph, (x, y) => {
+        if (level === 5 && cover[y * pw + x] < level) (plaza ??= new Uint8Array(pw * ph))[y * pw + x] = 1;
         if (cover[y * pw + x] < level) cover[y * pw + x] = level;
         any = true;
       });
@@ -259,7 +263,7 @@ export class SurfaceFields {
         if (!level && (k === 3 || (ground && x >= 0 && y >= 0 && x < w && y < h && ground.fin[y * w + x] === WATER))) v |= WATERSIDE;
         data[i] = v;
       }
-    return { x0, y0, w, h, pw, ph, data, treads, ground };
+    return { x0, y0, w, h, pw, ph, data, treads, plaza, ground };
   }
 }
 

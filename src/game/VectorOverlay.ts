@@ -45,7 +45,7 @@ export class VectorOverlay {
 
   /** Paints what the field says is drawn: surface texture with a curb (or a railing over water) along its edge. */
   drawChunk(key: string, f: Field): Phaser.GameObjects.Image | undefined {
-    const { x0, y0, w, h, pw, ph, data: field, treads } = f;
+    const { x0, y0, w, h, pw, ph, data: field, treads, plaza } = f;
     // Paved = covered or a road tile; the curb runs along its edge where the other side is open ground or a building, not along a road.
     const unpaved = new Uint8Array(pw * ph);
     for (let i = 0; i < unpaved.length; i++) unpaved[i] = field[i] & (LEVEL | ROAD_TILE) ? 0 : 1;
@@ -67,6 +67,13 @@ export class VectorOverlay {
     const tarmacEdge = distance(tarmac, pw, ph);
     const seam = mix(abgr(PALETTE.cobbleDark), INK, 0.5);
     const course = abgr(PALETTE.cobbleLight);
+    // A cobble square is raised a little above the cobbled street round it: a dark kerb line along its edge where it meets that street, with a lit course of stones inside.
+    let plazaEdge: Uint16Array | undefined;
+    if (plaza) {
+      const street = new Uint8Array(pw * ph);
+      for (let i = 0; i < street.length; i++) street[i] = field[i] & DRAWN && (field[i] & LEVEL) === COBBLE_LEVEL && !plaza[i] ? 1 : 0;
+      plazaEdge = distance(street, pw, ph);
+    }
     const data = new Uint32Array(w * h);
     let drawn = 0;
     for (let y = 0; y < h; y++)
@@ -78,6 +85,14 @@ export class VectorOverlay {
         const band = e <= 4 ? 1 : e <= 8 ? 2 : e <= 12 ? 3 : 4;
         const surface = level === FOOTWAY_LEVEL ? footTexel(x0 + x, y0 + y) : this.texel(level === GRAVEL_LEVEL ? T.GRAVEL : BASES[level - 1]! + 15, (x0 + x) & 15, (y0 + y) & 15);
         const profile = profiles[level - 1];
+        if (level === COBBLE_LEVEL && plaza?.[(y + MARGIN) * pw + x + MARGIN]) {
+          const t = plazaEdge![(y + MARGIN) * pw + x + MARGIN];
+          if (t <= 12) {
+            data[y * w + x] = t <= 4 ? KERB_LINE : t <= 8 ? KERB_LINE_LIT : mix(course, surface, 0.5);
+            drawn++;
+            continue;
+          }
+        }
         if (level === COBBLE_LEVEL) {
           const t = tarmacEdge[(y + MARGIN) * pw + x + MARGIN];
           if (t <= 4 || t <= 8) {
@@ -121,6 +136,9 @@ const abgr = (hex: number) => (255 << 24) | ((hex & 0xff) << 16) | (hex & 0xff00
 /** Edge colour of gravel, 0xAABBGGRR (the palette's ink). */
 const INK = abgr(PALETTE.ink);
 const LIGHT = abgr(PALETTE.cobbleLight);
+/** Edge of a raised cobble square: a near-black kerb line, a lit course of stones behind it. */
+const KERB_LINE = mix(abgr(PALETTE.cobbleDark), INK, 0.8);
+const KERB_LINE_LIT = mix(abgr(PALETTE.cobbleLight), LIGHT, 0.5);
 const PLANK_A = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.3);
 const PLANK_B = mix(abgr(PALETTE.wood), abgr(PALETTE.gravelLight), 0.18);
 const WOOD_SEAM = mix(abgr(PALETTE.woodDark), INK, 0.35);
