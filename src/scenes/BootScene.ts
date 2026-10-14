@@ -12,7 +12,8 @@ export class BootScene extends Phaser.Scene {
 
   preload() {
     this.load.image('tiles', 'assets/tiles/tiles.png');
-    for (const v of VEHICLES) this.load.image(v.sprite, `assets/sprites/${v.sprite}.png`);
+    for (const v of VEHICLES)
+      for (const key of [v.sprite, v.brokenLampSprite]) if (key) this.load.image(key, `assets/sprites/${key}.png`);
     for (const m of CAR_MODELS) if (m.sprite !== 'car') this.load.image(m.sprite, `assets/sprites/${m.sprite}.png`);
     this.load.image(FONT.key, FONT.path);
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');

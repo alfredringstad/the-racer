@@ -27,7 +27,8 @@ class MemStore implements KeyValueStore {
   s.save(store);
   const back = StoryState.load(store)!;
   check('state round-trips', JSON.stringify(back.data) === JSON.stringify(s.data));
-  check('flags are unique', (s.setFlag('a'), s.data.flags.length === 1));
+  check('flags are unique', (s.setFlag('a'), s.data.flags.filter((f) => f === 'a').length === 1));
+  check('a new game starts with the broken lamp', new StoryState().hasFlag('lamp.broken'));
   check('money never negative', (s.addMoney(-9999), s.data.money === 0));
   check('trust clamps to 0..100', (s.addTrust('friend', 500), s.data.trust.friend === 100));
   check('day wraps', (s.setDay(9), s.data.day === 2));

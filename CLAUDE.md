@@ -335,7 +335,7 @@ The storyline (plan in `docs/storyline-implementation-plan.md`) runs on a small 
 ## Gameplay conventions
 - Hand-rolled physics, no Arcade/Matter. In `Car.ts` velocity is split into forward and lateral parts, and the lateral
   part decays by `exp(-grip·dt)`. Speeds are px/s (≈ km/h).
-- Vehicles (`src/game/vehicles.ts`): hatchback, electric car, bicycle. `VehicleSpec` holds all tuning, the hitbox
+- Vehicles (`src/game/vehicles.ts`): hatchback, budbil (the courier firm's yellow van, `FIRMBIL`), electric car, Folkabuss, EPA-traktor, bicycle, scooter, boat. The budbil is Micke's vehicle in story mode (the title screen sets `registry.vehicle`; V is off in the story). Its `brokenLampSprite` (`firmbil-broken`) shows a smashed left rear lamp, driven by `Car.setBrokenLamp` from the story flag `lamp.broken` (set in a new game, cleared when the lamp is replaced in ch. 2); `NightLighting` leaves that tail light dark. Sprites come from `drawFirmVan` in gen-placeholders (`--force --only=firmbil`). `VehicleSpec` holds all tuning, the hitbox
   size, skid wheels and per-surface overrides. V cycles vehicles; the choice lives in `registry.vehicle`. The bike can
   fall (`crashImpact`, and `railTrap` for shallow tram-rail crossings, tested exactly via `TramNetwork.railCrossed`).
 - Collision: 8 probe points on the vehicle's rotated box (`halfLength`/`halfWidth`) are tested against `TrackMap.isSolidAt`. Movement is

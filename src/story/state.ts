@@ -39,7 +39,8 @@ export function newStoryData(): StoryData {
     chapter: 1,
     day: 4,
     time: 'morning',
-    flags: [],
+    // The van has a smashed rear lamp from the night before (ch. 2 replaces it).
+    flags: ['lamp.broken'],
     money: 0,
     trust: { supporters: 0, drivers: 0, journalist: 0, friend: 0 },
     memories: [],

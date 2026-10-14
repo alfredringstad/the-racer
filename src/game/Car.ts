@@ -72,6 +72,8 @@ export class Car {
 
   readonly sprite: Phaser.GameObjects.Image;
   readonly shadow: Phaser.GameObjects.Image;
+  /** The left rear lamp is smashed: its sprite shows it, and it stays dark at night (NightLighting). */
+  private broken = false;
   private readonly surfaces: VehicleSurfaces;
   /** Collision probe points in vehicle space (x forward, y right): corners and edge midpoints. */
   private readonly probes: ReadonlyArray<[number, number]>;
@@ -96,6 +98,19 @@ export class Car {
     this.shadow = scene.add.image(x, y, spec.sprite).setScale(scale).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(9);
     this.sprite = scene.add.image(x, y, spec.sprite).setScale(scale).setDepth(10);
     this.syncSprite(0);
+  }
+
+  get brokenLamp() {
+    return this.broken;
+  }
+
+  /** Smashes or mends the rear lamp, for vehicles that have a broken-lamp sprite. */
+  setBrokenLamp(on: boolean) {
+    const key = on && this.spec.brokenLampSprite ? this.spec.brokenLampSprite : this.spec.sprite;
+    this.broken = on && !!this.spec.brokenLampSprite;
+    if (this.sprite.texture.key === key) return;
+    this.sprite.setTexture(key);
+    this.shadow.setTexture(key);
   }
 
   get speed() {

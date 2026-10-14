@@ -69,6 +69,8 @@ export interface VehicleSpec {
   wake?: boolean;
   /** Night lights: headlights and tail lights (default), or navigation lanterns. */
   lights?: 'car' | 'boat';
+  /** Texture shown while a rear lamp is broken (see Car.brokenLamp). */
+  brokenLampSprite?: string;
 }
 
 export const CAR: VehicleSpec = {
@@ -90,6 +92,41 @@ export const CAR: VehicleSpec = {
   halfWidth: 3.5,
   skidWheels: [[-4, -3.5], [-4, 3.5]],
   railGrip: 0.7,
+};
+
+/**
+ * The courier firm's yellow van: a Transporter-sized box that is slow to get going, heavy to turn and keeps sliding
+ * in corners. Has a bigger hitbox and more mass than the hatchback. Micke drives it through the whole story; its
+ * left rear lamp is broken (`brokenLampSprite`) until it is replaced.
+ */
+export const FIRMBIL: VehicleSpec = {
+  ...CAR,
+  id: 'firmbil',
+  name: 'BUDBIL',
+  sprite: 'firmbil',
+  brokenLampSprite: 'firmbil-broken',
+  scale: 1.25, // the npc van is 18 px long, the hatchback 12 px at 1.5: this keeps them in proportion
+  engine: 140,
+  engineFade: 0.15,
+  brake: 290,
+  reverseAccel: 75,
+  reverseMax: 45,
+  rolling: 14,
+  turnRate: 2.6,
+  turnFullSpeed: 40,
+  grip: 0.9,
+  handbrakeGrip: 0.25,
+  bounce: 0.25,
+  curbLoss: 0.04,
+  halfLength: 8.5,
+  halfWidth: 5,
+  skidWheels: [[-6, -4.5], [-6, 4.5]],
+  surfaces: {
+    asphalt: { maxSpeed: 165 },
+    cobble: { maxSpeed: 130, rumble: 0.65 },
+    gravel: { maxSpeed: 105, rumble: 0.5 },
+    paving: { maxSpeed: 105, rumble: 0.35 },
+  },
 };
 
 /**
@@ -298,7 +335,7 @@ function scaled(v: VehicleSpec): VehicleSpec {
   };
 }
 
-export const VEHICLES: readonly VehicleSpec[] = [CAR, EV, BUS, EPA, BIKE, SCOOTER, BOAT].map(scaled);
+export const VEHICLES: readonly VehicleSpec[] = [CAR, FIRMBIL, EV, BUS, EPA, BIKE, SCOOTER, BOAT].map(scaled);
 
 export function vehicleById(id: unknown): VehicleSpec {
   return VEHICLES.find((v) => v.id === id) ?? VEHICLES[0];

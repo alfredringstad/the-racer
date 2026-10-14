@@ -59,7 +59,7 @@ const WALL_BOUNCE = 0.3;
 const REST_TIME = 1.2;
 const REJOIN_REACH = 90;
 /** Mass of the player's vehicle against the hatchback (the NPC cars' masses are in npc-cars.ts). */
-const MASS: Record<string, number> = { car: 1, ev: 1.2, bus: 3, epa: 0.8, scooter: 0.35, bike: 0.25 };
+const MASS: Record<string, number> = { car: 1, firmbil: 1.7, ev: 1.2, bus: 3, epa: 0.8, scooter: 0.35, bike: 0.25 };
 /** Streets cars don't drive on. */
 const NO_CARS = new Set(['pedestrian', 'footway', 'steps', 'path', 'cycleway']);
 

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Img } from './lib/png';
-import { PALETTE as P, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
+import { FIRM_PAINT, PALETTE as P, ROOF_TINT_COLOURS, WALL_TINT_COLOURS } from '../src/game/palette';
 import {
   BUILDING_STYLES,
   DIAG_INDEX,
@@ -1172,6 +1172,32 @@ function drawCarModel(m: CarModel): Img {
   return img;
 }
 
+/**
+ * The courier firm's van: the Transporter layout in the firm's yellow, with a white stripe along the cargo roof.
+ * `broken`: the left rear lamp (top edge, facing east) is smashed: dark, with a glint of glass beside it.
+ */
+function drawFirmVan(broken: boolean): Img {
+  const van = CAR_MODELS.find((m) => m.id === 'van')!;
+  const src = drawCarModel(van);
+  const img = new Img(src.width, src.height);
+  const map = new Map<number, number>([[P.carBody, FIRM_PAINT.body], [P.carDark, FIRM_PAINT.dark]]);
+  for (let y = 0; y < src.height; y++)
+    for (let x = 0; x < src.width; x++) {
+      const i = (y * src.width + x) * 4;
+      if (src.data[i + 3] === 0) continue;
+      const rgb = (src.data[i] << 16) | (src.data[i + 1] << 8) | src.data[i + 2];
+      img.set(x, y, map.get(rgb) ?? rgb);
+    }
+  const mid = Math.floor(src.height / 2);
+  // White stripe along the cargo roof (the first 9 columns after the rear outline).
+  for (let x = 3; x <= 9; x++) img.set(x, mid - 1, P.vanWhite);
+  if (broken) {
+    img.set(1, 3, P.ink);
+    img.set(2, 3, P.lamp);
+  }
+  return img;
+}
+
 function drawBike(): Img {
   const img = new Img(16, 16);
   img.pattern(0, 0, [
@@ -1539,6 +1565,8 @@ const outputs: Array<[string, () => Img]> = [
   ['public/assets/tiles/tiles.png', drawTileset],
   ['public/assets/sprites/car.png', drawCar],
   ['public/assets/sprites/ev.png', drawEv],
+  ['public/assets/sprites/firmbil.png', () => drawFirmVan(false)],
+  ['public/assets/sprites/firmbil-broken.png', () => drawFirmVan(true)],
   ...CAR_MODELS.filter((m) => m.sprite !== 'car').map((m): [string, () => Img] => [`public/assets/sprites/${m.sprite}.png`, () => drawCarModel(m)]),
   ['public/assets/sprites/bike.png', drawBike],
   ['public/assets/sprites/bus.png', drawBus],

@@ -93,6 +93,7 @@ export class StoryDirector implements StoryHost {
 
   update(time: number, delta: number) {
     this.runner.update(delta);
+    this.opts.car.setBrokenLamp(this.state.hasFlag('lamp.broken'));
     const g = this.goalNow && this.places.get(this.goalNow.place);
     this.hud.set(this.goalNow && g ? { text: GOALS[this.goalNow.key] ?? '', x: g.x, y: g.y, place: placeById(this.goalNow.place)?.name ?? '' } : undefined);
     this.hud.update(time, this.opts.car, this.locked);

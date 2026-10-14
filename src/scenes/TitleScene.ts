@@ -80,6 +80,7 @@ export class TitleScene extends Phaser.Scene {
     if (this.starting) return;
     this.starting = true;
     this.registry.set('story', story);
+    if (story) this.registry.set('vehicle', 'firmbil'); // the story is told from the firm's van
     if (story === 'new') this.registry.remove('storyState');
     const race = this.scene.get('Race');
     this.cameras.main.fadeOut(350, 0x2b, 0x2a, 0x3a);

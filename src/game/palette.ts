@@ -160,4 +160,7 @@ export const CAR_PAINTS: readonly { body: number; dark: number }[] = [
   { body: 0xb9b3a0, dark: 0x948e7c },
 ];
 
+/** The budfirma's van paint: the yellow of the CAR_PAINTS list. */
+export const FIRM_PAINT = CAR_PAINTS[6];
+
 export const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');

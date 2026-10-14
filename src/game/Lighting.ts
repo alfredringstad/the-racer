@@ -239,6 +239,7 @@ export class NightLighting {
       const sx = -s * side * (car.spec.halfWidth - 1);
       const sy = c * side * (car.spec.halfWidth - 1);
       stamp(gm, 'light-small', car.x + c * front + sx, car.y + s * front + sy, HEADLIGHT, 0.6 * n, { scale: 0.35 });
+      if (car.brokenLamp && side === -1) continue; // the smashed lamp is the one on the driver's left
       stamp(gm, 'light-small', car.x + c * back + sx, car.y + s * back + sy, TAIL_LIGHT, (braking ? 0.9 : 0.45) * n, { scale: braking ? 0.6 : 0.4 });
       stamp(lm, 'light-small', car.x + c * (back - 4) + sx, car.y + s * (back - 4) + sy, TAIL_LIGHT, (braking ? 0.7 : 0.3) * n);
     }

@@ -223,6 +223,7 @@ export class RaceScene extends Phaser.Scene {
       this.input.keyboard!.on('keydown-F', (e: KeyboardEvent) => (e.shiftKey ? this.flags!.withNote(this.flagContext()) : this.flags!.quick(this.flagContext())));
     }
     this.input.keyboard!.on('keydown-V', () => {
+      if (this.story) return; // the story keeps Micke in the van
       const i = VEHICLES.indexOf(this.car.spec);
       this.registry.set('vehicle', VEHICLES[(i + 1) % VEHICLES.length].id);
       this.scene.restart();
