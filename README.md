@@ -1,4 +1,4 @@
-# The Racer — Norrköping
+# Dear Old Norrköping
 
 A cosy 2D top-down arcade racer set in central Norrköping, Sweden, built with Phaser 4, Vite and TypeScript.
 The map is generated from OpenStreetMap: the city grid bounded by Kungsgatan, Södra Promenaden, Östra Promenaden
