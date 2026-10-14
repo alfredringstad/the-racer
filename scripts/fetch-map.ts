@@ -1071,7 +1071,7 @@ function buildMap(cache: Cache) {
     .filter((e): e is OsmWay => e.type === 'way')
     .filter((w) => {
       const hw = isTransitStreet(w) ? 'residential' : w.tags?.highway;
-      return isDrawnRoad(hw, w.tags) && !buriedService.has(w.id) && w.tags?.area !== 'yes' && !w.tags?.tunnel && w.tags?.covered !== 'yes';
+      return isDrawnRoad(hw, w.tags) && !buriedService.has(w.id) && w.tags?.area !== 'yes' && (!w.tags?.tunnel || w.tags.tunnel === 'building_passage') && w.tags?.covered !== 'yes';
     })
     .map((w) => (isTransitStreet(w) ? { ...w, tags: { ...w.tags, highway: 'residential' } } : w))
     .sort((a, b) => roadWidth(b.tags!) - roadWidth(a.tags!));
@@ -1132,7 +1132,7 @@ function buildMap(cache: Cache) {
   // An asphalt street whose end lies inside the carriageway of a cobbled street it does not share a node with (OSM ends it a few metres past the
   // cobbled cross street) would stretch asphalt across the cobbles: pull the end back to just inside that street's near edge (a few px, so it still counts as joining it), so the cobbles run through.
   for (const w of roads) {
-    if (!w.nodes || w.nodes.length !== w.geometry.length || w.tags?.bridge || w.tags?.tunnel) continue;
+    if (!w.nodes || w.nodes.length !== w.geometry.length || w.tags?.bridge || (w.tags?.tunnel && w.tags.tunnel !== 'building_passage')) continue;
     const isCobble = (o: OsmWay) => (o.tags!.surface ? COBBLE_SURFACES.has(o.tags!.surface) : o.tags!.highway === 'pedestrian' || o.tags!.highway === 'living_street');
     if (isCobble(w)) continue;
     const line = straightRoad.get(w)!;
