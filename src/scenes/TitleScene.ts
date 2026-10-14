@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { GAME_TAGLINE, GAME_TITLE } from '../game/title';
+import { StoryState, browserStore } from '../story/state';
+import type { StoryMode } from '../story/StoryDirector';
 
 /**
  * Title screen, drawn over the race scene running in attract mode (camera gliding along a tram line,
@@ -41,6 +43,10 @@ export class TitleScene extends Phaser.Scene {
 
     const prompt = this.outlined('PRESS ENTER', 2, PALETTE.uiText, height - 64);
     this.time.addEvent({ delay: 550, loop: true, callback: () => prompt.setVisible(!prompt.visible) });
+    // The story is opt-in for now: S starts a new one, L carries on a saved one. Enter is still the free drive.
+    const store = browserStore();
+    const saved = !!store && StoryState.hasSave(store);
+    this.outlined(saved ? 'S NEW STORY   L CONTINUE' : 'S NEW STORY', 1, PALETTE.uiText, height - 40);
 
     const credit = this.add
       .bitmapText(0, height - 10, FONT.key, fontSafe('(C) OPENSTREETMAP CONTRIBUTORS   HEIGHTS (C) LANTMÄTERIET'))
@@ -53,6 +59,8 @@ export class TitleScene extends Phaser.Scene {
     this.cameras.main.fadeIn(600, 0x2b, 0x2a, 0x3a);
     this.input.keyboard!.on('keydown-ENTER', () => this.start());
     this.input.keyboard!.on('keydown-SPACE', () => this.start());
+    this.input.keyboard!.on('keydown-S', () => this.start('new'));
+    if (saved) this.input.keyboard!.on('keydown-L', () => this.start('continue'));
     this.input.on('pointerdown', () => this.start());
   }
 
@@ -68,9 +76,11 @@ export class TitleScene extends Phaser.Scene {
     return c;
   }
 
-  private start() {
+  private start(story?: StoryMode) {
     if (this.starting) return;
     this.starting = true;
+    this.registry.set('story', story);
+    if (story === 'new') this.registry.remove('storyState');
     const race = this.scene.get('Race');
     this.cameras.main.fadeOut(350, 0x2b, 0x2a, 0x3a);
     race.cameras.main.fadeOut(350, 0x2b, 0x2a, 0x3a);

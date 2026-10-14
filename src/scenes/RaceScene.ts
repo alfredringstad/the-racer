@@ -20,6 +20,7 @@ import { Crowd } from '../game/People';
 import { CyclistTraffic } from '../game/Cyclists';
 import { CarTraffic } from '../game/CarTraffic';
 import { GameAudio } from '../game/GameAudio';
+import { StoryDirector, type StoryMode } from '../story/StoryDirector';
 
 import { Flags, type FlagContext } from '../game/Flags';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
@@ -80,6 +81,8 @@ export class RaceScene extends Phaser.Scene {
   private cyclists!: CyclistTraffic;
   private traffic!: CarTraffic;
   private audio?: GameAudio;
+  /** The storyline, when a story game is running (started from the title screen). */
+  private story?: StoryDirector;
   /** Running behind the title screen: no player, no HUD, the camera tours the city. */
   private attract = false;
   /** Where this race started (unset in attract mode). */
@@ -193,6 +196,12 @@ export class RaceScene extends Phaser.Scene {
     this.lighting = new NightLighting(this, this.track, night);
 
     this.createHud();
+
+    const storyMode = this.registry.get('story') as StoryMode | undefined;
+    this.story = !this.attract && storyMode
+      ? new StoryDirector(this, { map: mapData, car: this.car, metresPerTile: this.track.metresPerTile, followLerp: 0.12, setNight: (n) => { if (n !== this.lighting.isNight) { this.lighting.toggle(); this.registry.set('night', this.lighting.isNight); } } }, storyMode)
+      : undefined;
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.story?.destroy());
 
     this.input.keyboard!.on('keydown-C', () => {
       this.scene.pause();
@@ -360,7 +369,8 @@ export class RaceScene extends Phaser.Scene {
   update(time: number, delta: number) {
     const car = this.car;
     if (this.attract) this.updateAttractCamera(delta);
-    const input = this.attract ? IDLE_INPUT : this.controls.read();
+    const input = this.attract || this.story?.locked ? IDLE_INPUT : this.controls.read();
+    this.story?.update(time, delta);
     this.trams.update(delta, car);
     car.update(input, delta, time);
     this.audio?.update(delta, car, input, this.trams.bell);

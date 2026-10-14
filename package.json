@@ -11,6 +11,7 @@
     "fetch-map": "tsx scripts/fetch-map.ts",
     "gen-placeholders": "tsx scripts/gen-placeholders.ts",
     "fetch-height": "tsx scripts/fetch-height.ts",
+    "test-story": "tsx scripts/test-story.ts",
     "editor": "vite --open /editor.html",
     "analyze-edits": "tsx scripts/analyze-edits.ts"
   },

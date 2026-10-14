@@ -1,0 +1,30 @@
+/**
+ * Story places: where things happen. Positions are lat/lon (like `START_PLACES` and `SHOPS`), so they survive the map
+ * being regenerated; the game turns them into map pixels with `latLonToPx`. `name` is what the player sees: in-game names
+ * are fictional, the OSM spot they stand in for is noted in a comment.
+ */
+export interface Place {
+  id: string;
+  /** Shown on the HUD (uppercase, 3x5 font). */
+  name: string;
+  lat: number;
+  lon: number;
+  /** How close the player has to get to count as arrived, in px. */
+  radius: number;
+}
+
+const p = (id: string, name: string, lat: number, lon: number, radius = 28): Place => ({ id, name, lat, lon, radius });
+
+export const PLACES: readonly Place[] = [
+  // Verified street spots, shared with the title-screen start places.
+  p('radhuset', 'RÅDHUSET', 58.592197, 16.18615), // Nya Rådstugugatan by the city hall
+  p('resecentrum', 'RESECENTRUM', 58.595945, 16.182701), // Norra Promenaden by the station
+  p('gamla-torget', 'GAMLA TORGET', 58.588379, 16.185907),
+  p('industrilandskapet', 'INDUSTRILANDSKAPET', 58.587857, 16.181171), // Kvarngatan at Holmentorget
+  p('kristinaplatsen', 'KRISTINAPLATSEN', 58.584103, 16.190271),
+  // Chapter 1 and later places are added here as their chapters are built (Kaktusplanteringen, Herrebrogatan, ...).
+];
+
+export function placeById(id: string): Place | undefined {
+  return PLACES.find((q) => q.id === id);
+}

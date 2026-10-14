@@ -323,6 +323,15 @@ oscillators through a low-pass, pitch follows speed and throttle; the bike has n
 noise thuds for `car.impact` and curb `car.bump`, the tram bell while `trams.bell`, NPC horns (`CarTraffic.onHonk`, quieter with distance to the player) and a faint city bed. M mutes (stored in localStorage `racer-muted`).
 Nothing plays until the context is running (the first key press). Add new sounds as small `tone`/`thud` calls there rather than adding audio files.
 
+## Story engine (src/story/)
+The storyline (plan in `docs/storyline-implementation-plan.md`) runs on a small engine; chapters are data. Opt-in for now: on the title screen S starts a new story, L continues a saved one, Enter is still the free drive (`registry.story` = `new`|`continue`).
+- `state.ts` `StoryState`: chapter, weekday/time of day, flags, money, trust per group, memories, `path`, `cityStage`, running mission + step. Plain data, autosaved to localStorage `racer-story` (versioned; bad data → ignored). No Phaser, so `npm run test-story` (scripts/test-story.ts) covers it.
+- `missions.ts`: a `Mission` is a list of `Step`s (`goTo`, `say`, `choose`, `card`, `paper`, `wait`, `fade`, `bars`, `look`, `effect`; `if`/`unless` flag guards) run by `MissionRunner` through the `StoryHost` interface. A reload resumes at the start of the saved step. Add missions to `chapters/index.ts`; `chapters/demo.ts` is the Phase 1 test mission.
+- `text.ts`: all story text (Swedish, keyed: `DIALOGUE`, `CHOICES`, `GOALS`, `CARDS`, `PAPERS`). Missions never carry text. The 3x5 font is uppercase only with no quotes or semicolons (test-story checks this). Characters: MICKE, STEFAN, VIKTOR, ANNA, ERIC (Profeten).
+- `places.ts`: `PLACES` by lat/lon (`latLonToPx` turns them into px); in-game names are fictional. Add the place before a mission uses it; test-story checks every reference.
+- `StoryDirector` (created in RaceScene when `registry.story` is set) implements `StoryHost` and owns the UI in `ui/`: `DialogueBox` (typewriter, pages, 2–3 option choice; Enter/E/Space, Up/Down), `Cinematics` (letterbox, camera fades, text cards, camera look), `Newspaper` (P re-reads the latest), `ObjectiveHud` (bottom bar, ring at the target, edge arrow). `director.locked` is true while a step is running that takes over the screen; RaceScene then feeds the car idle input. Phaser 4: camera `pan` wants an easing function (`Phaser.Math.Easing.Sine.InOut`), not a name string.
+- Dev: backtick toggles a state readout; `window.story` has `jump(missionId, step?)`, `flag`, `money`, `stage`, `tp(placeId)`, `places()`, `reset()`.
+
 ## Gameplay conventions
 - Hand-rolled physics, no Arcade/Matter. In `Car.ts` velocity is split into forward and lateral parts, and the lateral
   part decays by `exp(-grip·dt)`. Speeds are px/s (≈ km/h).

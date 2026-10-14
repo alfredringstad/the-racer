@@ -1,0 +1,157 @@
+/** Tests for the story engine's pure parts (state, mission runner, content checks). Run with `npm run test-story`. */
+import { StoryState, newStoryData, type KeyValueStore } from '../src/story/state';
+import { MissionRunner, type Mission, type StoryHost } from '../src/story/missions';
+import { MISSIONS } from '../src/story/chapters';
+import { PLACES } from '../src/story/places';
+import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from '../src/story/text';
+import { FONT } from '../src/game/font';
+
+let failed = 0;
+function check(name: string, ok: boolean, detail = '') {
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` ${detail}`}`);
+}
+
+class MemStore implements KeyValueStore {
+  m = new Map<string, string>();
+  getItem(k: string) { return this.m.get(k) ?? null; }
+  setItem(k: string, v: string) { this.m.set(k, v); }
+  removeItem(k: string) { this.m.delete(k); }
+}
+
+// --- state: save / load / bad data
+{
+  const s = new StoryState();
+  s.setFlag('a'); s.addMoney(40); s.addTrust('drivers', 7); s.addMemory('m1'); s.setDay(5, 'night'); s.setPath('no'); s.setProgress('x', 3);
+  const store = new MemStore();
+  s.save(store);
+  const back = StoryState.load(store)!;
+  check('state round-trips', JSON.stringify(back.data) === JSON.stringify(s.data));
+  check('flags are unique', (s.setFlag('a'), s.data.flags.length === 1));
+  check('money never negative', (s.addMoney(-9999), s.data.money === 0));
+  check('trust clamps to 0..100', (s.addTrust('friend', 500), s.data.trust.friend === 100));
+  check('day wraps', (s.setDay(9), s.data.day === 2));
+  check('garbage is rejected', StoryState.parse('{nope') === undefined && StoryState.parse(null) === undefined);
+  check('other version is rejected', StoryState.parse(JSON.stringify({ ...newStoryData(), version: 99 })) === undefined);
+  const partial = StoryState.parse(JSON.stringify({ version: 1, flags: ['x', 5], day: 'tuesday', trust: { drivers: 'a' } }))!;
+  check('bad fields fall back to defaults', partial.data.flags.length === 1 && partial.data.day === 4 && partial.data.trust.drivers === 0);
+  check('hasSave / erase', StoryState.hasSave(store) && (StoryState.erase(store), !StoryState.hasSave(store)));
+  const log: string[] = [];
+  const t = new StoryState();
+  t.onChange((w) => log.push(w));
+  t.setFlag('f'); t.setFlag('f'); t.clearFlag('f');
+  check('onChange fires once per real change', log.join() === 'flag:f,unflag:f', log.join());
+}
+
+// --- runner, with a scripted fake host
+function fakeHost() {
+  const pos = { x: 0, y: 0 };
+  const calls: string[] = [];
+  const pending: { kind: string; done: (n?: number) => void }[] = [];
+  const host: StoryHost = {
+    playerPos: () => pos,
+    placePos: (id) => (id === 'a' ? { x: 100, y: 0 } : id === 'b' ? { x: 0, y: 100 } : undefined),
+    say: (k, d) => (calls.push(`say:${k}`), pending.push({ kind: 'say', done: d })),
+    choose: (k, d) => (calls.push(`choose:${k}`), pending.push({ kind: 'choose', done: d as (n?: number) => void })),
+    card: (k, d) => (calls.push(`card:${k}`), pending.push({ kind: 'card', done: d })),
+    paper: (k, d) => (calls.push(`paper:${k}`), pending.push({ kind: 'paper', done: d })),
+    fade: (dir, _ms, d) => (calls.push(`fade:${dir}`), d()),
+    bars: (on, d) => (calls.push(`bars:${on}`), d()),
+    look: (p, _h, d) => (calls.push(`look:${p}`), d()),
+    goal: (g) => calls.push(g ? `goal:${g.key}` : 'goal:none'),
+    teleport: (p) => calls.push(`tp:${p}`),
+    timeChanged: (t) => calls.push(`time:${t}`),
+  };
+  return { host, pos, calls, pending };
+}
+
+{
+  const { host, pos, calls, pending } = fakeHost();
+  const state = new StoryState();
+  const missions: Mission[] = [
+    {
+      id: 'm1', chapter: 1, next: 'm2',
+      steps: [
+        { t: 'goTo', place: 'a', goal: 'g1', radius: 20 },
+        { t: 'say', key: 's1' },
+        { t: 'effect', effect: { flags: ['seen'], money: 10, time: 'evening' } },
+        { t: 'say', key: 'only-if-seen', if: 'seen' },
+        { t: 'say', key: 'never', unless: 'seen' },
+        { t: 'choose', key: 'c1', effects: [{ flags: ['no'] }, { flags: ['yes'], teleport: 'b' }] },
+      ],
+    },
+    { id: 'm2', chapter: 1, steps: [{ t: 'wait', seconds: 1 }, { t: 'effect', effect: { flags: ['m2done'] } }] },
+  ];
+  const r = new MissionRunner(state, host, missions);
+  r.start('m1');
+  check('goTo sets the goal', calls.includes('goal:g1') && state.data.mission === 'm1' && state.data.step === 0);
+  pos.x = 70; r.update(16);
+  check('far from the place: still on goTo', r.stepIndex === 0);
+  pos.x = 85; r.update(16);
+  check('arriving advances', r.stepIndex === 1 && calls.includes('say:s1') && r.busy);
+  pending.shift()!.done();
+  check('guards: if passes, unless is skipped', calls.includes('say:only-if-seen') && !calls.includes('say:never') && state.hasFlag('seen') && state.data.money === 10 && state.data.time === 'evening' && calls.includes('time:evening'));
+  const stale = pending[0];
+  pending.shift()!.done();
+  check('choice prompt shown', calls.includes('choose:c1'));
+  stale.done();
+  check('late callback from an earlier step is ignored', r.stepIndex === 5);
+  pending.shift()!.done(1);
+  check('choice applies its effect (teleport + flag)', state.hasFlag('yes') && !state.hasFlag('no') && calls.includes('tp:b'));
+  check('mission done, next mission started', state.data.done.includes('m1') && r.current?.id === 'm2');
+  r.update(600); check('wait holds', !state.hasFlag('m2done'));
+  r.update(600); check('wait ends', state.hasFlag('m2done') && state.data.mission === null && state.data.done.includes('m2'));
+}
+
+{
+  // Resume from a save, mid-mission.
+  const { host, calls } = fakeHost();
+  const state = new StoryState();
+  const missions: Mission[] = [{ id: 'r', chapter: 1, steps: [{ t: 'say', key: 'one' }, { t: 'say', key: 'two' }] }];
+  state.setProgress('r', 1);
+  const r = new MissionRunner(state, host, missions);
+  r.resume();
+  check('resume re-enters the saved step', r.stepIndex === 1 && calls.join() === 'goal:none,say:two', calls.join());
+  state.setProgress('gone', 0);
+  new MissionRunner(state, host, missions).resume();
+  check('resume ignores a mission that no longer exists', true);
+}
+
+// --- content: every key a mission uses exists, every place resolves, text fits the font
+{
+  const placeIds = new Set(PLACES.map((p) => p.id));
+  check('place ids are unique', placeIds.size === PLACES.length);
+  const ids = new Set<string>();
+  let bad = '';
+  for (const m of MISSIONS) {
+    if (ids.has(m.id)) bad += ` duplicate mission ${m.id};`;
+    ids.add(m.id);
+    if (m.next && !MISSIONS.some((x) => x.id === m.next)) bad += ` ${m.id}.next ${m.next} missing;`;
+    for (const [i, s] of m.steps.entries()) {
+      const where = `${m.id}[${i}]`;
+      if (s.t === 'goTo' && !placeIds.has(s.place)) bad += ` ${where} place ${s.place};`;
+      if (s.t === 'goTo' && !(s.goal in GOALS)) bad += ` ${where} goal ${s.goal};`;
+      if (s.t === 'look' && !placeIds.has(s.place)) bad += ` ${where} look place;`;
+      if (s.t === 'say' && !(s.key in DIALOGUE)) bad += ` ${where} dialogue ${s.key};`;
+      if (s.t === 'card' && !(s.key in CARDS)) bad += ` ${where} card ${s.key};`;
+      if (s.t === 'paper' && !(s.key in PAPERS)) bad += ` ${where} paper ${s.key};`;
+      if (s.t === 'choose' && (!(s.key in CHOICES) || CHOICES[s.key].options.length !== s.effects.length)) bad += ` ${where} choice ${s.key};`;
+      if (s.t === 'effect' && s.effect.teleport && !placeIds.has(s.effect.teleport)) bad += ` ${where} teleport;`;
+    }
+  }
+  check('missions reference existing places and text', bad === '', bad);
+
+  // Characters the pixel font can't draw show as blanks; flag them (accents on Å/Ä/Ö/É are handled by fontSafe).
+  const texts: string[] = [
+    ...Object.values(DIALOGUE).flat().map((l) => l.text),
+    ...Object.values(GOALS), ...Object.values(CARDS),
+    ...Object.values(CHOICES).flatMap((c) => [c.prompt, ...c.options.map((o) => o.text)]),
+    ...Object.values(PAPERS).flatMap((p) => [p.date, ...p.headlines.flatMap((h) => [h.title, h.body])]),
+  ];
+  const missing = new Set<string>();
+  for (const t of texts) for (const c of t.toUpperCase().normalize('NFC')) if (c !== '\n' && !FONT.chars.includes(c)) missing.add(c);
+  check('text uses only characters the font has', missing.size === 0, [...missing].join(' '));
+}
+
+console.log(failed ? `\n${failed} FAILED` : '\nall passed');
+process.exit(failed ? 1 : 0);

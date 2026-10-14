@@ -1,0 +1,247 @@
+import Phaser from 'phaser';
+import type { Car } from '../game/Car';
+import { FONT, fontSafe } from '../game/font';
+import { PALETTE } from '../game/palette';
+import { latLonToPx } from '../game/spawns';
+import { TILE_SIZE } from '../game/tiles';
+import type { TiledMap } from '../game/TrackMap';
+import { FIRST_MISSION, MISSIONS } from './chapters';
+import { MissionRunner, type StoryHost } from './missions';
+import { PLACES, placeById } from './places';
+import { StoryState, TIME_LABEL, browserStore, type TimeOfDay } from './state';
+import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from './text';
+import { Cinematics } from './ui/Cinematics';
+import { DialogueBox } from './ui/DialogueBox';
+import type { Modal } from './ui/modal';
+import { Newspaper } from './ui/Newspaper';
+import { ObjectiveHud } from './ui/ObjectiveHud';
+
+export type StoryMode = 'new' | 'continue';
+
+export interface StoryOptions {
+  map: TiledMap;
+  car: Car;
+  metresPerTile: number;
+  /** Night switch of the lighting; the story calls it when the time of day changes. */
+  setNight(night: boolean): void;
+  /** Follow lerp the camera uses, so a look can hand control back. */
+  followLerp: number;
+}
+
+/**
+ * Runs the storyline inside the race scene: owns the story state and mission runner, implements the host the runner talks to
+ * (dialogue, cards, newspaper, fades, objective), and tells the scene when to lock the player's controls.
+ */
+export class StoryDirector implements StoryHost {
+  readonly state: StoryState;
+  readonly runner: MissionRunner;
+  private places = new Map<string, { x: number; y: number }>();
+  private dialogue: DialogueBox;
+  private cinema: Cinematics;
+  private newspaper = new Newspaper();
+  private hud: ObjectiveHud;
+  private modal?: Modal;
+  private clock: Phaser.GameObjects.BitmapText;
+  private clockBg: Phaser.GameObjects.Image;
+  private debug?: Phaser.GameObjects.BitmapText;
+  private goalNow?: { key: string; place: string };
+  private store = browserStore();
+  private keyHandlers: [string, (e?: KeyboardEvent) => void][] = [];
+
+  constructor(
+    private scene: Phaser.Scene,
+    private opts: StoryOptions,
+    mode: StoryMode,
+  ) {
+    const registry = scene.registry;
+    const resumed = mode === 'continue' ? ((registry.get('storyState') as StoryState | undefined) ?? (this.store && StoryState.load(this.store))) : undefined;
+    this.state = resumed ?? new StoryState();
+    registry.set('storyState', this.state);
+    this.state.onChange(() => this.store && this.state.save(this.store));
+
+    for (const p of PLACES) this.places.set(p.id, latLonToPx(opts.map, p.lat, p.lon));
+    this.dialogue = new DialogueBox(scene);
+    this.cinema = new Cinematics(scene, { target: opts.car, lerp: opts.followLerp });
+    this.hud = new ObjectiveHud(scene, opts.metresPerTile / TILE_SIZE);
+
+    const { width } = scene.scale;
+    this.clockBg = scene.add.image(0, 2, 'px').setOrigin(0).setTint(PALETTE.uiBg).setAlpha(0.75).setScrollFactor(0).setDepth(99);
+    this.clock = scene.add.bitmapText(0, 4, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(100);
+    this.refreshClock(width);
+    this.state.onChange((what) => {
+      if (what === 'day' || what === 'time' || what === 'money') this.refreshClock(width);
+    });
+
+    this.runner = new MissionRunner(this.state, this, MISSIONS);
+    this.bindKeys();
+    if (import.meta.env.DEV) this.exposeDebug();
+
+    if (mode === 'new' || !this.state.data.mission) {
+      if (mode === 'new') {
+        this.state.setProgress(null, 0);
+        this.runner.start(FIRST_MISSION);
+      }
+    } else this.runner.resume();
+    this.timeChanged(this.state.data.time);
+    registry.set('story', 'continue'); // restarts (R, V) from here on pick the story up where it is
+  }
+
+  /** True while something on screen has taken over: the player's controls are off. */
+  get locked() {
+    return !!this.modal || this.dialogue.active || this.runner.busy;
+  }
+
+  update(time: number, delta: number) {
+    this.runner.update(delta);
+    const g = this.goalNow && this.places.get(this.goalNow.place);
+    this.hud.set(this.goalNow && g ? { text: GOALS[this.goalNow.key] ?? '', x: g.x, y: g.y, place: placeById(this.goalNow.place)?.name ?? '' } : undefined);
+    this.hud.update(time, this.opts.car, this.locked);
+    this.debug?.setText(this.debugText());
+  }
+
+  destroy() {
+    for (const [ev, fn] of this.keyHandlers) this.scene.input.keyboard?.off(ev, fn);
+    this.hud.destroy();
+    this.dialogue.hide();
+  }
+
+  // --- keys
+
+  private bindKeys() {
+    const kb = this.scene.input.keyboard!;
+    const on = (ev: string, fn: (e?: KeyboardEvent) => void) => {
+      kb.on(ev, fn);
+      this.keyHandlers.push([ev, fn]);
+    };
+    const confirm = () => (this.modal ? this.modal.confirm() : this.dialogue.confirm());
+    on('keydown-ENTER', confirm);
+    on('keydown-E', confirm);
+    on('keydown-SPACE', () => (this.locked ? confirm() : undefined));
+    const move = (d: -1 | 1) => (this.modal ? this.modal.move(d) : this.dialogue.move(d));
+    on('keydown-UP', () => move(-1));
+    on('keydown-W', () => move(-1));
+    on('keydown-DOWN', () => move(1));
+    on('keydown-S', () => move(1));
+    // P: read the latest paper again.
+    on('keydown-P', () => {
+      const last = this.state.data.papers.at(-1);
+      if (!this.locked && last && PAPERS[last]) this.showModal(this.newspaper.open(this.scene, PAPERS[last], () => (this.modal = undefined)));
+    });
+    if (import.meta.env.DEV)
+      on('keydown-BACKTICK', () => {
+        if (this.debug) {
+          this.debug.destroy();
+          this.debug = undefined;
+        } else this.debug = this.scene.add.bitmapText(3, 36, FONT.key, '').setTint(PALETTE.uiAccent).setScrollFactor(0).setDepth(130);
+      });
+  }
+
+  private showModal(m: Modal) {
+    this.modal = m;
+  }
+
+  // --- clock
+
+  private refreshClock(width: number) {
+    const d = this.state.data;
+    const money = d.money > 0 ? `   ${d.money} KR` : '';
+    this.clock.setText(fontSafe(`${this.state.dayName} ${TIME_LABEL[d.time]}${money}`));
+    const w = this.clock.width + 6;
+    this.clock.setX(Math.round((width - this.clock.width) / 2));
+    this.clockBg.setX(Math.round((width - w) / 2)).setDisplaySize(w, 11);
+  }
+
+  // --- StoryHost
+
+  playerPos() {
+    return { x: this.opts.car.x, y: this.opts.car.y };
+  }
+  placePos(id: string) {
+    return this.places.get(id);
+  }
+  say(key: string, done: () => void) {
+    this.dialogue.say(DIALOGUE[key], done);
+  }
+  choose(key: string, done: (picked: number) => void) {
+    this.dialogue.choose(CHOICES[key], done);
+  }
+  card(key: string, done: () => void) {
+    this.showModal(
+      this.cinema.card(CARDS[key], () => {
+        this.modal = undefined;
+        done();
+      }),
+    );
+  }
+  paper(key: string, done: () => void) {
+    this.showModal(
+      this.newspaper.open(this.scene, PAPERS[key], () => {
+        this.modal = undefined;
+        done();
+      }),
+    );
+  }
+  fade(dir: 'out' | 'in', ms: number, done: () => void) {
+    this.cinema.fade(dir, ms, done);
+  }
+  bars(on: boolean, done: () => void) {
+    this.cinema.bars(on, done);
+  }
+  look(place: string, hold: number, done: () => void) {
+    const at = this.places.get(place);
+    if (at) this.cinema.look(at, hold, done);
+    else done();
+  }
+  goal(goal: { key: string; place: string } | null) {
+    this.goalNow = goal ?? undefined;
+  }
+  teleport(place: string) {
+    const at = this.places.get(place);
+    if (!at) return;
+    const car = this.opts.car;
+    car.x = at.x;
+    car.y = at.y;
+    car.vx = car.vy = 0;
+    this.scene.cameras.main.centerOn(at.x, at.y);
+  }
+  timeChanged(time: TimeOfDay) {
+    this.opts.setNight(time === 'night');
+  }
+
+  // --- dev tools
+
+  private debugText() {
+    const d = this.state.data;
+    const t = Object.entries(d.trust).map(([k, v]) => `${k.slice(0, 3)}${v}`).join(' ');
+    return fontSafe(
+      [
+        `CH${d.chapter} ${this.state.dayName} ${d.time}`,
+        `${d.mission ?? '-'} STEP ${d.step}`,
+        `${d.money} KR  CITY ${d.cityStage}  PATH ${d.path ?? '-'}`,
+        t,
+        `MEM ${d.memories.join(',') || '-'}`,
+        `FLAGS ${d.flags.join(',') || '-'}`,
+      ].join('\n'),
+    );
+  }
+
+  /** window.story in the browser console: jump(missionId, step?), flag(name), money(n), stage(n), tp(placeId), places(), state. */
+  private exposeDebug() {
+    const api = {
+      state: this.state,
+      runner: this.runner,
+      jump: (id: string, step = 0) => this.runner.start(id, step),
+      flag: (f: string) => this.state.setFlag(f),
+      money: (n: number) => this.state.addMoney(n),
+      stage: (n: number) => this.state.setCityStage(n),
+      tp: (id: string) => this.teleport(id),
+      places: () => PLACES.map((p) => p.id),
+      reset: () => {
+        this.store && StoryState.erase(this.store);
+        this.scene.registry.set('story', 'new');
+        this.scene.scene.restart();
+      },
+    };
+    (window as unknown as { story: typeof api }).story = api;
+  }
+}

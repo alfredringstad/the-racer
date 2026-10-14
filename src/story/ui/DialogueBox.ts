@@ -1,0 +1,159 @@
+import Phaser from 'phaser';
+import { FONT, fontSafe } from '../../game/font';
+import { PALETTE } from '../../game/palette';
+import type { Choice, DialogueLine } from '../text';
+import { paginate, wrapText } from '../wrap';
+import type { Modal } from './modal';
+
+const DEPTH = 110;
+const MARGIN = 4;
+const BOX_H = 56;
+const PAD = 6;
+const LINES = 4;
+const CHARS_PER_TICK = 1;
+const TICK_MS = 28;
+
+/** Bottom-of-screen dialogue panel: a name tag, typewriter text, pages, and a two-or-three option choice. */
+export class DialogueBox implements Modal {
+  private box: Phaser.GameObjects.Container;
+  private name: Phaser.GameObjects.BitmapText;
+  private nameBg: Phaser.GameObjects.Image;
+  private body: Phaser.GameObjects.BitmapText;
+  private more: Phaser.GameObjects.BitmapText;
+  private cols: number;
+  private pages: { who?: string; lines: string[] }[] = [];
+  private page = 0;
+  private shown = 0;
+  private full = '';
+  private timer?: Phaser.Time.TimerEvent;
+  private onDone?: () => void;
+  private options: string[] = [];
+  private picked = 0;
+  private onPick?: (i: number) => void;
+  active = false;
+
+  constructor(private scene: Phaser.Scene) {
+    const { width, height } = scene.scale;
+    const w = width - MARGIN * 2;
+    this.cols = Math.floor((w - PAD * 2) / FONT.cellWidth);
+    const border = scene.add.image(0, 0, 'px').setOrigin(0).setDisplaySize(w, BOX_H).setTint(PALETTE.uiText);
+    const fill = scene.add.image(1, 1, 'px').setOrigin(0).setDisplaySize(w - 2, BOX_H - 2).setTint(PALETTE.uiBg);
+    this.nameBg = scene.add.image(PAD - 2, -8, 'px').setOrigin(0).setTint(PALETTE.uiAccent);
+    this.name = scene.add.bitmapText(PAD, -6, FONT.key, '').setTint(PALETTE.ink);
+    this.body = scene.add.bitmapText(PAD, PAD + 2, FONT.key, '').setTint(PALETTE.uiText).setLineSpacing(1);
+    this.more = scene.add.bitmapText(w - 12, BOX_H - 10, FONT.key, '>').setTint(PALETTE.uiAccent);
+    this.box = scene.add.container(MARGIN, height + 2, [border, fill, this.nameBg, this.name, this.body, this.more]).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
+    scene.time.addEvent({ delay: 450, loop: true, callback: () => this.more.setAlpha(this.more.alpha > 0.5 ? 0.2 : 1) });
+  }
+
+  say(lines: DialogueLine[], done: () => void) {
+    this.pages = [];
+    for (const l of lines) {
+      const who = l.who ? l.who + (l.phone ? ' (TEL)' : '') : undefined;
+      for (const lines of paginate(wrapText(fontSafe(l.text), this.cols), LINES)) this.pages.push({ who, lines });
+    }
+    this.options = [];
+    this.onPick = undefined;
+    this.onDone = done;
+    this.page = -1;
+    this.open();
+    this.nextPage();
+  }
+
+  choose(choice: Choice, done: (picked: number) => void) {
+    const prompt = paginate(wrapText(fontSafe(choice.prompt), this.cols), 2)[0];
+    this.pages = [{ lines: prompt }];
+    this.options = choice.options.map((o) => fontSafe(o.text));
+    this.picked = 0;
+    this.onPick = done;
+    this.onDone = undefined;
+    this.page = -1;
+    this.open();
+    this.nextPage();
+  }
+
+  private open() {
+    this.active = true;
+    this.box.setVisible(true);
+    this.scene.tweens.killTweensOf(this.box);
+    this.scene.tweens.add({ targets: this.box, y: this.scene.scale.height - BOX_H - MARGIN, duration: 140, ease: 'Quad.Out' });
+  }
+
+  private close(then: () => void) {
+    this.timer?.remove();
+    this.active = false;
+    this.scene.tweens.killTweensOf(this.box);
+    this.scene.tweens.add({ targets: this.box, y: this.scene.scale.height + 2, duration: 120, ease: 'Quad.In', onComplete: () => { this.box.setVisible(false); then(); } });
+  }
+
+  private nextPage() {
+    this.page++;
+    const p = this.pages[this.page];
+    if (p.who) {
+      this.name.setText(p.who);
+      const w = p.who.length * FONT.cellWidth + 6;
+      this.nameBg.setDisplaySize(w, 9).setVisible(true);
+      this.name.setVisible(true);
+    } else {
+      this.nameBg.setVisible(false);
+      this.name.setVisible(false);
+    }
+    this.full = p.lines.join('\n');
+    this.shown = 0;
+    this.more.setVisible(false);
+    this.timer?.remove();
+    this.timer = this.scene.time.addEvent({ delay: TICK_MS, loop: true, callback: () => this.tick() });
+    this.tick();
+  }
+
+  private tick() {
+    this.shown = Math.min(this.full.length, this.shown + CHARS_PER_TICK);
+    this.render();
+    if (this.shown >= this.full.length) this.timer?.remove();
+  }
+
+  private get finishedTyping() {
+    return this.shown >= this.full.length;
+  }
+
+  private render() {
+    let text = this.full.slice(0, this.shown);
+    if (this.finishedTyping && this.options.length) {
+      text += '\n' + this.options.map((o, i) => `${i === this.picked ? '>' : ' '} ${o}`).join('\n');
+    }
+    this.body.setText(text);
+    this.more.setVisible(this.finishedTyping && !this.options.length);
+  }
+
+  confirm() {
+    if (!this.active) return;
+    if (!this.finishedTyping) {
+      this.shown = this.full.length;
+      this.timer?.remove();
+      this.render();
+      return;
+    }
+    if (this.page < this.pages.length - 1) return this.nextPage();
+    if (this.options.length) {
+      const pick = this.onPick;
+      const i = this.picked;
+      this.options = [];
+      this.close(() => pick?.(i));
+    } else {
+      const done = this.onDone;
+      this.close(() => done?.());
+    }
+  }
+
+  move(dir: -1 | 1) {
+    if (!this.active || !this.options.length || !this.finishedTyping || this.page < this.pages.length - 1) return;
+    this.picked = (this.picked + dir + this.options.length) % this.options.length;
+    this.render();
+  }
+
+  hide() {
+    this.timer?.remove();
+    this.active = false;
+    this.box.setVisible(false);
+  }
+}
