@@ -11,7 +11,7 @@ import { MissionRunner, type StoryHost } from './missions';
 import { PLACES, placeById } from './places';
 import { StoryState, TIME_LABEL, browserStore, type TimeOfDay } from './state';
 import { StoryAudio } from './StoryAudio';
-import { StoryNpcs, type NpcPose } from './StoryNpcs';
+import { StoryNpcs, type ExtraKind, type NpcPose } from './StoryNpcs';
 import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
 import { Cinematics } from './ui/Cinematics';
 import { DialogueBox } from './ui/DialogueBox';
@@ -246,16 +246,29 @@ export class StoryDirector implements StoryHost {
       done();
     });
   }
-  crowd(level: 'quiet' | 'normal', dogWalker?: string) {
+  crowd(level: 'quiet' | 'normal') {
     const crowd = this.opts.crowd;
-    if (level === 'normal') {
-      crowd.population = undefined;
-      return;
-    }
-    crowd.population = 0;
-    crowd.clear();
-    const at = dogWalker && this.places.get(dogWalker);
-    if (at) crowd.walkDog(at.x, at.y);
+    crowd.population = level === 'normal' ? undefined : 0;
+    if (level === 'quiet') crowd.clear();
+  }
+  walk(id: string, to: string, ms: number, run: boolean, done: () => void) {
+    const at = this.places.get(to);
+    if (at) this.npcs.walk(id, at, ms, run, done);
+    else done();
+  }
+  extra(op: { id: string; kind?: ExtraKind; variant?: number; place?: string; remove?: boolean }) {
+    if (op.remove) return this.npcs.remove(op.id, () => {}, true);
+    const at = op.place && this.places.get(op.place);
+    if (at) this.npcs.spawnExtra(op.id, op.kind ?? 'adult', op.variant ?? 0, at);
+  }
+  bark(id: string, times: number) {
+    this.audio.bark(times);
+    for (let i = 0; i < times; i++) this.scene.time.delayedCall(i * 320, () => this.npcs.say(id, 'VOFF!'));
+  }
+  prop(op: { id: string; place?: string; remove?: boolean }) {
+    if (op.remove) return this.npcs.removeProp(op.id);
+    const at = op.place && this.places.get(op.place);
+    if (at) this.npcs.addProp(op.id, 'story-paper', at);
   }
 
   private hidden: Phaser.GameObjects.GameObject[] = [];
@@ -279,13 +292,16 @@ export class StoryDirector implements StoryHost {
     else if (op.pose) return this.npcs.setPose(op.id, op.pose, done);
     done();
   }
-  call(who: Character, key: string, done: () => void) {
+  call(who: Character | 'UNKNOWN', key: string, done: () => void) {
     this.audio.ring();
     this.showModal(
-      this.phone.show(this.scene, who, () => {
+      this.phone.show(this.scene, who === 'UNKNOWN' ? 'OKÄNT NUMMER' : `${who} RINGER`, () => {
         this.audio.stopRing();
         this.modal = undefined;
-        this.dialogue.say(DIALOGUE[key], done);
+        this.dialogue.say(DIALOGUE[key], () => {
+          this.audio.hangUp();
+          done();
+        });
       }),
     );
   }
@@ -295,6 +311,7 @@ export class StoryDirector implements StoryHost {
   }
   flashVan(done: () => void) {
     const car = this.opts.car;
+    this.audio.keyBeep();
     this.scene.tweens.add({
       targets: [car.sprite],
       alpha: 0.35,

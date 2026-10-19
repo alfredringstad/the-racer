@@ -9,32 +9,45 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 25], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 36], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
     steps: [
-      // Black screen, then the world fades in on a man lying in the flower bed, close up. Only one person with a dog is about.
+      // Black screen, then the world fades in close up on a man lying in the flower bed. A dog is barking at him.
       { t: 'fade', dir: 'out', ms: 1 },
-      { t: 'crowd', level: 'quiet', dogWalker: 'kaktus-hundrastare' },
+      { t: 'crowd', level: 'quiet' },
       { t: 'npc', id: 'MICKE', place: 'kaktusplanteringen', pose: 'prone' },
+      { t: 'extra', id: 'owner', kind: 'adult', variant: 5, place: 'kaktus-agare' },
+      { t: 'extra', id: 'dog', kind: 'dog', variant: 0, place: 'kaktus-hund' },
+      { t: 'prop', id: 'paper', place: 'kaktus-tidning' },
       { t: 'focus', place: 'kaktusplanteringen', ms: 0 },
       { t: 'zoom', to: 3, ms: 0 },
-      { t: 'sound', name: 'buzz' },
       { t: 'fade', dir: 'in', ms: 2600 },
-      { t: 'wait', seconds: 1.8 },
-      // Then the camera pulls back to show the park, and the letterbox comes down.
+      { t: 'wait', seconds: 0.8 },
+      { t: 'bark', id: 'dog', times: 2 },
+      { t: 'wait', seconds: 1.2 },
+      { t: 'bark', id: 'dog', times: 1 },
+      { t: 'wait', seconds: 0.6 },
+      // The owner hurries off with the dog, not wanting to deal with a man sleeping it off in a flower bed, as the camera pulls back.
+      { t: 'walk', id: 'owner', to: 'kaktus-bort', ms: 6500, run: true, wait: false },
+      { t: 'walk', id: 'dog', to: 'kaktus-bort', ms: 6500, run: true, wait: false },
       { t: 'zoom', to: 1, ms: 2800 },
       { t: 'bars', on: true },
-      { t: 'wait', seconds: 0.6 },
+      { t: 'sound', name: 'buzz' },
       { t: 'say', key: 'ch1.ouch' },
+      // He gets up, takes a few steps and trips over a newspaper on the lawn.
       { t: 'npc', id: 'MICKE', pose: 'stand' },
       { t: 'wait', seconds: 0.4 },
-      // The paper on the ground, then the call on a phone he does not recognise.
+      { t: 'walk', id: 'MICKE', to: 'kaktus-tidning', ms: 1800 },
+      { t: 'npc', id: 'MICKE', pose: 'stumble' },
+      { t: 'prop', id: 'paper', remove: true },
       { t: 'paper', key: 'ch1.paper' },
-      { t: 'call', who: 'STEFAN', key: 'ch1.call' },
-      { t: 'say', key: 'ch1.phone' },
-      { t: 'effect', effect: { flags: ['clue.buzz', 'clue.number'] } },
+      { t: 'wait', seconds: 0.8 },
+      // The phone in his pocket rings: no name, a new number.
+      { t: 'call', who: 'UNKNOWN', key: 'ch1.call' },
+      { t: 'effect', effect: { flags: ['clue.buzz', 'clue.number', 'clue.pocket'] } },
+      // He presses the key: the lights of the yellow van blink. He runs over and gets in.
       { t: 'focus', place: 'kaktus-van', ms: 900 },
       { t: 'flashVan' },
-      { t: 'say', key: 'ch1.van' },
+      { t: 'walk', id: 'MICKE', to: 'kaktus-van', ms: 1400, run: true },
       { t: 'npc', id: 'MICKE', remove: true },
       { t: 'follow' },
       { t: 'bars', on: false },

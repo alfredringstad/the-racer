@@ -23,9 +23,14 @@ export const PLACES: readonly Place[] = [
   p('industrilandskapet', 'INDUSTRILANDSKAPET', 58.587857, 16.181171), // Kvarngatan at Holmentorget
   p('kristinaplatsen', 'KRISTINAPLATSEN', 58.584103, 16.190271),
   // Chapter 1: the opening in Karl Johans park. The bed is OSM way 93314170 (drawn by Landmarks); the van stands on the gravel path to its east.
-  p('kaktusplanteringen', 'KAKTUSPLANTERINGEN', 58.594175, 16.184547), // on the pale middle of the bed (the bed sprite is src/game/kaktusbed.ts)
-  p('kaktus-van', 'BUDBILEN', 58.594205, 16.184742),
-  p('kaktus-hundrastare', 'PARKEN', 58.594198, 16.184378), // where the dog walker of the opening starts, on the west path
+  // Micke lies on the north half of the bed (feet at this spot, body to the right); the paper lies on the lawn just north-east of it.
+  p('kaktusplanteringen', 'KAKTUSPLANTERINGEN', 58.594189, 16.18454),
+  p('kaktus-tidning', 'TIDNINGEN', 58.594238, 16.184568),
+  // The dog and its owner come from the north-east of the bed and leave across the park.
+  p('kaktus-agare', 'PARKEN', 58.594243, 16.18462),
+  p('kaktus-hund', 'PARKEN', 58.594234, 16.184597),
+  p('kaktus-bort', 'PARKEN', 58.594349, 16.184843),
+  p('kaktus-van', 'BUDBILEN', 58.594205, 16.184742), // on the gravel path east of the bed
   // Later places are added here as their chapters are built (Kaktusplanteringen, Herrebrogatan, ...).
 ];
 

@@ -87,6 +87,43 @@ export class StoryAudio {
     this.ringTimer = undefined;
   }
 
+  /** A dog barking: a short gruff sweep down, twice if you ask for it. */
+  bark(times = 1) {
+    for (let i = 0; i < times; i++) this.woof(i * 0.32);
+  }
+
+  private woof(delay: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master) return;
+    const t0 = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(560, t0);
+    osc.frequency.exponentialRampToValueAtTime(260, t0 + 0.16);
+    filter.type = 'bandpass';
+    filter.frequency.value = 900;
+    filter.Q.value = 1.2;
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(0.16, t0 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+    osc.connect(filter).connect(gain).connect(this.master);
+    osc.start(t0);
+    osc.stop(t0 + 0.22);
+  }
+
+  /** The two chirps of a car key fob locking or unlocking. */
+  keyBeep() {
+    this.beep(2100, 0.07, 0);
+    this.beep(2100, 0.07, 0.14);
+  }
+
+  /** The click and low blip of the other end hanging up. */
+  hangUp() {
+    this.beep(420, 0.12, 0);
+  }
+
   private beep(freq: number, seconds: number, delay = 0) {
     const ctx = this.ctx;
     if (!ctx || !this.master) return;

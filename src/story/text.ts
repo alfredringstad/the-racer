@@ -27,21 +27,19 @@ export interface PaperIssue {
 export const DIALOGUE: Record<string, DialogueLine[]> = {
   // 1. Vardagen: waking up in the Kaktusplanteringen.
   'ch1.ouch': [
-    { who: 'MICKE', text: 'Aj.' },
-    { text: 'En bula i pannan. Ett surr i öronen som sakta klingar av.' },
+    { who: 'MICKE', text: 'Aj!' },
+    { text: 'Det bultar i pannan. Kaktustaggar över hela kroppen. Ett starkt surr i öronen som sakta klingar av.' },
+    { who: 'MICKE', text: 'Var är jag? Vem är jag?' },
   ],
+  // The phone is a new one with no name on the screen. The pocket holds only the car key.
   'ch1.call': [
-    { who: 'STEFAN', phone: true, text: 'Micke! Äntligen. Chefen gav mig det här numret.' },
-    { who: 'STEFAN', phone: true, text: 'Du är sen. Leveranserna ligger på kö, och han vill ha dem ute nu.' },
-    { who: 'MICKE', text: 'Jag... ja. Jag är på väg.' },
-    { who: 'STEFAN', phone: true, text: 'Bilen står väl vid parken? Paketen ligger i den. Första är Rådhuset. Kör!' },
+    { who: 'MICKE', text: 'Hallå? Vem är det?' },
+    { who: 'STEFAN', phone: true, text: 'Där är du ju. Det är jag, Stefan. Fick det här numret av chefen, du svarar ju inte på din mobil.' },
+    { text: 'Han trevar i fickorna. Det finns bara en bilnyckel. Ingen plånbok, ingen mobil.' },
+    { who: 'STEFAN', phone: true, text: 'Du är sen, du måste få ut dina leveranser nu. Skynda dig!' },
+    { who: 'MICKE', text: 'Jag... jag är på väg.' },
   ],
-  'ch1.phone': [
-    { text: 'En telefon han inte känner igen. I fickan finns bara en bilnyckel.' },
-  ],
-  'ch1.van': [
-    { text: 'En slarvigt parkerad budbil med trasig baklykta blinkar till.' },
-  ],
+  // The Phase 1 test mission.
   'demo.arrive': [
     { text: 'Rådhuset. Folk tittar upp mot det tomma tornet.' },
     { who: 'MICKE', text: 'Aj. Det surrar i öronen.' },

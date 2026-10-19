@@ -5,7 +5,7 @@
 import type { Pt } from '../game/polyline';
 import { TRUST_GROUPS, TIMES, type StoryState, type TimeOfDay, type TrustGroup } from './state';
 import type { Character } from './text';
-import type { NpcPose } from './StoryNpcs';
+import type { ExtraKind, NpcPose } from './StoryNpcs';
 
 /** Changes to the story state; every field is optional. */
 export interface Effect {
@@ -48,12 +48,20 @@ export type Step = Guard &
     | { t: 'follow' }
     /** The camera zooms to `to` (1 = normal) over `ms` (0 = at once). The HUD is hidden while zoomed in. */
     | { t: 'zoom'; to: number; ms?: number }
-    /** How many people are about: `quiet` empties the city (optionally leaving one person with a dog at a place), `normal` restores it. */
-    | { t: 'crowd'; level: 'quiet' | 'normal'; dogWalker?: string }
+    /** How many people are about: `quiet` empties the city, `normal` restores it. */
+    | { t: 'crowd'; level: 'quiet' | 'normal' }
     /** A named character in the world: spawn at a place in a pose, change pose, or remove. */
     | { t: 'npc'; id: Character; place?: string; pose?: NpcPose; remove?: boolean }
-    /** A phone call: it rings until the player answers, then the dialogue plays. */
-    | { t: 'call'; who: Character; key: string }
+    /** Anyone (a named character or an extra) walks or runs to a place; `wait: false` lets the scene go on while they move. */
+    | { t: 'walk'; id: string; to: string; ms: number; run?: boolean; wait?: boolean }
+    /** An anonymous person or dog in the world: spawn at a place, or remove. */
+    | { t: 'extra'; id: string; kind?: ExtraKind; variant?: number; place?: string; remove?: boolean }
+    /** A dog barks (sound and a "VOFF!" over it). */
+    | { t: 'bark'; id: string; times?: number }
+    /** A flat prop on the ground (`paper`): put at a place or remove. */
+    | { t: 'prop'; id: string; place?: string; remove?: boolean }
+    /** A phone call: it rings until the player answers, then the dialogue plays. `UNKNOWN` shows an unknown number. */
+    | { t: 'call'; who: Character | 'UNKNOWN'; key: string }
     | { t: 'sound'; name: 'buzz' | 'quiet' }
     /** The player's vehicle flashes its lights (it was found by pressing the key). */
     | { t: 'flashVan' }
@@ -86,9 +94,13 @@ export interface StoryHost {
   focus(target: { place?: string; npc?: Character }, ms: number, done: () => void): void;
   follow(done: () => void): void;
   zoom(to: number, ms: number, done: () => void): void;
-  crowd(level: 'quiet' | 'normal', dogWalker?: string): void;
+  crowd(level: 'quiet' | 'normal'): void;
   npc(op: { id: Character; place?: string; pose?: NpcPose; remove?: boolean }, done: () => void): void;
-  call(who: Character, key: string, done: () => void): void;
+  walk(id: string, to: string, ms: number, run: boolean, done: () => void): void;
+  extra(op: { id: string; kind?: ExtraKind; variant?: number; place?: string; remove?: boolean }): void;
+  bark(id: string, times: number): void;
+  prop(op: { id: string; place?: string; remove?: boolean }): void;
+  call(who: Character | 'UNKNOWN', key: string, done: () => void): void;
   sound(name: 'buzz' | 'quiet'): void;
   flashVan(done: () => void): void;
   /** The active objective (or null for none). */
@@ -253,7 +265,23 @@ export class MissionRunner {
         this.host.zoom(step.to, step.ms ?? 0, done);
         break;
       case 'crowd':
-        this.host.crowd(step.level, step.dogWalker);
+        this.host.crowd(step.level);
+        this.advance();
+        break;
+      case 'walk':
+        this.host.walk(step.id, step.to, step.ms, !!step.run, step.wait === false ? () => {} : done);
+        if (step.wait === false) this.advance();
+        break;
+      case 'extra':
+        this.host.extra(step);
+        this.advance();
+        break;
+      case 'bark':
+        this.host.bark(step.id, step.times ?? 1);
+        this.advance();
+        break;
+      case 'prop':
+        this.host.prop(step);
         this.advance();
         break;
       case 'npc':

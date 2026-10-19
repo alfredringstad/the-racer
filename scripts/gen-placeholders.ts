@@ -1199,6 +1199,22 @@ function drawFirmVan(broken: boolean): Img {
   return img;
 }
 
+/** A folded newspaper lying on the ground, seen from above: grey-white, with a heading bar and lines of text. */
+function drawStoryPaper(): Img {
+  const img = new Img(11, 8);
+  img.pattern(0, 0, [
+    '..kkkkkkkkk',
+    '.kuuuuuuuuk',
+    'kuhhhhuullk',
+    'kuuuuuullk.',
+    'kulllluuuk.',
+    'kuuuuuuuuk.',
+    '.kkkkkkkkk.',
+    '...........',
+  ], { k: P.stoneDark, u: P.uiText, h: P.ink, l: P.stone });
+  return img;
+}
+
 function drawBike(): Img {
   const img = new Img(16, 16);
   img.pattern(0, 0, [
@@ -1579,6 +1595,7 @@ const outputs: Array<[string, () => Img]> = [
   ['public/assets/sprites/people.png', drawPeople],
   ['public/assets/sprites/story-people.png', drawStoryPeople],
   ['public/assets/sprites/cacti.png', drawCacti],
+  ['public/assets/sprites/story-paper.png', drawStoryPaper],
   ['public/assets/sprites/kaktusbed.png', drawKaktusBed],
   ['public/assets/sprites/kids.png', drawKids],
   ['public/assets/sprites/dogs.png', drawDogs],

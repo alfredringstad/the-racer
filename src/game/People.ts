@@ -250,12 +250,6 @@ export class Crowd {
     for (let i = this.people.length - 1; i >= 0; i--) this.remove(i);
   }
 
-  /** Someone out walking a dog at (x, y), heading the given way. */
-  walkDog(x: number, y: number, dir: Pt = DIRS[0]) {
-    const p = this.add(x, y, 'walk', dir);
-    this.add(x, y, 'follow', dir, undefined, DOGS, p);
-  }
-
   private remove(i: number) {
     const p = this.people[i];
     p.gone ??= 'removed';
