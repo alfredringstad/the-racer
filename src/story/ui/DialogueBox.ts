@@ -31,6 +31,8 @@ export class DialogueBox implements Modal {
   private picked = 0;
   private onPick?: (i: number) => void;
   active = false;
+  /** Where the box is on screen (top edge, px), tweened as it slides in and out; `sync` turns it into a container position. */
+  private pos = { y: 0 };
 
   constructor(private scene: Phaser.Scene) {
     const { width, height } = scene.scale;
@@ -42,6 +44,7 @@ export class DialogueBox implements Modal {
     this.name = scene.add.bitmapText(PAD, -6, FONT.key, '').setTint(PALETTE.ink);
     this.body = scene.add.bitmapText(PAD, PAD + 2, FONT.key, '').setTint(PALETTE.uiText).setLineSpacing(1);
     this.more = scene.add.bitmapText(w - 12, BOX_H - 10, FONT.key, '>').setTint(PALETTE.uiAccent);
+    this.pos.y = height + 2;
     this.box = scene.add.container(MARGIN, height + 2, [border, fill, this.nameBg, this.name, this.body, this.more]).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
     scene.time.addEvent({ delay: 450, loop: true, callback: () => this.more.setAlpha(this.more.alpha > 0.5 ? 0.2 : 1) });
   }
@@ -75,15 +78,15 @@ export class DialogueBox implements Modal {
   private open() {
     this.active = true;
     this.box.setVisible(true);
-    this.scene.tweens.killTweensOf(this.box);
-    this.scene.tweens.add({ targets: this.box, y: this.scene.scale.height - BOX_H - MARGIN, duration: 140, ease: 'Quad.Out' });
+    this.scene.tweens.killTweensOf(this.pos);
+    this.scene.tweens.add({ targets: this.pos, y: this.scene.scale.height - BOX_H - MARGIN, duration: 140, ease: 'Quad.Out', onUpdate: () => this.sync() });
   }
 
   private close(then: () => void) {
     this.timer?.remove();
     this.active = false;
-    this.scene.tweens.killTweensOf(this.box);
-    this.scene.tweens.add({ targets: this.box, y: this.scene.scale.height + 2, duration: 120, ease: 'Quad.In', onComplete: () => { this.box.setVisible(false); then(); } });
+    this.scene.tweens.killTweensOf(this.pos);
+    this.scene.tweens.add({ targets: this.pos, y: this.scene.scale.height + 2, duration: 120, ease: 'Quad.In', onUpdate: () => this.sync(), onComplete: () => { this.box.setVisible(false); then(); } });
   }
 
   private nextPage() {
@@ -149,6 +152,17 @@ export class DialogueBox implements Modal {
     if (!this.active || !this.options.length || !this.finishedTyping || this.page < this.pages.length - 1) return;
     this.picked = (this.picked + dir + this.options.length) % this.options.length;
     this.render();
+  }
+
+  /**
+   * Places the box on screen whatever the camera zoom is: screen-fixed objects are scaled about the middle of the view by the zoom,
+   * so the box is scaled the other way and moved to where that puts it at the right spot. Called every frame.
+   */
+  sync() {
+    const z = this.scene.cameras.main.zoom;
+    const { width, height } = this.scene.scale;
+    this.box.setScale(1 / z);
+    this.box.setPosition((MARGIN - width / 2) / z + width / 2, (this.pos.y - height / 2) / z + height / 2);
   }
 
   hide() {

@@ -58,8 +58,6 @@ export type Step = Guard &
     | { t: 'extra'; id: string; kind?: ExtraKind; variant?: number; place?: string; face?: 'left' | 'right'; /** Id of whoever holds this dog's lead. */ leash?: string; remove?: boolean }
     /** A dog barks (sound and a "VOFF!" over it). */
     | { t: 'bark'; id: string; times?: number }
-    /** A line shouted over someone's head (a key of BUBBLES in text.ts). */
-    | { t: 'shout'; id: string; key: string }
     /** A flat prop on the ground (`paper`): put at a place or remove. */
     | { t: 'prop'; id: string; place?: string; remove?: boolean }
     /** A phone call: it rings until the player answers, then the dialogue plays. `UNKNOWN` shows an unknown number. */
@@ -101,7 +99,6 @@ export interface StoryHost {
   walk(id: string, to: string, ms: number, run: boolean, done: () => void): void;
   extra(op: { id: string; kind?: ExtraKind; variant?: number; place?: string; face?: 'left' | 'right'; leash?: string; remove?: boolean }): void;
   bark(id: string, times: number): void;
-  shout(id: string, key: string): void;
   prop(op: { id: string; place?: string; remove?: boolean }): void;
   call(who: Character | 'UNKNOWN', key: string, done: () => void): void;
   sound(name: 'buzz' | 'quiet'): void;
@@ -281,10 +278,6 @@ export class MissionRunner {
         break;
       case 'bark':
         this.host.bark(step.id, step.times ?? 1);
-        this.advance();
-        break;
-      case 'shout':
-        this.host.shout(step.id, step.key);
         this.advance();
         break;
       case 'prop':

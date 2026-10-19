@@ -12,7 +12,7 @@ import { PLACES, placeById } from './places';
 import { StoryState, TIME_LABEL, browserStore, type TimeOfDay } from './state';
 import { StoryAudio } from './StoryAudio';
 import { StoryNpcs, type ExtraKind, type NpcPose } from './StoryNpcs';
-import { BUBBLES, CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
+import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
 import { Cinematics } from './ui/Cinematics';
 import { DialogueBox } from './ui/DialogueBox';
 import type { Modal } from './ui/modal';
@@ -129,6 +129,7 @@ export class StoryDirector implements StoryHost {
   update(time: number, delta: number) {
     this.runner.update(delta);
     this.npcs.update();
+    this.dialogue.sync();
     this.opts.car.setBrokenLamp(this.state.hasFlag('lamp.broken'));
     const g = this.goalNow && this.places.get(this.goalNow.place);
     this.hud.set(this.goalNow && g ? { text: GOALS[this.goalNow.key] ?? '', x: g.x, y: g.y, place: placeById(this.goalNow.place)?.name ?? '' } : undefined);
@@ -265,9 +266,6 @@ export class StoryDirector implements StoryHost {
   bark(id: string, times: number) {
     this.audio.bark(times);
     for (let i = 0; i < times; i++) this.scene.time.delayedCall(i * 320, () => this.npcs.say(id, 'VOFF!'));
-  }
-  shout(id: string, key: string) {
-    this.npcs.say(id, BUBBLES[key] ?? '');
   }
   prop(op: { id: string; place?: string; remove?: boolean }) {
     if (op.remove) return this.npcs.removeProp(op.id);

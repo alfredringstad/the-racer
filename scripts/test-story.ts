@@ -3,7 +3,7 @@ import { StoryState, newStoryData, type KeyValueStore } from '../src/story/state
 import { MissionRunner, type Mission, type StoryHost } from '../src/story/missions';
 import { MISSIONS } from '../src/story/chapters';
 import { PLACES } from '../src/story/places';
-import { BUBBLES, CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from '../src/story/text';
+import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from '../src/story/text';
 import { FONT } from '../src/game/font';
 
 let failed = 0;
@@ -69,7 +69,6 @@ function fakeHost() {
     walk: (id, to, _ms, _run, d) => (calls.push(`walk:${id}:${to}`), d()),
     extra: (op) => calls.push(`extra:${op.id}`),
     bark: (id) => calls.push(`bark:${id}`),
-    shout: (id) => calls.push(`shout:${id}`),
     prop: (op) => calls.push(`prop:${op.id}`),
     npc: (op, d) => (calls.push(`npc:${op.id}:${op.remove ? 'remove' : (op.pose ?? 'spawn')}`), d()),
     call: (who, k, d) => (calls.push(`call:${who}:${k}`), pending.push({ kind: 'call', done: d })),
@@ -177,7 +176,6 @@ function fakeHost() {
       if (s.t === 'look' && !placeIds.has(s.place)) bad += ` ${where} look place;`;
       if (s.t === 'say' && !(s.key in DIALOGUE)) bad += ` ${where} dialogue ${s.key};`;
       if (s.t === 'call' && !(s.key in DIALOGUE)) bad += ` ${where} call ${s.key};`;
-      if (s.t === 'shout' && !(s.key in BUBBLES)) bad += ` ${where} bubble ${s.key};`;
       if (s.t === 'walk' && !placeIds.has(s.to)) bad += ` ${where} walk to;`;
       if ((s.t === 'extra' || s.t === 'prop') && s.place && !placeIds.has(s.place)) bad += ` ${where} ${s.t} place;`;
       if (s.t === 'focus' && s.place && !placeIds.has(s.place)) bad += ` ${where} focus place;`;
@@ -194,7 +192,7 @@ function fakeHost() {
   // Characters the pixel font can't draw show as blanks; flag them (accents on Å/Ä/Ö/É are handled by fontSafe).
   const texts: string[] = [
     ...Object.values(DIALOGUE).flat().map((l) => l.text),
-    ...Object.values(GOALS), ...Object.values(CARDS), ...Object.values(BUBBLES),
+    ...Object.values(GOALS), ...Object.values(CARDS),
     ...Object.values(CHOICES).flatMap((c) => [c.prompt, ...c.options.map((o) => o.text)]),
     ...Object.values(PAPERS).flatMap((p) => [p.date, ...p.headlines.flatMap((h) => [h.title, h.body])]),
   ];

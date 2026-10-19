@@ -4,10 +4,12 @@
  */
 
 export type Character = 'MICKE' | 'STEFAN' | 'VIKTOR' | 'ANNA' | 'ERIC';
+/** Who can speak: the named characters and the anonymous people who say a line or two. */
+export type Speaker = Character | 'HUNDÄGAREN';
 
 export interface DialogueLine {
   /** Speaker; undefined = narration. */
-  who?: Character;
+  who?: Speaker;
   /** The line is heard over the phone (name tag gets TEL). */
   phone?: boolean;
   text: string;
@@ -31,6 +33,9 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
     { text: 'Det bultar i pannan. Kaktustaggar över hela kroppen. Ett starkt surr i öronen som sakta klingar av.' },
     { who: 'MICKE', text: 'Var är jag? Vem är jag?' },
   ],
+  // The dog owner, to the dog (Bosse) who is barking at the man in the flower bed.
+  'ch1.owner1': [{ who: 'HUNDÄGAREN', text: 'Vad är det du skäller på, Bosse?' }],
+  'ch1.owner2': [{ who: 'HUNDÄGAREN', text: 'Nämen, usch! Håll dig borta från honom!' }],
   // The phone is a new one with no name on the screen. The pocket holds only the car key.
   'ch1.call': [
     { who: 'MICKE', text: 'Hallå? Vem är det?' },
@@ -46,13 +51,6 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
     { who: 'STEFAN', phone: true, text: 'Micke? Var är du? Leveranserna brådskar.' },
   ],
   'demo.done': [{ who: 'MICKE', text: 'Okej. Jag tar nästa.' }],
-};
-
-/** Short lines shouted over someone's head in the world. */
-export const BUBBLES: Record<string, string> = {
-  // The dog owner in the Kaktusplanteringen, to the dog (Bosse), who is barking at the man in the flower bed.
-  'ch1.owner1': 'Vad är det du skäller på, Bosse?',
-  'ch1.owner2': 'Nämen, usch! Håll dig borta från honom!',
 };
 
 export const CHOICES: Record<string, Choice> = {
