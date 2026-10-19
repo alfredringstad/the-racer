@@ -50,7 +50,9 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
 
 /** Short lines shouted over someone's head in the world. */
 export const BUBBLES: Record<string, string> = {
-  'ch1.callDog': 'KOM HIT!',
+  // The dog owner in the Kaktusplanteringen, to the dog (Bosse), who is barking at the man in the flower bed.
+  'ch1.owner1': 'Vad är det du skäller på, Bosse?',
+  'ch1.owner2': 'Nämen, usch! Håll dig borta från honom!',
 };
 
 export const CHOICES: Record<string, Choice> = {

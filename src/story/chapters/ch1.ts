@@ -9,7 +9,7 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 39], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 41], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
     steps: [
       // Black screen, then the world fades in close up on a man lying in the flower bed. A dog is barking at him.
       { t: 'fade', dir: 'out', ms: 1 },
@@ -23,13 +23,15 @@ export const CH1: Mission[] = [
       { t: 'fade', dir: 'in', ms: 2600 },
       { t: 'wait', seconds: 0.8 },
       { t: 'bark', id: 'dog', times: 2 },
-      { t: 'wait', seconds: 1.2 },
+      { t: 'wait', seconds: 1.0 },
+      { t: 'shout', id: 'owner', key: 'ch1.owner1' },
+      { t: 'wait', seconds: 2.0 },
       { t: 'bark', id: 'dog', times: 1 },
-      { t: 'wait', seconds: 0.5 },
-      // The owner calls the dog back, and it trots over to them.
-      { t: 'shout', id: 'owner', key: 'ch1.callDog' },
+      { t: 'wait', seconds: 0.7 },
+      // The owner spots the man in the flower bed, wants nothing to do with him, and pulls the dog back.
+      { t: 'shout', id: 'owner', key: 'ch1.owner2' },
       { t: 'walk', id: 'dog', to: 'kaktus-agare', ms: 900, run: true },
-      { t: 'wait', seconds: 0.2 },
+      { t: 'wait', seconds: 1.4 },
       // They hurry off, not wanting to deal with a man sleeping it off in a flower bed, as the camera pulls back.
       { t: 'walk', id: 'owner', to: 'kaktus-bort', ms: 6500, run: true, wait: false },
       { t: 'walk', id: 'dog', to: 'kaktus-bort-hund', ms: 6500, run: true, wait: false },

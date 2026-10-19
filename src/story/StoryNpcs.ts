@@ -2,7 +2,9 @@ import Phaser from 'phaser';
 import { ADULTS, DOGS, sheetFrame, STORY_PEOPLE, type Facing } from '../game/people-sheet';
 import { FONT } from '../game/font';
 import { PALETTE } from '../game/palette';
+import { fontSafe } from '../game/font';
 import { LOOK_OF, lookIndex } from './characters';
+import { wrapText } from './wrap';
 
 export type NpcPose = 'stand' | 'prone' | 'stumble';
 export type ExtraKind = 'adult' | 'dog';
@@ -178,12 +180,19 @@ export class StoryNpcs {
     }
   }
 
-  /** A text bubble above the entity ("VOFF!"), floating up and fading. */
+  /**
+   * A text bubble above the entity ("VOFF!"): wrapped to a few lines, kept inside the camera's view, held long enough to read, then
+   * floating up and fading.
+   */
   say(id: string, text: string) {
     const e = this.entities.get(id);
     if (!e) return;
-    const t = this.scene.add.bitmapText(Math.round(e.sprite.x), Math.round(e.sprite.y) - e.sprite.height - 3, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(12);
-    this.scene.tweens.add({ targets: t, y: t.y - 6, alpha: 0, delay: 350, duration: 650, onComplete: () => t.destroy() });
+    const label = wrapText(fontSafe(text), 20).join('\n');
+    const t = this.scene.add.bitmapText(0, 0, FONT.key, label).setOrigin(0.5, 1).setCenterAlign().setTint(PALETTE.ink).setDepth(12);
+    const view = this.scene.cameras.main.worldView;
+    const half = t.width / 2 + 2;
+    t.setPosition(Math.round(Phaser.Math.Clamp(e.sprite.x, view.x + half, view.right - half)), Math.round(e.sprite.y) - e.sprite.height - 3);
+    this.scene.tweens.add({ targets: t, y: t.y - 6, alpha: 0, delay: 500 + text.length * 55, duration: 650, onComplete: () => t.destroy() });
   }
 
   remove(id: string, done: () => void, instant = false) {
