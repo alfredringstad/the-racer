@@ -12,10 +12,11 @@ import { PLACES, placeById } from './places';
 import { StoryState, TIME_LABEL, browserStore, type TimeOfDay } from './state';
 import { StoryAudio } from './StoryAudio';
 import { StoryNpcs, type ExtraKind, type NpcPose } from './StoryNpcs';
-import { UNKNOWN_NAME, CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
+import { UNKNOWN_NAME, CARDS, ORDERS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
 import { Cinematics } from './ui/Cinematics';
 import { DialogueBox } from './ui/DialogueBox';
 import type { Modal } from './ui/modal';
+import { DeliveryList } from './ui/DeliveryList';
 import { Newspaper } from './ui/Newspaper';
 import { ObjectiveHud } from './ui/ObjectiveHud';
 import { Phone } from './ui/Phone';
@@ -44,6 +45,7 @@ export class StoryDirector implements StoryHost {
   private dialogue: DialogueBox;
   private cinema: Cinematics;
   private newspaper = new Newspaper();
+  private deliveryList = new DeliveryList();
   private hud: ObjectiveHud;
   private modal?: Modal;
   private clock: Phaser.GameObjects.BitmapText;
@@ -220,6 +222,14 @@ export class StoryDirector implements StoryHost {
   paper(key: string, done: () => void) {
     this.showModal(
       this.newspaper.open(this.scene, PAPERS[key], () => {
+        this.modal = undefined;
+        done();
+      }),
+    );
+  }
+  orders(key: string, done: () => void) {
+    this.showModal(
+      this.deliveryList.open(this.scene, ORDERS[key], () => {
         this.modal = undefined;
         done();
       }),

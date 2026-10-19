@@ -38,6 +38,8 @@ export type Step = Guard &
     | { t: 'choose'; key: string; effects: Effect[] }
     | { t: 'card'; key: string }
     | { t: 'paper'; key: string }
+    /** A clipboard with the day's delivery order (a key of ORDERS in text.ts). */
+    | { t: 'orders'; key: string }
     | { t: 'wait'; seconds: number; /** Keep the player's controls while waiting. */ free?: boolean }
     | { t: 'fade'; dir: 'out' | 'in'; ms?: number }
     | { t: 'bars'; on: boolean }
@@ -90,6 +92,7 @@ export interface StoryHost {
   choose(key: string, done: (picked: number) => void): void;
   card(key: string, done: () => void): void;
   paper(key: string, done: () => void): void;
+  orders(key: string, done: () => void): void;
   fade(dir: 'out' | 'in', ms: number, done: () => void): void;
   bars(on: boolean, done: () => void): void;
   look(place: string, hold: number, done: () => void): void;
@@ -248,6 +251,9 @@ export class MissionRunner {
       case 'paper':
         this.state.seePaper(step.key);
         this.host.paper(step.key, done);
+        break;
+      case 'orders':
+        this.host.orders(step.key, done);
         break;
       case 'fade':
         this.host.fade(step.dir, step.ms ?? 400, done);

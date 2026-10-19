@@ -9,7 +9,7 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 44], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 46], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
     steps: [
       // Black screen, then the world fades in on a person walking a dog across the lawn. Micke is lying in the flower bed just out of frame.
       { t: 'fade', dir: 'out', ms: 1 },
@@ -60,6 +60,9 @@ export const CH1: Mission[] = [
       { t: 'flashVan' },
       { t: 'walk', id: 'MICKE', to: 'kaktus-van', ms: 1400, run: true },
       { t: 'npc', id: 'MICKE', remove: true },
+      // In the van there is a list of the day's deliveries on the seat, with the driver's name at the top: Micke.
+      { t: 'orders', key: 'ch1.orders' },
+      { t: 'say', key: 'ch1.name' },
       { t: 'follow' },
       { t: 'bars', on: false },
       { t: 'crowd', level: 'normal' },

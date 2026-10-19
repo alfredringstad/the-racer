@@ -37,6 +37,15 @@ export interface Notice {
   boxed?: boolean;
 }
 
+/** A list on a clipboard: the day's delivery order, with the driver's name at the top. */
+export interface OrderList {
+  title: string;
+  /** The label and the name in the driver line: FÖRARE: MICKE. */
+  driverLabel: string;
+  driver: string;
+  rows: string[];
+}
+
 export interface PaperIssue {
   /** Masthead date line. */
   date: string;
@@ -60,15 +69,15 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
     { text: 'Det bultar i pannan. Kaktustaggar över hela kroppen. Ett starkt surr i öronen som sakta klingar av.' },
     { who: 'MICKE', text: 'Var är jag? Vem är jag?' },
   ],
+  // He gets into the van and finds the list of deliveries with his name at the top: from here on the name tag says MICKE.
+  'ch1.name': [{ text: 'Förare: Micke. Det måste vara hans namn.', setFlag: 'knows.name' }],
   // The dog owner, to the dog (Bosse) who is barking at the man in the flower bed.
   'ch1.owner1': [{ who: 'HUNDÄGAREN', text: 'Vad är det du skäller på, Bosse?' }],
   'ch1.owner2': [{ who: 'HUNDÄGAREN', text: 'Nämen, usch! Håll dig borta från honom!' }],
   // The phone is a new one with no name on the screen. The pocket holds only the car key.
   'ch1.call': [
     { who: 'MICKE', text: 'Hallå? Vem är det?' },
-    { who: 'STEFAN', phone: true, text: 'Där är du ju, Micke. Det är jag, Stefan. Fick det här numret av chefen, du svarar ju inte på din mobil.' },
-    // The name sinks in: from here on the name tag says MICKE.
-    { text: 'Micke. Det är hans namn.', setFlag: 'knows.name' },
+    { who: 'STEFAN', phone: true, text: 'Där är du ju. Det är jag, Stefan. Fick det här numret av chefen, du svarar ju inte på din mobil.' },
     { text: 'Han trevar i fickorna. Det finns bara en bilnyckel. Ingen plånbok, ingen mobil.' },
     { who: 'STEFAN', phone: true, text: 'Du är sen, du måste få ut dina leveranser nu. Skynda dig!' },
     { who: 'MICKE', text: 'Jag... jag är på väg.' },
@@ -85,6 +94,15 @@ export const GOALS: Record<string, string> = {
 
 /** Full-screen text cards (fade to black, text, fade back). */
 export const CARDS: Record<string, string> = {
+};
+
+export const ORDERS: Record<string, OrderList> = {
+  'ch1.orders': {
+    title: 'Körorder fredag',
+    driverLabel: 'Förare',
+    driver: 'Micke',
+    rows: ['Rådhuset: 1 paket', 'Drottninggatan: 1 paket', 'Strykjärnet: 2 paket', 'Stadsbiblioteket: 1 paket', 'Tidningsredaktionen: 1 kuvert'],
+  },
 };
 
 export const PAPERS: Record<string, PaperIssue> = {

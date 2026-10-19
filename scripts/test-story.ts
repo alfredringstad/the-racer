@@ -3,7 +3,7 @@ import { StoryState, newStoryData, type KeyValueStore } from '../src/story/state
 import { MissionRunner, type Mission, type StoryHost } from '../src/story/missions';
 import { MISSIONS } from '../src/story/chapters';
 import { PLACES } from '../src/story/places';
-import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from '../src/story/text';
+import { ORDERS, CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from '../src/story/text';
 import { FONT } from '../src/game/font';
 
 let failed = 0;
@@ -56,6 +56,7 @@ function fakeHost() {
     choose: (k, d) => (calls.push(`choose:${k}`), pending.push({ kind: 'choose', done: d as (n?: number) => void })),
     card: (k, d) => (calls.push(`card:${k}`), pending.push({ kind: 'card', done: d })),
     paper: (k, d) => (calls.push(`paper:${k}`), pending.push({ kind: 'paper', done: d })),
+    orders: (k, d) => (calls.push(`orders:${k}`), pending.push({ kind: 'orders', done: d })),
     fade: (dir, _ms, d) => (calls.push(`fade:${dir}`), d()),
     bars: (on, d) => (calls.push(`bars:${on}`), d()),
     look: (p, _h, d) => (calls.push(`look:${p}`), d()),
@@ -183,6 +184,7 @@ function fakeHost() {
       if (s.t === 'npc' && s.place && !placeIds.has(s.place)) bad += ` ${where} npc place;`;
       if (s.t === 'focus' && !s.place && !s.npc) bad += ` ${where} focus needs a place or npc;`;
       if (s.t === 'card' && !(s.key in CARDS)) bad += ` ${where} card ${s.key};`;
+      if (s.t === 'orders' && !(s.key in ORDERS)) bad += ` ${where} orders ${s.key};`;
       if (s.t === 'paper' && !(s.key in PAPERS)) bad += ` ${where} paper ${s.key};`;
       if (s.t === 'choose' && (!(s.key in CHOICES) || CHOICES[s.key].options.length !== s.effects.length)) bad += ` ${where} choice ${s.key};`;
       if (s.t === 'effect' && s.effect.teleport && !placeIds.has(s.effect.teleport)) bad += ` ${where} teleport;`;
@@ -193,7 +195,7 @@ function fakeHost() {
   // Characters the pixel font can't draw show as blanks; flag them (accents on Å/Ä/Ö/É are handled by fontSafe).
   const texts: string[] = [
     ...Object.values(DIALOGUE).flat().map((l) => l.text),
-    ...Object.values(GOALS), ...Object.values(CARDS),
+    ...Object.values(GOALS), ...Object.values(CARDS), ...Object.values(ORDERS).flatMap((o) => [o.title, o.driverLabel, o.driver, ...o.rows]),
     ...Object.values(CHOICES).flatMap((c) => [c.prompt, ...c.options.map((o) => o.text)]),
     ...Object.values(PAPERS).flatMap((p) => [p.date, p.weather ?? '', ...p.headlines.flatMap((h) => [h.title, h.body, h.caption ?? '']), ...[...(p.left ?? []), ...(p.right ?? []), ...(p.bottom ?? [])].flatMap((n) => [n.title, n.body])]),
   ];
