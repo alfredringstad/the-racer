@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { FONT, fontSafe } from '../../game/font';
 import { PALETTE } from '../../game/palette';
-import type { Choice, DialogueLine } from '../text';
+import type { Choice, DialogueLine, Speaker } from '../text';
 import { paginate, wrapText } from '../wrap';
 import type { Modal } from './modal';
 
@@ -21,7 +21,10 @@ export class DialogueBox implements Modal {
   private body: Phaser.GameObjects.BitmapText;
   private more: Phaser.GameObjects.BitmapText;
   private cols: number;
-  private pages: { who?: string; lines: string[] }[] = [];
+  private pages: { who?: Speaker; phone?: boolean; setFlag?: string; lines: string[] }[] = [];
+  /** Set by the director: the name tag text for a speaker, and where a line's `setFlag` goes. */
+  nameOf: (who: Speaker) => string = (who) => who;
+  onFlag: (flag: string) => void = () => {};
   private page = 0;
   private shown = 0;
   private full = '';
@@ -52,8 +55,7 @@ export class DialogueBox implements Modal {
   say(lines: DialogueLine[], done: () => void) {
     this.pages = [];
     for (const l of lines) {
-      const who = l.who ? l.who + (l.phone ? ' (TEL)' : '') : undefined;
-      for (const lines of paginate(wrapText(fontSafe(l.text), this.cols), LINES)) this.pages.push({ who, lines });
+      paginate(wrapText(fontSafe(l.text), this.cols), LINES).forEach((lines, i) => this.pages.push({ who: l.who, phone: l.phone, setFlag: i === 0 ? l.setFlag : undefined, lines }));
     }
     this.options = [];
     this.onPick = undefined;
@@ -92,9 +94,11 @@ export class DialogueBox implements Modal {
   private nextPage() {
     this.page++;
     const p = this.pages[this.page];
+    if (p.setFlag) this.onFlag(p.setFlag);
     if (p.who) {
-      this.name.setText(p.who);
-      const w = p.who.length * FONT.cellWidth + 6;
+      const label = fontSafe(this.nameOf(p.who) + (p.phone ? ' (TEL)' : ''));
+      this.name.setText(label);
+      const w = label.length * FONT.cellWidth + 6;
       this.nameBg.setDisplaySize(w, 9).setVisible(true);
       this.name.setVisible(true);
     } else {

@@ -7,11 +7,16 @@ export type Character = 'MICKE' | 'STEFAN' | 'VIKTOR' | 'ANNA' | 'ERIC';
 /** Who can speak: the named characters and the anonymous people who say a line or two. */
 export type Speaker = Character | 'HUNDÄGAREN';
 
+/** What the name tag says over Micke's lines until he learns his name (flag `knows.name`). */
+export const UNKNOWN_NAME = 'OKÄND MAN I GULT';
+
 export interface DialogueLine {
   /** Speaker; undefined = narration. */
   who?: Speaker;
   /** The line is heard over the phone (name tag gets TEL). */
   phone?: boolean;
+  /** A story flag set when this line is shown (an insight: later lines can depend on it). */
+  setFlag?: string;
   text: string;
 }
 
@@ -39,7 +44,9 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
   // The phone is a new one with no name on the screen. The pocket holds only the car key.
   'ch1.call': [
     { who: 'MICKE', text: 'Hallå? Vem är det?' },
-    { who: 'STEFAN', phone: true, text: 'Där är du ju. Det är jag, Stefan. Fick det här numret av chefen, du svarar ju inte på din mobil.' },
+    { who: 'STEFAN', phone: true, text: 'Där är du ju, Micke. Det är jag, Stefan. Fick det här numret av chefen, du svarar ju inte på din mobil.' },
+    // The name sinks in: from here on the name tag says MICKE.
+    { text: 'Micke. Det är hans namn.', setFlag: 'knows.name' },
     { text: 'Han trevar i fickorna. Det finns bara en bilnyckel. Ingen plånbok, ingen mobil.' },
     { who: 'STEFAN', phone: true, text: 'Du är sen, du måste få ut dina leveranser nu. Skynda dig!' },
     { who: 'MICKE', text: 'Jag... jag är på väg.' },

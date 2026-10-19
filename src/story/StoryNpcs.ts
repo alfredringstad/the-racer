@@ -40,6 +40,11 @@ export class StoryNpcs {
     this.leashes = scene.add.graphics().setDepth(DEPTH_EXTRA + 0.1);
   }
 
+  /** The sprite of someone, for the camera to follow. */
+  sprite(id: string) {
+    return this.entities.get(id)?.sprite;
+  }
+
   position(id: string) {
     const e = this.entities.get(id);
     return e && { x: e.sprite.x, y: e.sprite.y };

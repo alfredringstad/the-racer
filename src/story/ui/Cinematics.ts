@@ -59,6 +59,11 @@ export class Cinematics {
     cam.pan(at.x, at.y, ms, Phaser.Math.Easing.Sine.InOut, true);
   }
 
+  /** Makes the camera follow a sprite (smoothly, `lerp` per frame) instead of the player's vehicle. */
+  track(sprite: Phaser.GameObjects.Image, lerp: number) {
+    this.scene.cameras.main.startFollow(sprite, true, lerp, lerp);
+  }
+
   /** Zooms the camera about its middle (at once when `ms` is 0). Screen-fixed objects are scaled with it, so the HUD is hidden meanwhile. */
   zoom(to: number, ms: number, done: () => void) {
     const cam = this.scene.cameras.main;

@@ -12,7 +12,7 @@ import { PLACES, placeById } from './places';
 import { StoryState, TIME_LABEL, browserStore, type TimeOfDay } from './state';
 import { StoryAudio } from './StoryAudio';
 import { StoryNpcs, type ExtraKind, type NpcPose } from './StoryNpcs';
-import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
+import { UNKNOWN_NAME, CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
 import { Cinematics } from './ui/Cinematics';
 import { DialogueBox } from './ui/DialogueBox';
 import type { Modal } from './ui/modal';
@@ -92,6 +92,9 @@ export class StoryDirector implements StoryHost {
 
     for (const p of PLACES) this.places.set(p.id, latLonToPx(opts.map, p.lat, p.lon));
     this.dialogue = new DialogueBox(scene);
+    // Micke is a stranger to himself until the call: the name tag says so until the flag is set.
+    this.dialogue.nameOf = (who) => (who === 'MICKE' && !this.state.hasFlag('knows.name') ? UNKNOWN_NAME : who);
+    this.dialogue.onFlag = (flag) => this.state.setFlag(flag);
     this.cinema = new Cinematics(scene, { target: opts.car, lerp: opts.followLerp });
     this.hud = new ObjectiveHud(scene, opts.metresPerTile / TILE_SIZE);
 
@@ -246,6 +249,10 @@ export class StoryDirector implements StoryHost {
   }
   follow(done: () => void) {
     this.cinema.refollow(done);
+  }
+  track(id: string, lerp: number) {
+    const sprite = this.npcs.sprite(id);
+    if (sprite) this.cinema.track(sprite, lerp);
   }
   zoom(to: number, ms: number, done: () => void) {
     if (to !== 1) this.hideHud(true);

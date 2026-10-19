@@ -44,6 +44,8 @@ export type Step = Guard &
     | { t: 'look'; place: string; hold: number }
     /** Moves the camera off the player to a place or a character (at once when `ms` is 0). */
     | { t: 'focus'; place?: string; npc?: Character; ms?: number; /** Zoom to this level while moving. */ zoom?: number }
+    /** The camera follows someone (a named character or an extra) wherever they go, until the next `focus` or `follow`. */
+    | { t: 'track'; id: string; lerp?: number }
     /** Hands the camera back to the player's vehicle. */
     | { t: 'follow' }
     /** The camera zooms to `to` (1 = normal) over `ms` (0 = at once). The HUD is hidden while zoomed in. */
@@ -93,6 +95,7 @@ export interface StoryHost {
   look(place: string, hold: number, done: () => void): void;
   focus(target: { place?: string; npc?: Character; zoom?: number }, ms: number, done: () => void): void;
   follow(done: () => void): void;
+  track(id: string, lerp: number): void;
   zoom(to: number, ms: number, done: () => void): void;
   crowd(level: 'quiet' | 'normal'): void;
   npc(op: { id: Character; place?: string; pose?: NpcPose; remove?: boolean }, done: () => void): void;
@@ -257,6 +260,10 @@ export class MissionRunner {
         break;
       case 'focus':
         this.host.focus(step, step.ms ?? 900, done);
+        break;
+      case 'track':
+        this.host.track(step.id, step.lerp ?? 0.06);
+        this.advance();
         break;
       case 'follow':
         this.host.follow(done);

@@ -64,6 +64,7 @@ function fakeHost() {
     timeChanged: (t) => calls.push(`time:${t}`),
     focus: (t, _ms, d) => (calls.push(`focus:${t.place ?? t.npc}`), d()),
     follow: (d) => (calls.push('follow'), d()),
+    track: (id) => calls.push(`track:${id}`),
     zoom: (to, _ms, d) => (calls.push(`zoom:${to}`), d()),
     crowd: (level) => calls.push(`crowd:${level}`),
     walk: (id, to, _ms, _run, d) => (calls.push(`walk:${id}:${to}`), d()),

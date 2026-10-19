@@ -9,16 +9,18 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 42], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 44], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
     steps: [
       // Black screen, then the world fades in on a person walking a dog across the lawn. Micke is lying in the flower bed just out of frame.
       { t: 'fade', dir: 'out', ms: 1 },
+      { t: 'effect', effect: { unflags: ['knows.name'] } }, // he does not know his name until Stefan says it on the phone
       { t: 'crowd', level: 'quiet' },
       { t: 'npc', id: 'MICKE', place: 'kaktusplanteringen', pose: 'prone' },
       { t: 'extra', id: 'owner', kind: 'adult', variant: 5, place: 'kaktus-agare-start', face: 'left' },
       { t: 'extra', id: 'dog', kind: 'dog', variant: 0, place: 'kaktus-hund-start', face: 'left', leash: 'owner' },
       { t: 'prop', id: 'paper', place: 'kaktus-tidning' },
-      { t: 'focus', place: 'kaktus-kamera', ms: 0, zoom: 2 },
+      { t: 'focus', place: 'kaktus-agare-start', ms: 0, zoom: 2 },
+      { t: 'track', id: 'owner' }, // the camera walks along with the dog owner
       { t: 'walk', id: 'owner', to: 'kaktus-agare', ms: 5200, wait: false },
       { t: 'walk', id: 'dog', to: 'kaktus-hund', ms: 5200, wait: false },
       { t: 'fade', dir: 'in', ms: 2600 },
