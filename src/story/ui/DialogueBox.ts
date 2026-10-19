@@ -21,7 +21,10 @@ export class DialogueBox implements Modal {
   private body: Phaser.GameObjects.BitmapText;
   private more: Phaser.GameObjects.BitmapText;
   private cols: number;
-  private pages: { who?: Speaker; phone?: boolean; setFlag?: string; lines: string[] }[] = [];
+  private pages: { who?: Speaker; phone?: boolean; setFlag?: string; narration?: boolean; lines: string[] }[] = [];
+  private border!: Phaser.GameObjects.Image;
+  private rules: Phaser.GameObjects.Image[] = [];
+  private innerW = 0;
   /** Set by the director: the name tag text for a speaker, and where a line's `setFlag` goes. */
   nameOf: (who: Speaker) => string = (who) => who;
   onFlag: (flag: string) => void = () => {};
@@ -41,21 +44,24 @@ export class DialogueBox implements Modal {
     const { width, height } = scene.scale;
     const w = width - MARGIN * 2;
     this.cols = Math.floor((w - PAD * 2) / FONT.cellWidth);
-    const border = scene.add.image(0, 0, 'px').setOrigin(0).setDisplaySize(w, BOX_H).setTint(PALETTE.uiText);
+    this.innerW = w - PAD * 2;
+    const border = (this.border = scene.add.image(0, 0, 'px').setOrigin(0).setDisplaySize(w, BOX_H).setTint(PALETTE.uiText));
     const fill = scene.add.image(1, 1, 'px').setOrigin(0).setDisplaySize(w - 2, BOX_H - 2).setTint(PALETTE.uiBg);
+    // Two short rules, top and bottom: they make the box read as a caption when it is narration.
+    this.rules = [4, BOX_H - 5].map((y) => scene.add.image(Math.round(w / 2 - 14), y, 'px').setOrigin(0).setDisplaySize(28, 1).setTint(PALETTE.slateDark).setVisible(false));
     this.nameBg = scene.add.image(PAD - 2, -8, 'px').setOrigin(0).setTint(PALETTE.uiAccent);
     this.name = scene.add.bitmapText(PAD, -6, FONT.key, '').setTint(PALETTE.ink);
     this.body = scene.add.bitmapText(PAD, PAD + 2, FONT.key, '').setTint(PALETTE.uiText).setLineSpacing(1);
     this.more = scene.add.bitmapText(w - 12, BOX_H - 10, FONT.key, '>').setTint(PALETTE.uiAccent);
     this.pos.y = height + 2;
-    this.box = scene.add.container(MARGIN, height + 2, [border, fill, this.nameBg, this.name, this.body, this.more]).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
+    this.box = scene.add.container(MARGIN, height + 2, [border, fill, ...this.rules, this.nameBg, this.name, this.body, this.more]).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
     scene.time.addEvent({ delay: 450, loop: true, callback: () => this.more.setAlpha(this.more.alpha > 0.5 ? 0.2 : 1) });
   }
 
   say(lines: DialogueLine[], done: () => void) {
     this.pages = [];
     for (const l of lines) {
-      paginate(wrapText(fontSafe(l.text), this.cols), LINES).forEach((lines, i) => this.pages.push({ who: l.who, phone: l.phone, setFlag: i === 0 ? l.setFlag : undefined, lines }));
+      paginate(wrapText(fontSafe(l.text), this.cols), LINES).forEach((lines, i) => this.pages.push({ who: l.who, phone: l.phone, setFlag: i === 0 ? l.setFlag : undefined, narration: !l.who, lines }));
     }
     this.options = [];
     this.onPick = undefined;
@@ -105,7 +111,19 @@ export class DialogueBox implements Modal {
       this.nameBg.setVisible(false);
       this.name.setVisible(false);
     }
-    this.full = p.lines.join('\n');
+    // Spoken lines: bright box, name tag, left-aligned white text. Narration (what he feels and sees): a quiet blue-grey caption, centred, no name.
+    const narration = !!p.narration;
+    this.border.setTint(narration ? PALETTE.slateDark : PALETTE.uiText);
+    this.body.setTint(narration ? PALETTE.slateLight : PALETTE.uiText);
+    for (const r of this.rules) r.setVisible(narration);
+    const widest = Math.max(...p.lines.map((l) => l.length));
+    if (narration) {
+      this.body.setX(PAD + Math.floor((this.innerW - widest * FONT.cellWidth) / 2));
+      this.full = p.lines.map((l) => ' '.repeat(Math.floor((widest - l.length) / 2)) + l).join('\n');
+    } else {
+      this.body.setX(PAD);
+      this.full = p.lines.join('\n');
+    }
     this.shown = 0;
     this.more.setVisible(false);
     this.timer?.remove();
