@@ -9,14 +9,14 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 36], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 39], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
     steps: [
       // Black screen, then the world fades in close up on a man lying in the flower bed. A dog is barking at him.
       { t: 'fade', dir: 'out', ms: 1 },
       { t: 'crowd', level: 'quiet' },
       { t: 'npc', id: 'MICKE', place: 'kaktusplanteringen', pose: 'prone' },
-      { t: 'extra', id: 'owner', kind: 'adult', variant: 5, place: 'kaktus-agare' },
-      { t: 'extra', id: 'dog', kind: 'dog', variant: 0, place: 'kaktus-hund' },
+      { t: 'extra', id: 'owner', kind: 'adult', variant: 5, place: 'kaktus-agare', face: 'left' },
+      { t: 'extra', id: 'dog', kind: 'dog', variant: 0, place: 'kaktus-hund', face: 'left', leash: 'owner' },
       { t: 'prop', id: 'paper', place: 'kaktus-tidning' },
       { t: 'focus', place: 'kaktusplanteringen', ms: 0 },
       { t: 'zoom', to: 3, ms: 0 },
@@ -25,10 +25,14 @@ export const CH1: Mission[] = [
       { t: 'bark', id: 'dog', times: 2 },
       { t: 'wait', seconds: 1.2 },
       { t: 'bark', id: 'dog', times: 1 },
-      { t: 'wait', seconds: 0.6 },
-      // The owner hurries off with the dog, not wanting to deal with a man sleeping it off in a flower bed, as the camera pulls back.
+      { t: 'wait', seconds: 0.5 },
+      // The owner calls the dog back, and it trots over to them.
+      { t: 'shout', id: 'owner', key: 'ch1.callDog' },
+      { t: 'walk', id: 'dog', to: 'kaktus-agare', ms: 900, run: true },
+      { t: 'wait', seconds: 0.2 },
+      // They hurry off, not wanting to deal with a man sleeping it off in a flower bed, as the camera pulls back.
       { t: 'walk', id: 'owner', to: 'kaktus-bort', ms: 6500, run: true, wait: false },
-      { t: 'walk', id: 'dog', to: 'kaktus-bort', ms: 6500, run: true, wait: false },
+      { t: 'walk', id: 'dog', to: 'kaktus-bort-hund', ms: 6500, run: true, wait: false },
       { t: 'zoom', to: 1, ms: 2800 },
       { t: 'bars', on: true },
       { t: 'sound', name: 'buzz' },

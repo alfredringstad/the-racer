@@ -14,6 +14,8 @@ interface Entity {
   pose: NpcPose;
   facing: Facing;
   flip: boolean;
+  /** A dog on a lead: the id of whoever holds it. */
+  leash?: string;
 }
 
 const DEPTH_NAMED = 9.8; // above the pavement and people, below the vehicles
@@ -30,8 +32,11 @@ const STEP_PX = 4;
 export class StoryNpcs {
   private entities = new Map<string, Entity>();
   private props = new Map<string, Phaser.GameObjects.Image>();
+  private leashes: Phaser.GameObjects.Graphics;
 
-  constructor(private scene: Phaser.Scene) {}
+  constructor(private scene: Phaser.Scene) {
+    this.leashes = scene.add.graphics().setDepth(DEPTH_EXTRA + 0.1);
+  }
 
   position(id: string) {
     const e = this.entities.get(id);
@@ -44,8 +49,15 @@ export class StoryNpcs {
   }
 
   /** Someone anonymous: an adult from the crowd's sheet or a dog. */
-  spawnExtra(id: string, kind: ExtraKind, variant: number, at: { x: number; y: number }) {
+  spawnExtra(id: string, kind: ExtraKind, variant: number, at: { x: number; y: number }, face?: 'left' | 'right', leash?: string) {
     this.add(id, kind === 'dog' ? DOGS.key : ADULTS.key, variant, at, 'stand', DEPTH_EXTRA);
+    const e = this.entities.get(id)!;
+    if (face) {
+      e.facing = 'side';
+      e.flip = face === 'left';
+      this.apply(e);
+    }
+    e.leash = leash;
   }
 
   private add(id: string, sheet: string, variant: number, at: { x: number; y: number }, pose: NpcPose, depth: number) {
@@ -138,6 +150,34 @@ export class StoryNpcs {
     });
   }
 
+  /** Draws the leads, a pixel line from the owner's hand to the dog's collar. Call every frame. */
+  update() {
+    const g = this.leashes.clear().fillStyle(PALETTE.ink, 0.9);
+    for (const dog of this.entities.values()) {
+      const owner = dog.leash ? this.entities.get(dog.leash) : undefined;
+      if (!owner) continue;
+      const hx = Math.round(owner.sprite.x + (owner.facing === 'side' ? (owner.flip ? -3 : 3) : 3));
+      const hy = Math.round(owner.sprite.y - 4);
+      const cx = Math.round(dog.sprite.x + (dog.facing === 'side' ? (dog.flip ? -3 : 3) : 0));
+      const cy = Math.round(dog.sprite.y - 3);
+      // Bresenham, one pixel at a time for a crisp line.
+      let x = hx;
+      let y = hy;
+      const dx = Math.abs(cx - hx);
+      const dy = -Math.abs(cy - hy);
+      const sx = hx < cx ? 1 : -1;
+      const sy = hy < cy ? 1 : -1;
+      let err = dx + dy;
+      for (let i = 0; i < 400; i++) {
+        g.fillRect(x, y, 1, 1);
+        if (x === cx && y === cy) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x += sx; }
+        if (e2 <= dx) { err += dx; y += sy; }
+      }
+    }
+  }
+
   /** A text bubble above the entity ("VOFF!"), floating up and fading. */
   say(id: string, text: string) {
     const e = this.entities.get(id);
@@ -173,5 +213,6 @@ export class StoryNpcs {
   clear() {
     for (const id of [...this.entities.keys()]) this.remove(id, () => {}, true);
     for (const id of [...this.props.keys()]) this.removeProp(id);
+    this.leashes.clear();
   }
 }

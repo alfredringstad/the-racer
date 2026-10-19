@@ -48,6 +48,11 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
   'demo.done': [{ who: 'MICKE', text: 'Okej. Jag tar nästa.' }],
 };
 
+/** Short lines shouted over someone's head in the world. */
+export const BUBBLES: Record<string, string> = {
+  'ch1.callDog': 'KOM HIT!',
+};
+
 export const CHOICES: Record<string, Choice> = {
   'demo.offer': {
     prompt: 'Eric: Tänk dig en stad som aldrig gnisslar. Vill du vara med?',

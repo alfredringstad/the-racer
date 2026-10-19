@@ -26,10 +26,11 @@ export const PLACES: readonly Place[] = [
   // Micke lies on the north half of the bed (feet at this spot, body to the right); the paper lies on the lawn just north-east of it.
   p('kaktusplanteringen', 'KAKTUSPLANTERINGEN', 58.594189, 16.18454),
   p('kaktus-tidning', 'TIDNINGEN', 58.594238, 16.184568),
-  // The dog and its owner come from the north-east of the bed and leave across the park.
-  p('kaktus-agare', 'PARKEN', 58.594243, 16.18462),
-  p('kaktus-hund', 'PARKEN', 58.594234, 16.184597),
+  // The owner stands NE of the bed with the dog a few metres off, nearer Micke. They leave across the park to the north-east.
+  p('kaktus-agare', 'PARKEN', 58.594251, 16.184641),
+  p('kaktus-hund', 'PARKEN', 58.594229, 16.184592),
   p('kaktus-bort', 'PARKEN', 58.594349, 16.184843),
+  p('kaktus-bort-hund', 'PARKEN', 58.594356, 16.18486),
   p('kaktus-van', 'BUDBILEN', 58.594205, 16.184742), // on the gravel path east of the bed
   // Later places are added here as their chapters are built (Kaktusplanteringen, Herrebrogatan, ...).
 ];
