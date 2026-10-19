@@ -75,10 +75,16 @@ export class Newspaper {
       const boxed = !!n.boxed;
       const inset = boxed ? 3 : 0;
       let top = y + inset;
+      const inline = n.icon !== undefined && n.title.length * FONT.cellWidth + 1 <= w - inset * 2 - 19;
       if (n.icon !== undefined) {
         add(scene.add.image(x + inset, top, 'story-icons', n.icon).setOrigin(0).setScrollFactor(0).setDepth(DEPTH + 2));
-        label(x + inset + 19, top + 4, w - inset * 2 - 19, n.title);
-        top += 18;
+        if (inline) {
+          label(x + inset + 19, top + 4, w - inset * 2 - 19, n.title);
+          top += 18;
+        } else {
+          // A long title does not fit beside the picture: the picture alone on its line, the title in strips under it.
+          top = label(x + inset, top + 18, w - inset * 2, n.title) + 3;
+        }
       } else top = label(x + inset, top, w - inset * 2, n.title) + 3;
       const end = paragraph(x + inset, top, w - inset * 2, n.body, 1, PALETTE.woodDark);
       if (boxed) {
@@ -89,7 +95,7 @@ export class Newspaper {
       return end;
     };
     /** Whether a notice's height is known before drawing it, to pin it to the foot of its column. */
-    const noticeHeight = (w: number, n: Notice) => (n.boxed ? 3 : 0) + (n.icon !== undefined ? 18 : 12) + heightOf(w - (n.boxed ? 6 : 0), n.body) + (n.boxed ? 3 : 0);
+    const noticeHeight = (w: number, n: Notice) => (n.boxed ? 3 : 0) + (n.icon !== undefined ? (n.title.length * FONT.cellWidth + 1 <= w - (n.boxed ? 6 : 0) - 19 ? 18 : 18 + wrapText(fontSafe(n.title), Math.floor((w - (n.boxed ? 6 : 0) - 2) / FONT.cellWidth)).length * 10 + 2) : 12) + heightOf(w - (n.boxed ? 6 : 0), n.body) + (n.boxed ? 3 : 0);
 
     // The side columns: notices one under the other with a thin rule between, the last one in a frame or pinned to the foot.
     const column = (col: { x: number; w: number }, list: Notice[] | undefined, pinLast: boolean) => {

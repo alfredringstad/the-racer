@@ -26,7 +26,7 @@ export interface Choice {
 }
 
 /** Frames of the `story-icons` sheet: the little pictures beside a notice's title. */
-export const ICON = { ball: 0, tram: 1, bike: 2, bottle: 3, star: 4, plate: 5, sun: 6, cone: 7, megaphone: 8 } as const;
+export const ICON = { ball: 0, tram: 1, bike: 2, bottle: 3, star: 4, plate: 5, sun: 6, cone: 7, megaphone: 8, eric: 9 } as const;
 
 /** A short item on the front page: a title (with a little picture beside it) over a few lines. */
 export interface Notice {
@@ -94,29 +94,29 @@ export const PAPERS: Record<string, PaperIssue> = {
     headlines: [
       {
         title: 'Gull-Olle spårlöst försvunnen',
-        body: 'Polisen är förbryllad efter att statyn under natten lyftes från Rådhusets tak. Ingen har sett något och inga spår har hittats. Allmänheten uppmanas höra av sig.',
+        body: 'Polisen är förbryllad efter att statyn under natten lyftes från Rådhusets tak. Ingen har sett något och inga spår har hittats. En granne berättar att det surrade konstigt över torget i natt. Gull-Olle har tronat över staden i generationer, och Norrköpingsborna är chockade. Allmänheten uppmanas höra av sig till polisen.',
         picture: 'story-gullolle',
         caption: 'Gull-Olle saknas.',
-      },
-      {
-        title: 'Han vill ta Norrköping till nya höjder',
-        body: 'Entreprenören och teknikfantasten Eric investerar i Norrköping och har stora visioner för staden. Läs mer om hans drömmar på sida 3.',
       },
     ],
     left: [
       { title: 'Parken', body: 'Hemmamatch på lördag. Biljetter finns kvar.', icon: ICON.ball },
       { title: 'Spårvagn', body: 'Mindre förseningar på linje 3 vid resecentrum.', icon: ICON.tram },
-      { title: 'Hittat', body: 'Cykel hittad vid Strömmen. Ring polisen.', icon: ICON.bike },
+      { title: 'Kulturnatten', body: 'Programmet är klart. Hela staden bjuds in.', icon: ICON.star },
     ],
     right: [
+      // Eric's own place on the page: a framed feature at the top of the right column. Careful with what it says (no nickname, no mention of the firm).
+      {
+        title: 'Han vill ta Norrköping till nya höjder',
+        body: 'Entreprenören och teknikfantasten Eric investerar i Norrköping och har stora visioner för staden. Läs mer om hans drömmar på sida 3.',
+        icon: ICON.eric,
+        boxed: true,
+      },
       { title: 'Pant', body: 'Returpunkten på Söder har öppet till kl 18.', icon: ICON.bottle },
-      { title: 'Kulturnatten', body: 'Programmet är klart. Hela staden bjuds in.', icon: ICON.star },
-      { title: 'Skolmat', body: 'Måndag: fiskgratäng. Tisdag: köttbullar.', icon: ICON.plate },
-      { title: 'Annons', body: 'Korvkiosken: dagens korv 35 kr. Senap på köpet!', icon: ICON.megaphone, boxed: true },
     ],
     bottom: [
       { title: 'Trafik', body: 'Vägarbeten längs Promenaderna från måndag. Räkna med omvägar och räkna med köer.', icon: ICON.cone },
-      { title: 'Vädret', body: 'Fre: sol, 14\nLör: moln, 12\nSön: regn, 9', icon: ICON.sun },
+      { title: 'Vädret', body: 'Fre: sol, 14, 3 m/s\nLör: moln, 12, 5 m/s\nSön: regn, 9, 8 m/s', icon: ICON.sun },
     ],
     crossword: true,
   },

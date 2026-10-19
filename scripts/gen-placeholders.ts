@@ -1268,7 +1268,7 @@ function drawGullOlle(): Img {
 }
 
 /** Small black-and-white-and-a-little-colour icons for the newspaper's notices, 16 × 16 each, in a row (see Newspaper's `icon`). */
-const STORY_ICON_COUNT = 9;
+const STORY_ICON_COUNT = 10;
 function drawStoryIcons(): Img {
   const img = new Img(16 * STORY_ICON_COUNT, 16);
   const disc = (x0: number, cx: number, cy: number, r: number, fill: number, edge: number) => {
@@ -1320,6 +1320,8 @@ function drawStoryIcons(): Img {
   img.pattern(112, 1, ['.......kk.......', '......kook......', '......kooK......', '.....kowwok.....', '.....kowwok.....', '....kooooook....', '....kowwwwok....', '...kooooooook...', '..kkkkkkkkkkkk..', '..kssssssssssk..', '..kkkkkkkkkkkk..'], { k: P.ink, o: P.awningRed, w: P.uiText, K: P.ink, s: P.stoneDark });
   // 8 megaphone for the small ads
   img.pattern(128, 3, ['..........kk....', '........kkgk...', '....kkkkgggk...', '..kkggggggggk..', '.kggggggggggk..', '.kgggkkkkkgggk.', '..kkkk...kkkk..'].map((r) => r.padEnd(16, '.')), { k: P.ink, g: P.gold });
+  // 9 Eric, in a pale suit with a blue tie
+  img.pattern(144, 0, ['................', '.....kkkkkk.....', '....kssssssk....', '....ksffffsk....', '....kfkffkfk....', '....kffffffk....', '.....kffffk.....', '......kffk......', '..kkkkwwwwkkkk..', '.kuuuuuwwuuuuuk.', '.kuuuuuwbwuuuuk.', '.kuuuuuubuuuuuk.', '.kuuuuuubuuuuuk.', '.kuuuuuuuuuuuuk.', '.kkkkkkkkkkkkkk.'], { k: P.ink, s: P.stone, f: P.skinLight, w: P.uiText, u: P.stone, b: P.signBlue });
   return img;
 }
 
