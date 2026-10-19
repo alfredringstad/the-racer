@@ -50,7 +50,8 @@ export class DialogueBox implements Modal {
     // Two short rules, top and bottom: they make the box read as a caption when it is narration.
     this.rules = [4, BOX_H - 5].map((y) => scene.add.image(Math.round(w / 2 - 14), y, 'px').setOrigin(0).setDisplaySize(28, 1).setTint(PALETTE.slateDark).setVisible(false));
     this.nameBg = scene.add.image(PAD - 2, -8, 'px').setOrigin(0).setTint(PALETTE.uiAccent);
-    this.name = scene.add.bitmapText(PAD, -6, FONT.key, '').setTint(PALETTE.ink);
+    // The 3x5 glyphs sit on the bottom five rows of their 7-row cell: a text y of -8 puts them on rows -6..-2 of a tag covering -8..0, two px of tag above and below.
+    this.name = scene.add.bitmapText(PAD, -8, FONT.key, '').setTint(PALETTE.ink);
     this.body = scene.add.bitmapText(PAD, PAD + 2, FONT.key, '').setTint(PALETTE.uiText).setLineSpacing(1);
     this.more = scene.add.bitmapText(w - 12, BOX_H - 10, FONT.key, '>').setTint(PALETTE.uiAccent);
     this.pos.y = height + 2;
@@ -104,7 +105,7 @@ export class DialogueBox implements Modal {
     if (p.who) {
       const label = fontSafe(this.nameOf(p.who) + (p.phone ? ' (TEL)' : ''));
       this.name.setText(label);
-      const w = label.length * FONT.cellWidth + 6;
+      const w = label.length * FONT.cellWidth + 3; // the text is 1 px narrower than its cells; 2 px of tag each side
       this.nameBg.setDisplaySize(w, 9).setVisible(true);
       this.name.setVisible(true);
     } else {

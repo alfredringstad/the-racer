@@ -23,7 +23,7 @@ export class Phone {
     g.setPosition(x, y);
     const label = scene.add.bitmapText(0, 0, FONT.key, fontSafe(text)).setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH);
     label.setPosition(Math.round(x - label.width / 2), y + 16);
-    const bg = scene.add.image(label.x - 3, label.y - 2, 'px').setOrigin(0).setDisplaySize(label.width + 6, 11).setTint(PALETTE.uiBg).setAlpha(0.85).setScrollFactor(0).setDepth(DEPTH - 1);
+    const bg = scene.add.image(label.x - 2, label.y, 'px').setOrigin(0).setDisplaySize(label.width + 3, 9).setTint(PALETTE.uiBg).setAlpha(0.85).setScrollFactor(0).setDepth(DEPTH - 1);
     const hint = scene.add.bitmapText(0, 0, FONT.key, 'ENTER').setTint(PALETTE.uiAccent).setScrollFactor(0).setDepth(DEPTH);
     hint.setPosition(Math.round(x - hint.width / 2), y + 28);
     this.objs = [g, label, bg, hint];

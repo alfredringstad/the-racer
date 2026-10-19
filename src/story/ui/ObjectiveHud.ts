@@ -31,7 +31,7 @@ export class ObjectiveHud {
     private metresPerPx: number,
   ) {
     const { height } = scene.scale;
-    this.bar = scene.add.image(0, height - 20, 'px').setOrigin(0).setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
+    this.bar = scene.add.image(0, height - 18, 'px').setOrigin(0).setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
     this.goal = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiAccent).setScrollFactor(0).setDepth(DEPTH + 1);
     this.dist = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH + 1);
     this.arrow = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
@@ -69,7 +69,7 @@ export class ObjectiveHud {
     const x0 = Math.round((width - textW) / 2);
     this.goal.setX(x0);
     this.dist.setX(x0 + this.goal.width + 6);
-    this.bar.setX(x0 - 4).setDisplaySize(textW + 8, 11);
+    this.bar.setX(x0 - 2).setDisplaySize(textW + 3, 9);
 
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
     const sx = v.x - cam.worldView.x;

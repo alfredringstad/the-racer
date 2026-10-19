@@ -100,7 +100,7 @@ export class StoryDirector implements StoryHost {
 
     const { width } = scene.scale;
     this.clockBg = scene.add.image(0, 2, 'px').setOrigin(0).setTint(PALETTE.uiBg).setAlpha(0.75).setScrollFactor(0).setDepth(99);
-    this.clock = scene.add.bitmapText(0, 4, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(100);
+    this.clock = scene.add.bitmapText(0, 2, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(100);
     this.refreshClock(width);
     this.state.onChange((what) => {
       if (what === 'day' || what === 'time' || what === 'money') this.refreshClock(width);
@@ -190,9 +190,9 @@ export class StoryDirector implements StoryHost {
     const d = this.state.data;
     const money = d.money > 0 ? `   ${d.money} KR` : '';
     this.clock.setText(fontSafe(`${this.state.dayName} ${TIME_LABEL[d.time]}${money}`));
-    const w = this.clock.width + 6;
-    this.clock.setX(Math.round((width - this.clock.width) / 2));
-    this.clockBg.setX(Math.round((width - w) / 2)).setDisplaySize(w, 11);
+    const x = Math.round((width - this.clock.width) / 2);
+    this.clock.setX(x);
+    this.clockBg.setX(x - 2).setDisplaySize(this.clock.width + 3, 9);
   }
 
   // --- StoryHost
