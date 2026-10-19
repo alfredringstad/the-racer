@@ -4,6 +4,7 @@ import { SIGN_H, SIGN_W } from '../game/signs';
 import { VEHICLES } from '../game/vehicles';
 import { CAR_MODELS } from '../game/npc-cars';
 import { SHEETS } from '../game/people-sheet';
+import { BED } from '../game/kaktusbed';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -16,6 +17,7 @@ export class BootScene extends Phaser.Scene {
       for (const key of [v.sprite, v.brokenLampSprite]) if (key) this.load.image(key, `assets/sprites/${key}.png`);
     for (const m of CAR_MODELS) if (m.sprite !== 'car') this.load.image(m.sprite, `assets/sprites/${m.sprite}.png`);
     this.load.image(FONT.key, FONT.path);
+    this.load.image(BED.key, `assets/sprites/${BED.key}.png`);
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');
     this.load.spritesheet('signs', 'assets/sprites/signs.png', { frameWidth: SIGN_W, frameHeight: SIGN_H });
     for (const k of ['tram-cab', 'tram-mid']) this.load.image(k, `assets/sprites/${k}.png`);

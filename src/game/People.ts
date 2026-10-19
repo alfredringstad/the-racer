@@ -127,6 +127,11 @@ export class Crowd {
   private filled = false;
   /** 0 = day, 1 = night (from the lighting). */
   private night = 0;
+  /**
+   * Overrides how many people are kept around the camera (and switches off the tram stop crowds): the story empties a park for a scene
+   * with this. Unset = the normal crowd for the time of day.
+   */
+  population?: number;
   /** Running totals, for the curious (and tests). */
   readonly stats = { boarded: 0, alighted: 0, bumped: 0 };
 
@@ -240,6 +245,17 @@ export class Crowd {
     return p;
   }
 
+  /** Everyone goes at once. */
+  clear() {
+    for (let i = this.people.length - 1; i >= 0; i--) this.remove(i);
+  }
+
+  /** Someone out walking a dog at (x, y), heading the given way. */
+  walkDog(x: number, y: number, dir: Pt = DIRS[0]) {
+    const p = this.add(x, y, 'walk', dir);
+    this.add(x, y, 'follow', dir, undefined, DOGS, p);
+  }
+
   private remove(i: number) {
     const p = this.people[i];
     p.gone ??= 'removed';
@@ -284,7 +300,7 @@ export class Crowd {
   update(dtMs: number, view: Phaser.Geom.Rectangle, hazard: CrowdHazard, night = 0): number {
     const dt = Math.min(dtMs / 1000, 1 / 20);
     this.night = night;
-    const target = Math.round(TARGET_COUNT + (NIGHT_COUNT - TARGET_COUNT) * night);
+    const target = this.population ?? Math.round(TARGET_COUNT + (NIGHT_COUNT - TARGET_COUNT) * night);
     const cx = view.centerX;
     const cy = view.centerY;
     const offscreen = Math.hypot(view.width, view.height) / 2 + 12;
@@ -299,7 +315,7 @@ export class Crowd {
     }
     if (this.people.length > target + 2) this.sendHome(view, offscreen, false);
     else if (night > 0.6) this.sendHome(view, offscreen, true); // past bedtime
-    this.fillStops(dt, cx, cy, view, first);
+    if (this.population === undefined) this.fillStops(dt, cx, cy, view, first);
     this.unloadTrams(cx, cy);
 
     let bumps = 0;

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { Car } from '../game/Car';
+import type { Crowd } from '../game/People';
 import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { latLonToPx } from '../game/spawns';
@@ -25,6 +26,7 @@ export interface StoryOptions {
   map: TiledMap;
   car: Car;
   metresPerTile: number;
+  crowd: Crowd;
   /** Night switch of the lighting; the story calls it when the time of day changes. */
   setNight(night: boolean): void;
   /** Follow lerp the camera uses, so a look can hand control back. */
@@ -236,6 +238,39 @@ export class StoryDirector implements StoryHost {
   }
   follow(done: () => void) {
     this.cinema.refollow(done);
+  }
+  zoom(to: number, ms: number, done: () => void) {
+    if (to !== 1) this.hideHud(true);
+    this.cinema.zoom(to, ms, () => {
+      if (to === 1) this.hideHud(false);
+      done();
+    });
+  }
+  crowd(level: 'quiet' | 'normal', dogWalker?: string) {
+    const crowd = this.opts.crowd;
+    if (level === 'normal') {
+      crowd.population = undefined;
+      return;
+    }
+    crowd.population = 0;
+    crowd.clear();
+    const at = dogWalker && this.places.get(dogWalker);
+    if (at) crowd.walkDog(at.x, at.y);
+  }
+
+  private hidden: Phaser.GameObjects.GameObject[] = [];
+  /** Hides the race HUD (speed, clock, street sign...) while the camera is zoomed, since screen-fixed objects scale with the zoom. */
+  private hideHud(hide: boolean) {
+    if (hide) {
+      for (const o of this.scene.children.list as (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.ScrollFactor & Phaser.GameObjects.Components.Visible & Phaser.GameObjects.Components.Depth)[])
+        if (o.scrollFactorX === 0 && o.depth >= 98 && o.depth <= 100.5 && o.visible) {
+          o.setVisible(false);
+          this.hidden.push(o);
+        }
+    } else {
+      for (const o of this.hidden) (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(true);
+      this.hidden = [];
+    }
   }
   npc(op: { id: Character; place?: string; pose?: NpcPose; remove?: boolean }, done: () => void) {
     if (op.remove) return this.npcs.remove(op.id, done);

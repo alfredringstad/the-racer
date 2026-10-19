@@ -46,6 +46,10 @@ export type Step = Guard &
     | { t: 'focus'; place?: string; npc?: Character; ms?: number }
     /** Hands the camera back to the player's vehicle. */
     | { t: 'follow' }
+    /** The camera zooms to `to` (1 = normal) over `ms` (0 = at once). The HUD is hidden while zoomed in. */
+    | { t: 'zoom'; to: number; ms?: number }
+    /** How many people are about: `quiet` empties the city (optionally leaving one person with a dog at a place), `normal` restores it. */
+    | { t: 'crowd'; level: 'quiet' | 'normal'; dogWalker?: string }
     /** A named character in the world: spawn at a place in a pose, change pose, or remove. */
     | { t: 'npc'; id: Character; place?: string; pose?: NpcPose; remove?: boolean }
     /** A phone call: it rings until the player answers, then the dialogue plays. */
@@ -81,6 +85,8 @@ export interface StoryHost {
   look(place: string, hold: number, done: () => void): void;
   focus(target: { place?: string; npc?: Character }, ms: number, done: () => void): void;
   follow(done: () => void): void;
+  zoom(to: number, ms: number, done: () => void): void;
+  crowd(level: 'quiet' | 'normal', dogWalker?: string): void;
   npc(op: { id: Character; place?: string; pose?: NpcPose; remove?: boolean }, done: () => void): void;
   call(who: Character, key: string, done: () => void): void;
   sound(name: 'buzz' | 'quiet'): void;
@@ -242,6 +248,13 @@ export class MissionRunner {
         break;
       case 'follow':
         this.host.follow(done);
+        break;
+      case 'zoom':
+        this.host.zoom(step.to, step.ms ?? 0, done);
+        break;
+      case 'crowd':
+        this.host.crowd(step.level, step.dogWalker);
+        this.advance();
         break;
       case 'npc':
         this.host.npc(step, done);

@@ -65,7 +65,6 @@ export const GOALS: Record<string, string> = {
 
 /** Full-screen text cards (fade to black, text, fade back). */
 export const CARDS: Record<string, string> = {
-  'ch1.title': '1. VARDAGEN\n\nFREDAG',
   'demo.card': 'Lägenheten i Haga\n\nTomflaskor. Oöppnad post.',
 };
 

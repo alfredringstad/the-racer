@@ -1,3 +1,4 @@
+import { Landmarks } from './Landmarks';
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
 import { BUILDING_STYLES, buildingTile, FACADES, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
@@ -129,6 +130,8 @@ export class TrackMap {
   /** Benches, bins, shelters, post boxes...: small objects, the sturdy ones solid (see Furniture). */
   readonly furniture: Furniture;
   readonly parkedCars: ParkedCars;
+  /** The Kaktusplanteringen (see Landmarks). */
+  readonly landmarks: Landmarks;
   /** Stoops and canopies at doors, and their night lights (see Entrances). */
   readonly entrances: Entrances;
   private readonly chunks = new Map<string, Chunk>();
@@ -155,6 +158,9 @@ export class TrackMap {
     this.metresPerTile = prop<number>(data.properties, 'metresPerTile') ?? 2.25;
     this.ground = this.layer('ground').data!;
     this.decor = this.layer('decor').data ?? [];
+    this.landmarks = new Landmarks(scene, data);
+    this.landmarks.clearDecor(this.decor, this.width);
+    this.landmarks.create();
 
     const tileset = data.tilesets[0];
     this.firstgid = tileset.firstgid;
@@ -340,7 +346,7 @@ export class TrackMap {
   }
 
   isSolidAt(x: number, y: number) {
-    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || this.parkedCars.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
+    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || this.landmarks.solidAt(x, y) || this.parkedCars.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
   }
 
   spawn(): { x: number; y: number; heading: number } {

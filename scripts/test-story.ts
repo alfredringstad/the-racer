@@ -64,6 +64,8 @@ function fakeHost() {
     timeChanged: (t) => calls.push(`time:${t}`),
     focus: (t, _ms, d) => (calls.push(`focus:${t.place ?? t.npc}`), d()),
     follow: (d) => (calls.push('follow'), d()),
+    zoom: (to, _ms, d) => (calls.push(`zoom:${to}`), d()),
+    crowd: (level) => calls.push(`crowd:${level}`),
     npc: (op, d) => (calls.push(`npc:${op.id}:${op.remove ? 'remove' : (op.pose ?? 'spawn')}`), d()),
     call: (who, k, d) => (calls.push(`call:${who}:${k}`), pending.push({ kind: 'call', done: d })),
     sound: (n) => calls.push(`sound:${n}`),
@@ -170,6 +172,7 @@ function fakeHost() {
       if (s.t === 'look' && !placeIds.has(s.place)) bad += ` ${where} look place;`;
       if (s.t === 'say' && !(s.key in DIALOGUE)) bad += ` ${where} dialogue ${s.key};`;
       if (s.t === 'call' && !(s.key in DIALOGUE)) bad += ` ${where} call ${s.key};`;
+      if (s.t === 'crowd' && s.dogWalker && !placeIds.has(s.dogWalker)) bad += ` ${where} dogWalker place;`;
       if (s.t === 'focus' && s.place && !placeIds.has(s.place)) bad += ` ${where} focus place;`;
       if (s.t === 'npc' && s.place && !placeIds.has(s.place)) bad += ` ${where} npc place;`;
       if (s.t === 'focus' && !s.place && !s.npc) bad += ` ${where} focus needs a place or npc;`;

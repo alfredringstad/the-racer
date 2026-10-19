@@ -95,6 +95,17 @@ export const PALETTE = {
   concrete: 0xd6d3cc, // platforms
   concreteDark: 0xb8b4ab,
 
+  // Kaktusplanteringen: succulents and cacti (sampled by eye from the city's aerial photo of the bed).
+  cactusDark: 0x2f5d3a,
+  cactusSage: 0x8bb08a,
+  cactusLime: 0xc9d98a,
+  cactusBlue: 0x6f9aa0,
+  cactusBlueLight: 0x9fc4c2,
+  cactusOchre: 0xd9a441,
+  cactusRust: 0xb8742f,
+  cactusLilac: 0x9a89aa,
+  cactusPink: 0xe58fa0,
+
   carBody: 0xe04a4a,
   carDark: 0xa8323a,
   carGlass: 0x9fd3e8,

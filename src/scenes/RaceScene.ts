@@ -202,7 +202,7 @@ export class RaceScene extends Phaser.Scene {
     this.createHud();
 
     this.story = storyState && storyMode
-      ? new StoryDirector(this, { map: mapData, car: this.car, metresPerTile: this.track.metresPerTile, followLerp: 0.12, setNight: (n) => { if (n !== this.lighting.isNight) { this.lighting.toggle(); this.registry.set('night', this.lighting.isNight); } } }, storyState, storyMode)
+      ? new StoryDirector(this, { map: mapData, car: this.car, crowd: this.crowd, metresPerTile: this.track.metresPerTile, followLerp: 0.12, setNight: (n) => { if (n !== this.lighting.isNight) { this.lighting.toggle(); this.registry.set('night', this.lighting.isNight); } } }, storyState, storyMode)
       : undefined;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.story?.destroy());
 

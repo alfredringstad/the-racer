@@ -59,6 +59,17 @@ export class Cinematics {
     cam.pan(at.x, at.y, ms, Phaser.Math.Easing.Sine.InOut, true);
   }
 
+  /** Zooms the camera about its middle (at once when `ms` is 0). Screen-fixed objects are scaled with it, so the HUD is hidden meanwhile. */
+  zoom(to: number, ms: number, done: () => void) {
+    const cam = this.scene.cameras.main;
+    if (ms <= 0) {
+      cam.setZoom(to);
+      return done();
+    }
+    cam.once(Phaser.Cameras.Scene2D.Events.ZOOM_COMPLETE, () => done());
+    cam.zoomTo(to, ms, Phaser.Math.Easing.Sine.InOut, true);
+  }
+
   /** Pans back to the player's vehicle and hands the camera back to it. */
   refollow(done: () => void) {
     const cam = this.scene.cameras.main;
