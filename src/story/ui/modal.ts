@@ -2,4 +2,6 @@
 export interface Modal {
   confirm(): void;
   move(dir: -1 | 1): void;
+  /** Removes whatever it put on screen, without finishing (a restart or a jump while it was open). */
+  dispose?(): void;
 }

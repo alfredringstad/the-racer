@@ -163,8 +163,12 @@ export class RaceScene extends Phaser.Scene {
     this.look.set(0, 0);
     const vehicle = vehicleById(this.registry.get('vehicle'));
     const water = new Waterway(mapData, this.track);
-    this.place = this.attract ? undefined : this.startPlace();
-    let spawn = this.place ? { ...latLonToPx(mapData, this.place.lat, this.place.lon), heading: this.place.headingDeg } : this.track.spawn();
+    // A story game starts where the running mission says; otherwise at a random well-known place.
+    const storyMode = this.attract ? undefined : (this.registry.get('story') as StoryMode | undefined);
+    const storyState = storyMode ? StoryDirector.prepare(this, storyMode) : undefined;
+    const storyStart = storyState && StoryDirector.startOf(storyState, mapData);
+    this.place = this.attract || storyStart ? undefined : this.startPlace();
+    let spawn = storyStart ?? (this.place ? { ...latLonToPx(mapData, this.place.lat, this.place.lon), heading: this.place.headingDeg } : this.track.spawn());
     if (vehicle.onWater) spawn = water.spawnNear(spawn.x, spawn.y) ?? spawn;
     this.car = new Car(this, this.track, vehicle, spawn.x, spawn.y, spawn.heading);
     this.car.railCrossed = (x0, y0, x1, y1) => this.tram.railCrossed(x0, y0, x1, y1);
@@ -197,9 +201,8 @@ export class RaceScene extends Phaser.Scene {
 
     this.createHud();
 
-    const storyMode = this.registry.get('story') as StoryMode | undefined;
-    this.story = !this.attract && storyMode
-      ? new StoryDirector(this, { map: mapData, car: this.car, metresPerTile: this.track.metresPerTile, followLerp: 0.12, setNight: (n) => { if (n !== this.lighting.isNight) { this.lighting.toggle(); this.registry.set('night', this.lighting.isNight); } } }, storyMode)
+    this.story = storyState && storyMode
+      ? new StoryDirector(this, { map: mapData, car: this.car, metresPerTile: this.track.metresPerTile, followLerp: 0.12, setNight: (n) => { if (n !== this.lighting.isNight) { this.lighting.toggle(); this.registry.set('night', this.lighting.isNight); } } }, storyState, storyMode)
       : undefined;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.story?.destroy());
 
@@ -230,7 +233,7 @@ export class RaceScene extends Phaser.Scene {
     });
 
     if (this.attract) this.startAttractMode(mapData);
-    else if (this.fadeInOnStart) cam.fadeIn(400, 0x2b, 0x2a, 0x3a);
+    else if (this.fadeInOnStart && !this.story?.startsBlack) cam.fadeIn(400, 0x2b, 0x2a, 0x3a);
   }
 
   /** Hides the player and HUD and points the camera at a tram line to wander along. */
@@ -332,7 +335,7 @@ export class RaceScene extends Phaser.Scene {
     const credit = this.text(2, height - 8, '(C) OPENSTREETMAP CONTRIBUTORS').setAlpha(0.7);
     this.add.image(0, height - 9, 'px').setOrigin(0).setDisplaySize(credit.width + 4, 9).setTint(PALETTE.uiBg).setAlpha(0.5).setScrollFactor(0).setDepth(99);
 
-    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS${import.meta.env.DEV ? '  F FLAG' : ''}\nR RESET  C CREDITS`);
+    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS${import.meta.env.DEV ? '  F FLAG' : ''}${this.registry.get('story') ? '  M MUTE' : ''}\nR RESET  C CREDITS`);
     hint.setX(Math.round((width - hint.width) / 2)).setCenterAlign();
     const box = this.add.image(hint.x - 4, hint.y - 3, 'px').setOrigin(0).setDisplaySize(hint.width + 8, hint.height + 5)
       .setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(99);

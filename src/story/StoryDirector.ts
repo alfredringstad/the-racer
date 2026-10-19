@@ -9,12 +9,15 @@ import { FIRST_MISSION, MISSIONS } from './chapters';
 import { MissionRunner, type StoryHost } from './missions';
 import { PLACES, placeById } from './places';
 import { StoryState, TIME_LABEL, browserStore, type TimeOfDay } from './state';
-import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from './text';
+import { StoryAudio } from './StoryAudio';
+import { StoryNpcs, type NpcPose } from './StoryNpcs';
+import { CARDS, CHOICES, DIALOGUE, GOALS, PAPERS, type Character } from './text';
 import { Cinematics } from './ui/Cinematics';
 import { DialogueBox } from './ui/DialogueBox';
 import type { Modal } from './ui/modal';
 import { Newspaper } from './ui/Newspaper';
 import { ObjectiveHud } from './ui/ObjectiveHud';
+import { Phone } from './ui/Phone';
 
 export type StoryMode = 'new' | 'continue';
 
@@ -47,17 +50,43 @@ export class StoryDirector implements StoryHost {
   private goalNow?: { key: string; place: string };
   private store = browserStore();
   private keyHandlers: [string, (e?: KeyboardEvent) => void][] = [];
+  private npcs: StoryNpcs;
+  private audio: StoryAudio;
+  private phone = new Phone();
+
+  /**
+   * The story state for this run: a fresh one for a new story, else the one in the registry (a restart) or the saved game.
+   * Made before the scene builds the player's vehicle, which needs `startOf`.
+   */
+  static prepare(scene: Phaser.Scene, mode: StoryMode): StoryState {
+    const registry = scene.registry;
+    const store = browserStore();
+    const resumed = mode === 'continue' ? ((registry.get('storyState') as StoryState | undefined) ?? (store && StoryState.load(store))) : undefined;
+    const state = resumed || new StoryState();
+    registry.set('storyState', state);
+    return state;
+  }
+
+  /** Where the player's vehicle starts, in map px and degrees: the `start` of the mission the state is on (the first one for a new game). */
+  static startOf(state: StoryState, map: TiledMap): { x: number; y: number; heading: number } | undefined {
+    const d = state.data;
+    const id = d.mission ?? (d.done.length === 0 ? FIRST_MISSION : undefined);
+    const start = MISSIONS.find((m) => m.id === id)?.start;
+    const place = start && placeById(start.place);
+    return start && place ? { ...latLonToPx(map, place.lat, place.lon), heading: start.heading } : undefined;
+  }
 
   constructor(
     private scene: Phaser.Scene,
     private opts: StoryOptions,
+    state: StoryState,
     mode: StoryMode,
   ) {
     const registry = scene.registry;
-    const resumed = mode === 'continue' ? ((registry.get('storyState') as StoryState | undefined) ?? (this.store && StoryState.load(this.store))) : undefined;
-    this.state = resumed ?? new StoryState();
-    registry.set('storyState', this.state);
+    this.state = state;
     this.state.onChange(() => this.store && this.state.save(this.store));
+    this.npcs = new StoryNpcs(scene);
+    this.audio = new StoryAudio(scene);
 
     for (const p of PLACES) this.places.set(p.id, latLonToPx(opts.map, p.lat, p.lon));
     this.dialogue = new DialogueBox(scene);
@@ -76,14 +105,18 @@ export class StoryDirector implements StoryHost {
     this.bindKeys();
     if (import.meta.env.DEV) this.exposeDebug();
 
-    if (mode === 'new' || !this.state.data.mission) {
-      if (mode === 'new') {
-        this.state.setProgress(null, 0);
-        this.runner.start(FIRST_MISSION);
-      }
+    if (mode === 'new') {
+      this.state.setProgress(null, 0);
+      this.runner.start(FIRST_MISSION);
     } else this.runner.resume();
     this.timeChanged(this.state.data.time);
     registry.set('story', 'continue'); // restarts (R, V) from here on pick the story up where it is
+  }
+
+  /** The running mission opens with a fade to black: the scene must not fade in over it. */
+  get startsBlack() {
+    const step = this.runner.current?.steps[this.runner.stepIndex];
+    return step?.t === 'fade' && step.dir === 'out';
   }
 
   /** True while something on screen has taken over: the player's controls are off. */
@@ -104,6 +137,8 @@ export class StoryDirector implements StoryHost {
     for (const [ev, fn] of this.keyHandlers) this.scene.input.keyboard?.off(ev, fn);
     this.hud.destroy();
     this.dialogue.hide();
+    this.npcs.clear();
+    this.audio.destroy();
   }
 
   // --- keys
@@ -117,6 +152,7 @@ export class StoryDirector implements StoryHost {
     const confirm = () => (this.modal ? this.modal.confirm() : this.dialogue.confirm());
     on('keydown-ENTER', confirm);
     on('keydown-E', confirm);
+    on('keydown-M', () => this.audio.toggleMute());
     on('keydown-SPACE', () => (this.locked ? confirm() : undefined));
     const move = (d: -1 | 1) => (this.modal ? this.modal.move(d) : this.dialogue.move(d));
     on('keydown-UP', () => move(-1));
@@ -193,6 +229,49 @@ export class StoryDirector implements StoryHost {
     if (at) this.cinema.look(at, hold, done);
     else done();
   }
+  focus(target: { place?: string; npc?: Character }, ms: number, done: () => void) {
+    const at = (target.npc && this.npcs.position(target.npc)) || (target.place && this.places.get(target.place));
+    if (at) this.cinema.focus(at, ms, done);
+    else done();
+  }
+  follow(done: () => void) {
+    this.cinema.refollow(done);
+  }
+  npc(op: { id: Character; place?: string; pose?: NpcPose; remove?: boolean }, done: () => void) {
+    if (op.remove) return this.npcs.remove(op.id, done);
+    const at = op.place && this.places.get(op.place);
+    if (at) this.npcs.spawn(op.id, at, op.pose ?? 'stand');
+    else if (op.pose) return this.npcs.setPose(op.id, op.pose, done);
+    done();
+  }
+  call(who: Character, key: string, done: () => void) {
+    this.audio.ring();
+    this.showModal(
+      this.phone.show(this.scene, who, () => {
+        this.audio.stopRing();
+        this.modal = undefined;
+        this.dialogue.say(DIALOGUE[key], done);
+      }),
+    );
+  }
+  sound(name: 'buzz' | 'quiet') {
+    if (name === 'buzz') this.audio.buzz(9);
+    else this.audio.stopBuzz();
+  }
+  flashVan(done: () => void) {
+    const car = this.opts.car;
+    this.scene.tweens.add({
+      targets: [car.sprite],
+      alpha: 0.35,
+      duration: 160,
+      yoyo: true,
+      repeat: 3,
+      onComplete: () => {
+        car.sprite.setAlpha(1);
+        done();
+      },
+    });
+  }
   goal(goal: { key: string; place: string } | null) {
     this.goalNow = goal ?? undefined;
   }
@@ -231,7 +310,14 @@ export class StoryDirector implements StoryHost {
     const api = {
       state: this.state,
       runner: this.runner,
-      jump: (id: string, step = 0) => this.runner.start(id, step),
+      jump: (id: string, step = 0) => {
+        this.modal?.dispose?.();
+        this.modal = undefined;
+        this.dialogue.hide();
+        this.npcs.clear();
+        this.audio.stopRing();
+        this.runner.start(id, step);
+      },
       flag: (f: string) => this.state.setFlag(f),
       money: (n: number) => this.state.addMoney(n),
       stage: (n: number) => this.state.setCityStage(n),

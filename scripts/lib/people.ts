@@ -3,7 +3,7 @@
 
 import { Img } from './png';
 import { PALETTE as P } from '../../src/game/palette';
-import { ADULTS, CYCLIST_FRAMES, CYCLISTS, DOGS, FACINGS, KIDS, WALK_FRAMES, type Facing, type SheetSpec } from '../../src/game/people-sheet';
+import { ADULTS, CYCLIST_FRAMES, CYCLISTS, DOGS, FACINGS, KIDS, STORY_LOOKS, STORY_PEOPLE, WALK_FRAMES, type Facing, type SheetSpec } from '../../src/game/people-sheet';
 
 type Frames = Record<Facing, string[][]>;
 
@@ -119,6 +119,22 @@ export function drawPeople(): Img {
   return sheet(ADULTS, ADULT_FRAMES, (v) => {
     const shirt = SHIRTS[(v * 4) % SHIRTS.length];
     return { h: HAIR[(v * 5 + 1) % HAIR.length], s: SKIN[v % SKIN.length], k: P.ink, c: shirt, d: darken(shirt), p: TROUSERS[(v * 3 + 2) % TROUSERS.length] };
+  });
+}
+
+/** [hair, skin, shirt, trousers] of the named characters, in STORY_LOOKS order: Micke in the firm's yellow jacket, Eric in a pale suit. */
+const STORY_COLOURS: Record<(typeof STORY_LOOKS)[number], [number, number, number, number]> = {
+  micke: [P.trunk, P.skinLight, P.gold, P.ink],
+  stefan: [P.gold, P.skinLight, P.awningBlue, P.signBlue],
+  viktor: [P.ink, P.skinMid, P.awningGreen, P.shadow],
+  anna: [P.brick, P.skinLight, P.awningRed, P.wood],
+  eric: [P.stone, P.skinLight, P.uiText, P.stoneDark],
+};
+
+export function drawStoryPeople(): Img {
+  return sheet(STORY_PEOPLE, ADULT_FRAMES, (v) => {
+    const [hair, skin, shirt, trousers] = STORY_COLOURS[STORY_LOOKS[v]];
+    return { h: hair, s: skin, k: P.ink, c: shirt, d: darken(shirt), p: trousers };
   });
 }
 

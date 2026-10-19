@@ -5,7 +5,7 @@ import type { Choice, DialogueLine } from '../text';
 import { paginate, wrapText } from '../wrap';
 import type { Modal } from './modal';
 
-const DEPTH = 110;
+const DEPTH = 122; // above the letterbox bars (119)
 const MARGIN = 4;
 const BOX_H = 56;
 const PAD = 6;

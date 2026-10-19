@@ -62,6 +62,12 @@ function fakeHost() {
     goal: (g) => calls.push(g ? `goal:${g.key}` : 'goal:none'),
     teleport: (p) => calls.push(`tp:${p}`),
     timeChanged: (t) => calls.push(`time:${t}`),
+    focus: (t, _ms, d) => (calls.push(`focus:${t.place ?? t.npc}`), d()),
+    follow: (d) => (calls.push('follow'), d()),
+    npc: (op, d) => (calls.push(`npc:${op.id}:${op.remove ? 'remove' : (op.pose ?? 'spawn')}`), d()),
+    call: (who, k, d) => (calls.push(`call:${who}:${k}`), pending.push({ kind: 'call', done: d })),
+    sound: (n) => calls.push(`sound:${n}`),
+    flashVan: (d) => (calls.push('flashVan'), d()),
   };
   return { host, pos, calls, pending };
 }
@@ -105,6 +111,26 @@ function fakeHost() {
 }
 
 {
+  // The cutscene steps: locked while they run, in order, and a call waits for the player to answer.
+  const { host, calls, pending } = fakeHost();
+  const state = new StoryState();
+  const missions: Mission[] = [{ id: 'cs', chapter: 1, steps: [
+    { t: 'npc', id: 'MICKE', place: 'a', pose: 'prone' }, { t: 'focus', place: 'a', ms: 0 }, { t: 'sound', name: 'buzz' },
+    { t: 'wait', seconds: 1 }, { t: 'call', who: 'STEFAN', key: 'k' }, { t: 'wait', seconds: 1, free: true }, { t: 'follow' },
+  ] }];
+  const r = new MissionRunner(state, host, missions);
+  r.start('cs');
+  check('cutscene steps run in order up to the wait', calls.filter((c) => c !== 'goal:none').join() === 'npc:MICKE:prone,focus:a,sound:buzz', calls.join());
+  check('wait locks the player by default', r.busy);
+  r.update(1100);
+  check('a call waits to be answered', r.busy && calls.includes('call:STEFAN:k') && pending.length === 1);
+  pending.shift()!.done();
+  check('a free wait leaves the controls to the player', !r.busy && r.stepIndex === 5);
+  r.update(1100);
+  check('then the camera follows again', calls.includes('follow') && state.data.done.includes('cs'));
+}
+
+{
   // Resume from a save, mid-mission.
   const { host, calls } = fakeHost();
   const state = new StoryState();
@@ -113,6 +139,14 @@ function fakeHost() {
   const r = new MissionRunner(state, host, missions);
   r.resume();
   check('resume re-enters the saved step', r.stepIndex === 1 && calls.join() === 'goal:none,say:two', calls.join());
+  const cp: Mission[] = [{ id: 'cp', chapter: 1, checkpoints: [0, 3], steps: [0, 1, 2, 3, 4].map((i) => ({ t: 'say' as const, key: `s${i}` })) }];
+  for (const [saved, expect] of [[0, 0], [2, 0], [3, 3], [4, 3]]) {
+    const st = new StoryState();
+    st.setProgress('cp', saved);
+    const rr = new MissionRunner(st, fakeHost().host, cp);
+    rr.resume();
+    check(`checkpoints: saved step ${saved} resumes at ${expect}`, rr.stepIndex === expect, String(rr.stepIndex));
+  }
   state.setProgress('gone', 0);
   new MissionRunner(state, host, missions).resume();
   check('resume ignores a mission that no longer exists', true);
@@ -127,6 +161,7 @@ function fakeHost() {
   for (const m of MISSIONS) {
     if (ids.has(m.id)) bad += ` duplicate mission ${m.id};`;
     ids.add(m.id);
+    if (m.start && !placeIds.has(m.start.place)) bad += ` ${m.id}.start place;`;
     if (m.next && !MISSIONS.some((x) => x.id === m.next)) bad += ` ${m.id}.next ${m.next} missing;`;
     for (const [i, s] of m.steps.entries()) {
       const where = `${m.id}[${i}]`;
@@ -134,6 +169,10 @@ function fakeHost() {
       if (s.t === 'goTo' && !(s.goal in GOALS)) bad += ` ${where} goal ${s.goal};`;
       if (s.t === 'look' && !placeIds.has(s.place)) bad += ` ${where} look place;`;
       if (s.t === 'say' && !(s.key in DIALOGUE)) bad += ` ${where} dialogue ${s.key};`;
+      if (s.t === 'call' && !(s.key in DIALOGUE)) bad += ` ${where} call ${s.key};`;
+      if (s.t === 'focus' && s.place && !placeIds.has(s.place)) bad += ` ${where} focus place;`;
+      if (s.t === 'npc' && s.place && !placeIds.has(s.place)) bad += ` ${where} npc place;`;
+      if (s.t === 'focus' && !s.place && !s.npc) bad += ` ${where} focus needs a place or npc;`;
       if (s.t === 'card' && !(s.key in CARDS)) bad += ` ${where} card ${s.key};`;
       if (s.t === 'paper' && !(s.key in PAPERS)) bad += ` ${where} paper ${s.key};`;
       if (s.t === 'choose' && (!(s.key in CHOICES) || CHOICES[s.key].options.length !== s.effects.length)) bad += ` ${where} choice ${s.key};`;

@@ -4,6 +4,8 @@
  */
 import type { Pt } from '../game/polyline';
 import { TRUST_GROUPS, TIMES, type StoryState, type TimeOfDay, type TrustGroup } from './state';
+import type { Character } from './text';
+import type { NpcPose } from './StoryNpcs';
 
 /** Changes to the story state; every field is optional. */
 export interface Effect {
@@ -36,16 +38,31 @@ export type Step = Guard &
     | { t: 'choose'; key: string; effects: Effect[] }
     | { t: 'card'; key: string }
     | { t: 'paper'; key: string }
-    | { t: 'wait'; seconds: number }
+    | { t: 'wait'; seconds: number; /** Keep the player's controls while waiting. */ free?: boolean }
     | { t: 'fade'; dir: 'out' | 'in'; ms?: number }
     | { t: 'bars'; on: boolean }
     | { t: 'look'; place: string; hold: number }
+    /** Moves the camera off the player to a place or a character (at once when `ms` is 0). */
+    | { t: 'focus'; place?: string; npc?: Character; ms?: number }
+    /** Hands the camera back to the player's vehicle. */
+    | { t: 'follow' }
+    /** A named character in the world: spawn at a place in a pose, change pose, or remove. */
+    | { t: 'npc'; id: Character; place?: string; pose?: NpcPose; remove?: boolean }
+    /** A phone call: it rings until the player answers, then the dialogue plays. */
+    | { t: 'call'; who: Character; key: string }
+    | { t: 'sound'; name: 'buzz' | 'quiet' }
+    /** The player's vehicle flashes its lights (it was found by pressing the key). */
+    | { t: 'flashVan' }
     | { t: 'effect'; effect: Effect }
   );
 
 export interface Mission {
   id: string;
   chapter: number;
+  /** Where the player's vehicle stands when the mission starts or is resumed (heading in degrees, 0 = east, 90 = south). */
+  start?: { place: string; heading: number };
+  /** Steps a reload or restart may resume at (it goes back to the nearest one before the saved step). Default: any step. A cutscene sets only its start and the first step after it, since its set-up (characters, camera, black screen) lives in steps before. */
+  checkpoints?: number[];
   steps: Step[];
   /** Mission started when this one completes. */
   next?: string;
@@ -62,6 +79,12 @@ export interface StoryHost {
   fade(dir: 'out' | 'in', ms: number, done: () => void): void;
   bars(on: boolean, done: () => void): void;
   look(place: string, hold: number, done: () => void): void;
+  focus(target: { place?: string; npc?: Character }, ms: number, done: () => void): void;
+  follow(done: () => void): void;
+  npc(op: { id: Character; place?: string; pose?: NpcPose; remove?: boolean }, done: () => void): void;
+  call(who: Character, key: string, done: () => void): void;
+  sound(name: 'buzz' | 'quiet'): void;
+  flashVan(done: () => void): void;
   /** The active objective (or null for none). */
   goal(goal: { key: string; place: string } | null): void;
   teleport(place: string): void;
@@ -128,7 +151,8 @@ export class MissionRunner {
   /** Picks up where the saved game stopped: at the start of the step it was on. */
   resume() {
     const { mission, step } = this.state.data;
-    if (mission && this.find(mission)) this.start(mission, step);
+    const m = mission ? this.find(mission) : undefined;
+    if (m) this.start(m.id, m.checkpoints ? Math.max(0, ...m.checkpoints.filter((c) => c <= step)) : step);
   }
 
   stop() {
@@ -178,7 +202,7 @@ export class MissionRunner {
     const done = () => {
       if (token === this.token) this.advance();
     };
-    this.busy = step.t !== 'goTo' && step.t !== 'wait';
+    this.busy = step.t !== 'goTo' && !(step.t === 'wait' && step.free);
     switch (step.t) {
       case 'goTo':
         this.host.goal({ key: step.goal, place: step.place });
@@ -212,6 +236,25 @@ export class MissionRunner {
         break;
       case 'look':
         this.host.look(step.place, step.hold, done);
+        break;
+      case 'focus':
+        this.host.focus(step, step.ms ?? 900, done);
+        break;
+      case 'follow':
+        this.host.follow(done);
+        break;
+      case 'npc':
+        this.host.npc(step, done);
+        break;
+      case 'call':
+        this.host.call(step.who, step.key, done);
+        break;
+      case 'sound':
+        this.host.sound(step.name);
+        this.advance();
+        break;
+      case 'flashVan':
+        this.host.flashVan(done);
         break;
       case 'effect':
         applyEffect(this.state, step.effect, this.host);

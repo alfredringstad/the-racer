@@ -5,7 +5,7 @@ import { wrapText } from '../wrap';
 import type { PaperIssue } from '../text';
 import type { Modal } from './modal';
 
-const DEPTH = 115;
+const DEPTH = 123; // above the letterbox bars (119) and cards (120)
 export const PAPER_NAME = 'NORRKÖPINGSPOSTEN';
 
 /** The day's paper as a full-screen overlay: masthead, date, headlines with a short text each. */
@@ -48,6 +48,10 @@ export class Newspaper {
     let leaving = false;
     return {
       move: () => {},
+      dispose: () => {
+        scene.tweens.killTweensOf(objs);
+        for (const o of objs) o.destroy();
+      },
       confirm: () => {
         if (leaving) return;
         leaving = true;

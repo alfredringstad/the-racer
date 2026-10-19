@@ -7,12 +7,13 @@ import type { Modal } from './modal';
 
 const DEPTH = 120;
 const BAR_H = 26;
-const FADE_COLOUR: [number, number, number] = [0x2b, 0x2a, 0x3a];
 
 /** Letterbox bars, fades, full-screen text cards and scripted camera looks. None of them touch the game world. */
 export class Cinematics {
   private top: Phaser.GameObjects.Image;
   private bottom: Phaser.GameObjects.Image;
+  /** Full-screen black that fades in and out. A camera fade would also cover the cards and dialogue, which sit above this. */
+  private veil: Phaser.GameObjects.Image;
 
   constructor(
     private scene: Phaser.Scene,
@@ -21,6 +22,7 @@ export class Cinematics {
   ) {
     const { width, height } = scene.scale;
     this.top = scene.add.image(0, -BAR_H, 'px').setOrigin(0).setDisplaySize(width, BAR_H).setTint(PALETTE.ink).setScrollFactor(0).setDepth(DEPTH - 1);
+    this.veil = scene.add.image(0, 0, 'px').setOrigin(0).setDisplaySize(width, height).setTint(PALETTE.ink).setScrollFactor(0).setDepth(DEPTH - 2).setAlpha(0);
     this.bottom = scene.add.image(0, height, 'px').setOrigin(0).setDisplaySize(width, BAR_H).setTint(PALETTE.ink).setScrollFactor(0).setDepth(DEPTH - 1);
   }
 
@@ -31,28 +33,41 @@ export class Cinematics {
   }
 
   fade(dir: 'out' | 'in', ms: number, done: () => void) {
-    const cam = this.scene.cameras.main;
-    cam.once(dir === 'out' ? Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE : Phaser.Cameras.Scene2D.Events.FADE_IN_COMPLETE, () => done());
-    if (dir === 'out') cam.fadeOut(ms, ...FADE_COLOUR);
-    else cam.fadeIn(ms, ...FADE_COLOUR);
+    const alpha = dir === 'out' ? 1 : 0;
+    this.scene.tweens.killTweensOf(this.veil);
+    if (ms <= 1) {
+      this.veil.setAlpha(alpha);
+      return done();
+    }
+    this.scene.tweens.add({ targets: this.veil, alpha, duration: ms, onComplete: () => done() });
   }
 
   /** Pans the camera to a spot, holds, and comes back to the player. */
   look(at: { x: number; y: number }, holdSeconds: number, done: () => void) {
+    this.focus(at, 900, () => this.scene.time.delayedCall(holdSeconds * 1000, () => this.refollow(done)));
+  }
+
+  /** Detaches the camera from the player and moves it to a spot (at once when `ms` is 0). */
+  focus(at: { x: number; y: number }, ms: number, done: () => void) {
     const cam = this.scene.cameras.main;
-    const PAN_DONE = Phaser.Cameras.Scene2D.Events.PAN_COMPLETE;
     cam.stopFollow();
-    cam.once(PAN_DONE, () => {
-      this.scene.time.delayedCall(holdSeconds * 1000, () => {
-        const me = this.follow.target;
-        cam.once(PAN_DONE, () => {
-          cam.startFollow(me, true, this.follow.lerp, this.follow.lerp);
-          done();
-        });
-        cam.pan(me.x, me.y, 700, Phaser.Math.Easing.Sine.InOut, true);
-      });
+    if (ms <= 0) {
+      cam.centerOn(at.x, at.y);
+      return done();
+    }
+    cam.once(Phaser.Cameras.Scene2D.Events.PAN_COMPLETE, () => done());
+    cam.pan(at.x, at.y, ms, Phaser.Math.Easing.Sine.InOut, true);
+  }
+
+  /** Pans back to the player's vehicle and hands the camera back to it. */
+  refollow(done: () => void) {
+    const cam = this.scene.cameras.main;
+    const me = this.follow.target;
+    cam.once(Phaser.Cameras.Scene2D.Events.PAN_COMPLETE, () => {
+      cam.startFollow(me, true, this.follow.lerp, this.follow.lerp);
+      done();
     });
-    cam.pan(at.x, at.y, 900, Phaser.Math.Easing.Sine.InOut, true);
+    cam.pan(me.x, me.y, 700, Phaser.Math.Easing.Sine.InOut, true);
   }
 
   /** Black screen with centred text; any confirm key leaves it. The returned modal takes that key. */
@@ -68,6 +83,11 @@ export class Cinematics {
     this.scene.time.delayedCall(700, () => (ready = true));
     return {
       move: () => {},
+      dispose: () => {
+        this.scene.tweens.killTweensOf([back, label]);
+        back.destroy();
+        label.destroy();
+      },
       confirm: () => {
         if (!ready || leaving) return;
         leaving = true;

@@ -43,7 +43,7 @@ import {
 import { FONT, GLYPHS, fontSafe } from '../src/game/font';
 import { CAR_MODELS, type CarModel } from '../src/game/npc-cars';
 import { SHOPS, shopTileId, type ShopDef, type ShopIcon } from '../src/game/shops';
-import { drawCyclists, drawDogs, drawKids, drawPeople } from './lib/people';
+import { drawCyclists, drawDogs, drawKids, drawPeople, drawStoryPeople } from './lib/people';
 import { SIGN_FOOT_ROW, SIGN_FRAME_COUNT, SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame } from '../src/game/signs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1576,6 +1576,7 @@ const outputs: Array<[string, () => Img]> = [
   ['public/assets/sprites/tram-cab.png', () => drawTramSection(true)],
   ['public/assets/sprites/tram-mid.png', () => drawTramSection(false)],
   ['public/assets/sprites/people.png', drawPeople],
+  ['public/assets/sprites/story-people.png', drawStoryPeople],
   ['public/assets/sprites/kids.png', drawKids],
   ['public/assets/sprites/dogs.png', drawDogs],
   ['public/assets/sprites/cyclists.png', drawCyclists],

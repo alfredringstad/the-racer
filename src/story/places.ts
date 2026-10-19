@@ -22,7 +22,10 @@ export const PLACES: readonly Place[] = [
   p('gamla-torget', 'GAMLA TORGET', 58.588379, 16.185907),
   p('industrilandskapet', 'INDUSTRILANDSKAPET', 58.587857, 16.181171), // Kvarngatan at Holmentorget
   p('kristinaplatsen', 'KRISTINAPLATSEN', 58.584103, 16.190271),
-  // Chapter 1 and later places are added here as their chapters are built (Kaktusplanteringen, Herrebrogatan, ...).
+  // Chapter 1: the opening in Karl Johans park. The planting bed is OSM way 93314170; the van stands on the gravel path to its east.
+  p('kaktusplanteringen', 'KAKTUSPLANTERINGEN', 58.594201, 16.184606),
+  p('kaktus-van', 'BUDBILEN', 58.594205, 16.184742),
+  // Later places are added here as their chapters are built (Kaktusplanteringen, Herrebrogatan, ...).
 ];
 
 export function placeById(id: string): Place | undefined {

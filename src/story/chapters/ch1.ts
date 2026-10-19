@@ -1,0 +1,42 @@
+import type { Mission } from '../missions';
+
+/**
+ * Chapter 1, Vardagen (Friday). So far only the opening: Micke wakes face down in the Kaktusplanteringen with a bump on his head and a
+ * ringing in his ears, reads the paper, takes a call from Stefan, and finds the van. Deliveries, the door, Broadway and the flat come next.
+ */
+export const CH1: Mission[] = [
+  {
+    id: 'ch1.wake',
+    chapter: 1,
+    start: { place: 'kaktus-van', heading: 35 },
+    checkpoints: [0, 21], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    steps: [
+      // Black screen, chapter title, then the world fades in on a man lying in the flower bed.
+      { t: 'fade', dir: 'out', ms: 1 },
+      { t: 'card', key: 'ch1.title' },
+      { t: 'npc', id: 'MICKE', place: 'kaktusplanteringen', pose: 'prone' },
+      { t: 'focus', place: 'kaktusplanteringen', ms: 0 },
+      { t: 'bars', on: true },
+      { t: 'sound', name: 'buzz' },
+      { t: 'fade', dir: 'in', ms: 2400 },
+      { t: 'wait', seconds: 1.2 },
+      { t: 'say', key: 'ch1.ouch' },
+      { t: 'npc', id: 'MICKE', pose: 'stand' },
+      { t: 'wait', seconds: 0.4 },
+      // The paper on the ground, then the call on a phone he does not recognise.
+      { t: 'paper', key: 'ch1.paper' },
+      { t: 'call', who: 'STEFAN', key: 'ch1.call' },
+      { t: 'say', key: 'ch1.phone' },
+      { t: 'effect', effect: { flags: ['clue.buzz', 'clue.number'] } },
+      { t: 'focus', place: 'kaktus-van', ms: 900 },
+      { t: 'flashVan' },
+      { t: 'say', key: 'ch1.van' },
+      { t: 'npc', id: 'MICKE', remove: true },
+      { t: 'follow' },
+      { t: 'bars', on: false },
+      // Placeholder until the deliveries exist.
+      { t: 'goTo', place: 'radhuset', goal: 'ch1.first' },
+      { t: 'effect', effect: { flags: ['ch1.opening.done'] } },
+    ],
+  },
+];
