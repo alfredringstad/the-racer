@@ -103,7 +103,7 @@ export const PAPERS: Record<string, PaperIssue> = {
       },
       {
         title: 'Han vill ta Norrköping till nya höjder',
-        body: 'Entreprenören och tusenkonstnären Eric har köpt budfirman och sägs ha blivit förälskad i staden. Han lovar en ny framtid för Norrköping.',
+        body: 'Entreprenören och teknikfantasten Eric investerar i Norrköping och har stora visioner för staden. Läs mer om hans drömmar på sida 3.',
       },
     ],
     left: [
