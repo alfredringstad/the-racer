@@ -19,6 +19,7 @@ export class BootScene extends Phaser.Scene {
     this.load.image(FONT.key, FONT.path);
     this.load.image('story-paper', 'assets/sprites/story-paper.png');
     this.load.image('story-gullolle', 'assets/sprites/story-gullolle.png');
+    this.load.spritesheet('story-icons', 'assets/sprites/story-icons.png', { frameWidth: 16, frameHeight: 16 });
     this.load.image('story-gullolle', 'assets/sprites/story-gullolle.png');
     this.load.image(BED.key, `assets/sprites/${BED.key}.png`);
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');

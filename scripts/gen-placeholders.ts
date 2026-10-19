@@ -1267,6 +1267,62 @@ function drawGullOlle(): Img {
   return img;
 }
 
+/** Small black-and-white-and-a-little-colour icons for the newspaper's notices, 16 × 16 each, in a row (see Newspaper's `icon`). */
+const STORY_ICON_COUNT = 9;
+function drawStoryIcons(): Img {
+  const img = new Img(16 * STORY_ICON_COUNT, 16);
+  const disc = (x0: number, cx: number, cy: number, r: number, fill: number, edge: number) => {
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        const d = Math.hypot(x - cx, y - cy);
+        if (d <= r) img.set(x0 + x, y, d > r - 1 ? edge : fill);
+      }
+  };
+  const line = (x0: number, ax: number, ay: number, bx: number, by: number, c: number) => {
+    const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay), 1);
+    for (let i = 0; i <= n; i++) img.set(x0 + Math.round(ax + ((bx - ax) * i) / n), Math.round(ay + ((by - ay) * i) / n), c);
+  };
+  // 0 football
+  disc(0, 7.5, 7.5, 6.5, P.uiText, P.ink);
+  img.rect(6, 6, 3, 3, P.ink);
+  for (const [x, y] of [[7, 2], [2, 6], [12, 6], [4, 11], [10, 11]]) img.set(x, y, P.ink);
+  // 1 tram
+  img.pattern(16, 3, ['.kkkkkkkkkkkkkk.', 'kggggggggggggggk', 'kgbbgbbgbbgbbggk', 'kgbbgbbgbbgbbggk', 'kggggggggggggggk', 'kkkkkkkkkkkkkkkk', '.kk..........kk.'], { k: P.ink, g: P.tramYellow, b: P.carGlass });
+  line(16, 6, 2, 9, 0, P.ink);
+  // 2 bicycle
+  disc(32, 3.5, 11.5, 3.5, P.uiText, P.ink);
+  disc(32, 12.5, 11.5, 3.5, P.uiText, P.ink);
+  line(32, 3, 11, 7, 6, P.ink);
+  line(32, 7, 6, 12, 11, P.ink);
+  line(32, 7, 6, 11, 6, P.ink);
+  line(32, 3, 11, 8, 11, P.ink);
+  line(32, 8, 11, 7, 6, P.ink);
+  line(32, 11, 6, 12, 11, P.ink);
+  line(32, 10, 4, 12, 4, P.ink);
+  line(32, 6, 4, 8, 4, P.ink);
+  // 3 bottle (pant)
+  img.pattern(48, 1, ['.......kk.......', '.......ks.......', '.......ks.......', '......kkkk......', '.....kgggsk.....', '.....kgggsk.....', '.....kuuuuk.....', '.....kurruk.....', '.....kuuuuk.....', '.....kgggsk.....', '.....kgggsk.....', '.....kgggsk.....', '.....kkkkkk.....'], { k: P.ink, g: P.awningGreen, s: P.cactusLime, u: P.uiText, r: P.awningRed });
+  // 4 star (Kulturnatten)
+  for (let a = 0; a < 8; a++) line(64, 7.5, 7.5, 7.5 + Math.cos((a * Math.PI) / 4) * (a % 2 ? 4 : 7), 7.5 + Math.sin((a * Math.PI) / 4) * (a % 2 ? 4 : 7), a % 2 ? P.awningRed : P.gold);
+  disc(64, 7.5, 7.5, 2.2, P.gold, P.ink);
+  // 5 plate with fork and knife (school lunch)
+  disc(80, 8, 8, 4.5, P.uiText, P.ink);
+  disc(80, 8, 8, 2.2, P.stone, P.stone);
+  line(80, 1, 3, 1, 13, P.ink);
+  line(80, 0, 3, 0, 6, P.ink);
+  line(80, 2, 3, 2, 6, P.ink);
+  line(80, 14, 3, 14, 13, P.ink);
+  line(80, 15, 3, 15, 8, P.ink);
+  // 6 sun
+  for (let a = 0; a < 8; a++) line(96, 7.5 + Math.cos((a * Math.PI) / 4) * 5, 7.5 + Math.sin((a * Math.PI) / 4) * 5, 7.5 + Math.cos((a * Math.PI) / 4) * 7.5, 7.5 + Math.sin((a * Math.PI) / 4) * 7.5, P.gold);
+  disc(96, 7.5, 7.5, 4, P.gold, P.tramYellowDark);
+  // 7 traffic cone (roadworks)
+  img.pattern(112, 1, ['.......kk.......', '......kook......', '......kooK......', '.....kowwok.....', '.....kowwok.....', '....kooooook....', '....kowwwwok....', '...kooooooook...', '..kkkkkkkkkkkk..', '..kssssssssssk..', '..kkkkkkkkkkkk..'], { k: P.ink, o: P.awningRed, w: P.uiText, K: P.ink, s: P.stoneDark });
+  // 8 megaphone for the small ads
+  img.pattern(128, 3, ['..........kk....', '........kkgk...', '....kkkkgggk...', '..kkggggggggk..', '.kggggggggggk..', '.kgggkkkkkgggk.', '..kkkk...kkkk..'].map((r) => r.padEnd(16, '.')), { k: P.ink, g: P.gold });
+  return img;
+}
+
 function drawBike(): Img {
   const img = new Img(16, 16);
   img.pattern(0, 0, [
@@ -1649,6 +1705,7 @@ const outputs: Array<[string, () => Img]> = [
   ['public/assets/sprites/cacti.png', drawCacti],
   ['public/assets/sprites/story-paper.png', drawStoryPaper],
   ['public/assets/sprites/story-gullolle.png', drawGullOlle],
+  ['public/assets/sprites/story-icons.png', drawStoryIcons],
   ['public/assets/sprites/kaktusbed.png', drawKaktusBed],
   ['public/assets/sprites/kids.png', drawKids],
   ['public/assets/sprites/dogs.png', drawDogs],

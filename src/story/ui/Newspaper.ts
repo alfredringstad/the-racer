@@ -12,8 +12,8 @@ export const PAPER_NAME = 'NORRKÖPINGSPOSTEN';
 // small notices on each side.
 const SHEET = { x: 6, y: 6, w: 372, h: 276 };
 const LEFT = { x: 14, w: 70 };
-const MAIN = { x: 92, w: 204 };
-const RIGHT = { x: 304, w: 66 };
+const MAIN = { x: 92, w: 198 };
+const RIGHT = { x: 300, w: 72 };
 const BODY_TOP = 50;
 const PICTURE_SCALE = 2;
 
@@ -56,40 +56,110 @@ export class Newspaper {
     }
     box(LEFT.x, 45, SHEET.w - 16, 1, PALETTE.ink);
 
-    // The notices in the side columns, each a title over a short text, with a thin rule between.
-    const notices = (col: { x: number; w: number }, list: Notice[] | undefined) => {
+    const BOTTOM = SHEET.y + SHEET.h - 10;
+    const LINE = FONT.cellHeight + 1;
+    /** Height of a wrapped paragraph at scale 1, without drawing it. */
+    const heightOf = (w: number, s: string) => wrapText(fontSafe(s), Math.floor(w / FONT.cellWidth)).length * LINE - 1;
+    /** A title in cream on dark strips, one per line (each strip 2 px taller than the letters, 1 px of strip either side of them). */
+    const label = (x: number, y: number, w: number, s: string) => {
+      let top = y;
+      for (const line of wrapText(fontSafe(s), Math.floor((w - 2) / FONT.cellWidth))) {
+        box(x, top, line.length * FONT.cellWidth + 1, 9, PALETTE.ink);
+        text(x + 1, top, line, 1, PALETTE.uiText);
+        top += 10;
+      }
+      return top - 1;
+    };
+    /** A notice: a little picture and a bold title on one line, the text under it. Returns the y below it. */
+    const notice = (x: number, y: number, w: number, n: Notice) => {
+      const boxed = !!n.boxed;
+      const inset = boxed ? 3 : 0;
+      let top = y + inset;
+      if (n.icon !== undefined) {
+        add(scene.add.image(x + inset, top, 'story-icons', n.icon).setOrigin(0).setScrollFactor(0).setDepth(DEPTH + 2));
+        label(x + inset + 19, top + 4, w - inset * 2 - 19, n.title);
+        top += 18;
+      } else top = label(x + inset, top, w - inset * 2, n.title) + 3;
+      const end = paragraph(x + inset, top, w - inset * 2, n.body, 1, PALETTE.woodDark);
+      if (boxed) {
+        const h = end + inset - y;
+        for (const [bx, by, bw, bh] of [[x, y, w, 1], [x, y + h - 1, w, 1], [x, y, 1, h], [x + w - 1, y, 1, h]]) box(bx, by, bw, bh, PALETTE.ink);
+        return y + h;
+      }
+      return end;
+    };
+    /** Whether a notice's height is known before drawing it, to pin it to the foot of its column. */
+    const noticeHeight = (w: number, n: Notice) => (n.boxed ? 3 : 0) + (n.icon !== undefined ? 18 : 12) + heightOf(w - (n.boxed ? 6 : 0), n.body) + (n.boxed ? 3 : 0);
+
+    // The side columns: notices one under the other with a thin rule between, the last one in a frame or pinned to the foot.
+    const column = (col: { x: number; w: number }, list: Notice[] | undefined, pinLast: boolean) => {
+      const items = list ?? [];
       let y = BODY_TOP;
-      for (const n of list ?? []) {
-        y = paragraph(col.x, y, col.w, n.title, 1, PALETTE.ink) + 1;
-        y = paragraph(col.x, y, col.w, n.body, 1, PALETTE.woodDark) + 3;
+      items.forEach((n, i) => {
+        if (pinLast && i === items.length - 1) {
+          notice(col.x, BOTTOM - noticeHeight(col.w, n), col.w, n);
+          return;
+        }
+        y = notice(col.x, y, col.w, n) + 4;
         box(col.x, y, col.w, 1, PALETTE.stone);
         y += 5;
-      }
+      });
+      return y;
     };
-    notices(LEFT, issue.left);
-    notices(RIGHT, issue.right);
-    box(LEFT.x + LEFT.w + 3, BODY_TOP, 1, SHEET.y + SHEET.h - 12 - BODY_TOP, PALETTE.stone);
-    box(RIGHT.x - 5, BODY_TOP, 1, SHEET.y + SHEET.h - 12 - BODY_TOP, PALETTE.stone);
+    const leftEnd = column(LEFT, issue.left, false);
+    column(RIGHT, issue.right, true);
+    box(LEFT.x + LEFT.w + 3, BODY_TOP, 1, BOTTOM - BODY_TOP, PALETTE.stone);
+    box(RIGHT.x - 5, BODY_TOP, 1, BOTTOM - BODY_TOP, PALETTE.stone);
 
-    // The headlines in the middle: the first with its picture to the left of the text, the others below.
+    // A small crossword pinned to the foot of the left column, if there is room for it.
+    if (issue.crossword) {
+      const cell = 9;
+      const size = cell * 5 + 1;
+      const top = BOTTOM - size;
+      if (top > leftEnd + 10) {
+        label(LEFT.x, top - 12, LEFT.w, 'Kryssa!');
+        const blocked = new Set([1, 8, 12, 16, 23]);
+        box(LEFT.x, top, size, size, PALETTE.ink);
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) if (!blocked.has(r * 5 + c)) box(LEFT.x + 1 + c * cell, top + 1 + r * cell, cell - 1, cell - 1, PALETTE.uiText);
+        for (const [n, r, c] of [[1, 0, 0], [2, 0, 2], [3, 1, 1], [4, 2, 0], [5, 3, 2]]) text(LEFT.x + 2 + c * cell, top + 2 + r * cell, String(n), 1, PALETTE.woodDark);
+      }
+    }
+
+    // The middle: the first headline big, with its picture on the left and the text beside it; the next headline, in bold, under that
+    // text; then two notices along the foot.
     let y = BODY_TOP;
-    issue.headlines.forEach((h, i) => {
-      y = paragraph(MAIN.x, y, MAIN.w, h.title, 2, PALETTE.ink) + 4;
-      if (h.picture && scene.textures.exists(h.picture)) {
-        const pic = add(scene.add.image(MAIN.x, y, h.picture).setOrigin(0).setScale(PICTURE_SCALE).setScrollFactor(0).setDepth(DEPTH + 2));
-        const picW = pic.displayWidth;
-        const textBottom = paragraph(MAIN.x + picW + 8, y, MAIN.w - picW - 8, h.body, 1, PALETTE.woodDark);
-        let below = y + pic.displayHeight + 2;
-        if (h.caption) below = paragraph(MAIN.x, below, picW, h.caption, 1, PALETTE.woodDark);
-        y = Math.max(textBottom, below) + 9;
-      } else {
-        y = paragraph(MAIN.x, y, MAIN.w, h.body, 1, PALETTE.woodDark) + 9;
+    const [first, ...others] = issue.headlines;
+    let blockEnd = y;
+    if (first) {
+      y = paragraph(MAIN.x, y, MAIN.w, first.title, 2, PALETTE.ink) + 4;
+      let pictureBottom = y;
+      let textX = MAIN.x;
+      let textW = MAIN.w;
+      if (first.picture && scene.textures.exists(first.picture)) {
+        const pic = add(scene.add.image(MAIN.x, y, first.picture).setOrigin(0).setScale(PICTURE_SCALE).setScrollFactor(0).setDepth(DEPTH + 2));
+        pictureBottom = y + pic.displayHeight + 2;
+        if (first.caption) pictureBottom = paragraph(MAIN.x, pictureBottom, pic.displayWidth, first.caption, 1, PALETTE.woodDark);
+        textX = MAIN.x + pic.displayWidth + 8;
+        textW = MAIN.w - pic.displayWidth - 8;
       }
-      if (i < issue.headlines.length - 1) {
-        box(MAIN.x, y - 5, MAIN.w, 1, PALETTE.stone);
-        y += 2;
+      let ty = paragraph(textX, y, textW, first.body, 1, PALETTE.woodDark) + 6;
+      for (const h of others) {
+        ty = label(textX, ty, textW, h.title) + 3;
+        ty = paragraph(textX, ty, textW, h.body, 1, PALETTE.woodDark) + 6;
       }
-    });
+      blockEnd = Math.max(ty, pictureBottom);
+    }
+    const bottom = issue.bottom ?? [];
+    if (bottom.length) {
+      const gap = 8;
+      const w = Math.floor((MAIN.w - gap * (bottom.length - 1)) / bottom.length);
+      const top = Math.max(blockEnd, BODY_TOP) + 2;
+      box(MAIN.x, top, MAIN.w, 1, PALETTE.ink);
+      bottom.forEach((n, i) => {
+        notice(MAIN.x + i * (w + gap), top + 5, w, n);
+        if (i < bottom.length - 1) box(MAIN.x + (i + 1) * (w + gap) - gap / 2, top + 5, 1, BOTTOM - top - 5, PALETTE.stone);
+      });
+    }
 
     const hint = text(SHEET.x + SHEET.w - 8 - 5 * FONT.cellWidth, SHEET.y + SHEET.h - 10, 'ENTER', 1, PALETTE.woodDark);
     scene.tweens.add({ targets: hint, alpha: 0.3, duration: 500, yoyo: true, repeat: -1 });

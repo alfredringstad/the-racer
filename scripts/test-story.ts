@@ -195,7 +195,7 @@ function fakeHost() {
     ...Object.values(DIALOGUE).flat().map((l) => l.text),
     ...Object.values(GOALS), ...Object.values(CARDS),
     ...Object.values(CHOICES).flatMap((c) => [c.prompt, ...c.options.map((o) => o.text)]),
-    ...Object.values(PAPERS).flatMap((p) => [p.date, p.weather ?? '', ...p.headlines.flatMap((h) => [h.title, h.body, h.caption ?? '']), ...[...(p.left ?? []), ...(p.right ?? [])].flatMap((n) => [n.title, n.body])]),
+    ...Object.values(PAPERS).flatMap((p) => [p.date, p.weather ?? '', ...p.headlines.flatMap((h) => [h.title, h.body, h.caption ?? '']), ...[...(p.left ?? []), ...(p.right ?? []), ...(p.bottom ?? [])].flatMap((n) => [n.title, n.body])]),
   ];
   const missing = new Set<string>();
   for (const t of texts) for (const c of t.toUpperCase().normalize('NFC')) if (c !== '\n' && !FONT.chars.includes(c)) missing.add(c);
