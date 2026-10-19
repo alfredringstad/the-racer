@@ -199,6 +199,7 @@ function fakeHost() {
   ];
   const missing = new Set<string>();
   for (const t of texts) for (const c of t.toUpperCase().normalize('NFC')) if (c !== '\n' && !FONT.chars.includes(c)) missing.add(c);
+  check('the nickname Profeten is not in the text yet', !texts.some((t) => /profet/i.test(t)), 'it is introduced when he is revealed as the antagonist');
   check('text uses only characters the font has', missing.size === 0, [...missing].join(' '));
 }
 

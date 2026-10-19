@@ -1216,13 +1216,14 @@ function drawStoryPaper(): Img {
 }
 
 /**
- * The newspaper's picture of the missing statue: Gull-Olle, the gilded man from the roof of the Rådhuset, on his plinth in a framed
- * halftone photo, with a red question mark over his head (he is gone). 32 × 42 px, drawn at 2× in the paper.
+ * The newspaper's picture of the missing statue: Gull-Olle, the gilded king with a crown, beard, sceptre and orb who sits on his
+ * high-backed throne on a granite plinth on top of the Rådhuset, in a framed photo against the sky, with a red question mark over
+ * his head (he is gone). 32 × 42 px, drawn at 2× in the paper.
  */
 function drawGullOlle(): Img {
   const img = new Img(32, 42);
   for (let y = 0; y < 42; y++)
-    for (let x = 0; x < 32; x++) img.set(x, y, (x % 3 === 0 && y % 2 === 0) || (x % 3 === 1 && y % 2 === 1) ? P.stone : P.uiText);
+    for (let x = 0; x < 32; x++) img.set(x, y, (x + y * 2) % 7 === 0 ? P.slateLight : P.slate); // a grey-blue sky, lightly halftoned
   for (let i = 0; i < 32; i++) for (const y of [0, 41]) img.set(i, y, P.ink);
   for (let i = 0; i < 42; i++) for (const x of [0, 31]) img.set(x, i, P.ink);
   img.pattern(3, 3, [
@@ -1239,29 +1240,29 @@ function drawGullOlle(): Img {
     '.............rr...........',
     '.............rr...........',
     '..........................',
-    '..........kkkkkk..........',
-    '.........kllgggdk.........',
-    '.........kgkggkgk.........',
-    '.........kgggggdk.........',
-    '..........kdddgk..........',
-    '...........kddk...........',
-    '.......kkkkkkkkkkkk.......',
-    '......kllgggggggggdk......',
-    '.....kklgggggggggggdkk....',
-    '.....kgkgggggggggggdkgk...',
-    '.....kgkgggggggggggdkgk...',
-    '.....kgkgggggggggggdkgk...',
-    '.....kdkgggggggggggdkdk...',
-    '......kkgggggggggggdkk....',
-    '.......kgggggggddggdk.....',
-    '.......kgggg....gggdk.....',
-    '.......kgggk....kgggk.....',
-    '.......kkkkk....kkkkk.....',
-    '....kkkkkkkkkkkkkkkkkkk...',
-    '....ksssssssssssssssssSk..',
-    '....ksssssssssssssssssSk..',
-    '....kSSSSSSSSSSSSSSSSSSk..',
-    '....kkkkkkkkkkkkkkkkkkkk..',
+    '............g.g.g.........',
+    '...........kgggggk........',
+    '...........kllgggk........',
+    '.....kkkkkkkgkgkgk........',
+    '.....klgdkkkgggggk........',
+    '.....klgdkgkddgddk........',
+    '.....klgdkdkddddddk.......',
+    '.....klgdkdkllggggdkk.....',
+    '.....klgdkdgggggggdkgk....',
+    '.....klgdkdgggggggdgkggk..',
+    '.....klgdkdgggldggdgkgk...',
+    '.....klgdkdgggggdgdk......',
+    '.....klgdkdkgggggggdk.....',
+    '.....klgdkdkggggggggdk....',
+    '.....klgdkdkgggggggggdk...',
+    '.....klgdkdkggggggggggk...',
+    '.....klgdkkkdgggggggkdkk..',
+    '....kkkkkkkkkkkkkkkkkk....',
+    '..kssssssssssssssssssssk..',
+    '...kSSSSSSSSSSSSSSSSSSk...',
+    '...kSSSSsSSSSSSSSSsSSSk...',
+    '...kSSSSsSSSSSSSSSsSSSk...',
+    '...kkkkkkkkkkkkkkkkkkkk...',
   ], { k: P.ink, g: P.gold, l: P.lamp, d: P.tramYellowDark, s: P.stone, S: P.stoneDark, r: P.awningRed });
   return img;
 }

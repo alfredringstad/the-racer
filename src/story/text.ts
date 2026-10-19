@@ -103,7 +103,7 @@ export const PAPERS: Record<string, PaperIssue> = {
       },
       {
         title: 'Han vill ta Norrköping till nya höjder',
-        body: 'Teknikvisionären Eric, kallad Profeten av dem som känner honom, har köpt budfirman och sägs ha blivit förälskad i staden. Han lovar en ny framtid.',
+        body: 'Entreprenören och tusenkonstnären Eric har köpt budfirman och sägs ha blivit förälskad i staden. Han lovar en ny framtid för Norrköping.',
       },
     ],
     left: [
