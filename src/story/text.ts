@@ -25,10 +25,22 @@ export interface Choice {
   options: { text: string }[];
 }
 
+/** A short item in a side column of the paper. */
+export interface Notice {
+  title: string;
+  body: string;
+}
+
 export interface PaperIssue {
   /** Masthead date line. */
   date: string;
-  headlines: { title: string; body: string }[];
+  /** Shown on the right of the date line. */
+  weather?: string;
+  /** The first headline may carry a picture (a texture key) with a caption. */
+  headlines: { title: string; body: string; picture?: string; caption?: string }[];
+  /** Small notices in the columns on each side of the front page. */
+  left?: Notice[];
+  right?: Notice[];
 }
 
 export const DIALOGUE: Record<string, DialogueLine[]> = {
@@ -81,9 +93,28 @@ export const CARDS: Record<string, string> = {
 export const PAPERS: Record<string, PaperIssue> = {
   'ch1.paper': {
     date: 'FREDAG',
+    weather: 'SOLIGT, 14 GRADER',
     headlines: [
-      { title: 'Gull-Olle spårlöst försvunnen', body: 'Polisen är förbryllad. Statyn lyftes från Rådhusets tak under natten.' },
-      { title: 'Han vill ta Norrköping till nya höjder', body: 'Teknikvisionären Eric har köpt budfirman och sägs ha blivit förälskad i staden.' },
+      {
+        title: 'Gull-Olle spårlöst försvunnen',
+        body: 'Polisen är förbryllad efter att statyn under natten lyftes från Rådhusets tak. Ingen har sett något och inga spår har hittats. Allmänheten uppmanas höra av sig.',
+        picture: 'story-gullolle',
+        caption: 'Gull-Olle saknas.',
+      },
+      {
+        title: 'Han vill ta Norrköping till nya höjder',
+        body: 'Teknikvisionären Eric, kallad Profeten av dem som känner honom, har köpt budfirman och sägs ha blivit förälskad i staden. Han lovar en ny framtid.',
+      },
+    ],
+    left: [
+      { title: 'Parken', body: 'Hemmamatch på lördag. Biljetter finns kvar.' },
+      { title: 'Spårvagn', body: 'Mindre förseningar på linje 3 vid resecentrum.' },
+      { title: 'Hittat', body: 'Cykel hittad vid Strömmen. Ring polisen.' },
+    ],
+    right: [
+      { title: 'Pant', body: 'Returpunkten på Söder har öppet till kl 18.' },
+      { title: 'Kulturnatten', body: 'Programmet är klart. Hela staden bjuds in.' },
+      { title: 'Skolmat', body: 'Måndag: fiskgratäng. Tisdag: köttbullar.' },
     ],
   },
   'demo.paper': {

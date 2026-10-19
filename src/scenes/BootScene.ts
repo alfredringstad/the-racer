@@ -18,6 +18,8 @@ export class BootScene extends Phaser.Scene {
     for (const m of CAR_MODELS) if (m.sprite !== 'car') this.load.image(m.sprite, `assets/sprites/${m.sprite}.png`);
     this.load.image(FONT.key, FONT.path);
     this.load.image('story-paper', 'assets/sprites/story-paper.png');
+    this.load.image('story-gullolle', 'assets/sprites/story-gullolle.png');
+    this.load.image('story-gullolle', 'assets/sprites/story-gullolle.png');
     this.load.image(BED.key, `assets/sprites/${BED.key}.png`);
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');
     this.load.spritesheet('signs', 'assets/sprites/signs.png', { frameWidth: SIGN_W, frameHeight: SIGN_H });

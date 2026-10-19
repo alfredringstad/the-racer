@@ -383,6 +383,8 @@ export class StoryDirector implements StoryHost {
         this.dialogue.hide();
         this.npcs.clear();
         this.audio.stopRing();
+        this.scene.cameras.main.setZoom(1);
+        this.hideHud(false);
         this.runner.start(id, step);
       },
       flag: (f: string) => this.state.setFlag(f),
