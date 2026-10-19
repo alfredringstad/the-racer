@@ -43,7 +43,7 @@ export type Step = Guard &
     | { t: 'bars'; on: boolean }
     | { t: 'look'; place: string; hold: number }
     /** Moves the camera off the player to a place or a character (at once when `ms` is 0). */
-    | { t: 'focus'; place?: string; npc?: Character; ms?: number }
+    | { t: 'focus'; place?: string; npc?: Character; ms?: number; /** Zoom to this level while moving. */ zoom?: number }
     /** Hands the camera back to the player's vehicle. */
     | { t: 'follow' }
     /** The camera zooms to `to` (1 = normal) over `ms` (0 = at once). The HUD is hidden while zoomed in. */
@@ -91,7 +91,7 @@ export interface StoryHost {
   fade(dir: 'out' | 'in', ms: number, done: () => void): void;
   bars(on: boolean, done: () => void): void;
   look(place: string, hold: number, done: () => void): void;
-  focus(target: { place?: string; npc?: Character }, ms: number, done: () => void): void;
+  focus(target: { place?: string; npc?: Character; zoom?: number }, ms: number, done: () => void): void;
   follow(done: () => void): void;
   zoom(to: number, ms: number, done: () => void): void;
   crowd(level: 'quiet' | 'normal'): void;

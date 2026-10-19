@@ -233,10 +233,16 @@ export class StoryDirector implements StoryHost {
     if (at) this.cinema.look(at, hold, done);
     else done();
   }
-  focus(target: { place?: string; npc?: Character }, ms: number, done: () => void) {
+  focus(target: { place?: string; npc?: Character; zoom?: number }, ms: number, done: () => void) {
     const at = (target.npc && this.npcs.position(target.npc)) || (target.place && this.places.get(target.place));
-    if (at) this.cinema.focus(at, ms, done);
-    else done();
+    if (!at) return done();
+    // Moves and zooms together; done when both have finished.
+    let left = target.zoom !== undefined ? 2 : 1;
+    const part = () => {
+      if (--left === 0) done();
+    };
+    this.cinema.focus(at, ms, part);
+    if (target.zoom !== undefined) this.zoom(target.zoom, ms, part);
   }
   follow(done: () => void) {
     this.cinema.refollow(done);

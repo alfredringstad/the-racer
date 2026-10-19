@@ -9,38 +9,42 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 40], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 42], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
     steps: [
-      // Black screen, then the world fades in close up on a man lying in the flower bed. A dog is barking at him.
+      // Black screen, then the world fades in on a person walking a dog across the lawn. Micke is lying in the flower bed just out of frame.
       { t: 'fade', dir: 'out', ms: 1 },
       { t: 'crowd', level: 'quiet' },
       { t: 'npc', id: 'MICKE', place: 'kaktusplanteringen', pose: 'prone' },
-      { t: 'extra', id: 'owner', kind: 'adult', variant: 5, place: 'kaktus-agare', face: 'left' },
-      { t: 'extra', id: 'dog', kind: 'dog', variant: 0, place: 'kaktus-hund', face: 'left', leash: 'owner' },
+      { t: 'extra', id: 'owner', kind: 'adult', variant: 5, place: 'kaktus-agare-start', face: 'left' },
+      { t: 'extra', id: 'dog', kind: 'dog', variant: 0, place: 'kaktus-hund-start', face: 'left', leash: 'owner' },
       { t: 'prop', id: 'paper', place: 'kaktus-tidning' },
-      { t: 'focus', place: 'kaktusplanteringen', ms: 0 },
-      { t: 'zoom', to: 3, ms: 0 },
+      { t: 'focus', place: 'kaktus-kamera', ms: 0, zoom: 2 },
+      { t: 'walk', id: 'owner', to: 'kaktus-agare', ms: 5200, wait: false },
+      { t: 'walk', id: 'dog', to: 'kaktus-hund', ms: 5200, wait: false },
       { t: 'fade', dir: 'in', ms: 2600 },
-      { t: 'wait', seconds: 0.8 },
+      { t: 'wait', seconds: 2.6 },
+      // The dog has noticed the man in the flower bed and barks at him.
       { t: 'bark', id: 'dog', times: 2 },
       { t: 'wait', seconds: 1.0 },
       { t: 'say', key: 'ch1.owner1' },
       { t: 'bark', id: 'dog', times: 1 },
       { t: 'wait', seconds: 0.8 },
-      // The owner spots the man in the flower bed, wants nothing to do with him, and pulls the dog back.
+      // The owner sees what the dog is barking at, wants nothing to do with him, and pulls the dog back.
       { t: 'say', key: 'ch1.owner2' },
       { t: 'walk', id: 'dog', to: 'kaktus-agare', ms: 900, run: true },
       { t: 'wait', seconds: 0.2 },
-      // They hurry off, not wanting to deal with a man sleeping it off in a flower bed, as the camera pulls back.
+      // They hurry off while the camera moves in on the man in the bed. He stirs and gets up.
       { t: 'walk', id: 'owner', to: 'kaktus-bort', ms: 6500, run: true, wait: false },
       { t: 'walk', id: 'dog', to: 'kaktus-bort-hund', ms: 6500, run: true, wait: false },
-      { t: 'zoom', to: 1, ms: 2800 },
-      { t: 'bars', on: true },
+      { t: 'focus', npc: 'MICKE', ms: 1600, zoom: 3 },
+      { t: 'wait', seconds: 0.6 },
+      { t: 'npc', id: 'MICKE', pose: 'stand' },
       { t: 'sound', name: 'buzz' },
       { t: 'say', key: 'ch1.ouch' },
-      // He gets up, takes a few steps and trips over a newspaper on the lawn.
-      { t: 'npc', id: 'MICKE', pose: 'stand' },
-      { t: 'wait', seconds: 0.4 },
+      // The camera pulls back and the letterbox comes down as he goes for the paper.
+      { t: 'zoom', to: 1, ms: 2400 },
+      { t: 'bars', on: true },
+      // He takes a few steps and trips over a newspaper on the lawn.
       { t: 'walk', id: 'MICKE', to: 'kaktus-tidning', ms: 1800 },
       { t: 'npc', id: 'MICKE', pose: 'stumble' },
       { t: 'prop', id: 'paper', remove: true },

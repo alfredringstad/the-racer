@@ -26,6 +26,10 @@ export const PLACES: readonly Place[] = [
   // Micke lies on the north half of the bed (feet at this spot, body to the right); the paper lies on the lawn just north-east of it.
   p('kaktusplanteringen', 'KAKTUSPLANTERINGEN', 58.594189, 16.18454),
   p('kaktus-tidning', 'TIDNINGEN', 58.594238, 16.184568),
+  // Where the camera starts: on the lawn north-east of the bed, with the dog walker coming in from the east.
+  p('kaktus-kamera', 'PARKEN', 58.594273, 16.184745),
+  p('kaktus-agare-start', 'PARKEN', 58.594296, 16.184803),
+  p('kaktus-hund-start', 'PARKEN', 58.594283, 16.184765),
   // The owner stands NE of the bed with the dog a few metres off, nearer Micke. They leave across the park to the north-east.
   p('kaktus-agare', 'PARKEN', 58.594251, 16.184641),
   p('kaktus-hund', 'PARKEN', 58.594229, 16.184592),
