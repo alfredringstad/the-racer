@@ -135,7 +135,7 @@ export class CyclistTraffic {
   ) {
     for (const o of map.layers.find((l) => l.name === 'streets')?.objects ?? []) {
       if (o.type !== 'street' || !o.polyline || o.polyline.length < 2) continue;
-      if (NO_BIKES.has(prop<string>(o.properties, 'highway') ?? '')) continue;
+      if (NO_BIKES.has(prop<string>(o.properties, 'highway') ?? '') || prop<boolean>(o.properties, 'noBikes')) continue;
       // Bikes allowed both ways ("utom cykel") count as two-way for cyclists.
       const oneway = prop<boolean>(o.properties, 'bikeBothWays') ? 0 : (prop<number>(o.properties, 'oneway') ?? 0);
       this.streets.push({ pts: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })), half: (prop<number>(o.properties, 'widthPx') ?? 64) / 2, oneway, roundabout: !!prop<boolean>(o.properties, 'roundabout') });

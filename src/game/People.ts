@@ -7,9 +7,9 @@ import type { TramTraffic } from './Trams';
 import type { Surface } from './tiles';
 
 /** How many people are kept around the camera, and where they live. */
-const TARGET_COUNT = 40;
+const TARGET_COUNT = 30;
 /** At full night: fewer people out, about one waiting per tram stop. */
-const NIGHT_COUNT = 14;
+const NIGHT_COUNT = 10;
 const NIGHT_WAITERS_PER_STOP = 1;
 /** At night new arrivals turn up near street lamps (within this many px of one). */
 const NIGHT_LAMP_RADIUS = 24;
@@ -180,6 +180,8 @@ export class Crowd {
     if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return false;
     const s = this.track.surfaceAt(x, y);
     if (s === 'grass' && this.night > 0.5) return false; // parks are empty at night
+    // Cobbled carriageways (Drottninggatan and the like) are for trams and crossing, not strolling: people keep to the sidewalks.
+    if (s === 'cobble' && this.track.shapes.cobbleRoadAt(x, y)) return !!this.zebraAt(x, y);
     return WALKABLE.has(s) || !!this.zebraAt(x, y);
   }
 

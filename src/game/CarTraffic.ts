@@ -169,7 +169,7 @@ export class CarTraffic {
     for (const o of map.layers.find((l) => l.name === 'streets')?.objects ?? []) {
       if (o.type !== 'street' || !o.polyline || o.polyline.length < 2) continue;
       const highway = prop<string>(o.properties, 'highway') ?? '';
-      if (NO_CARS.has(highway)) continue;
+      if (NO_CARS.has(highway) || prop<boolean>(o.properties, 'noCars')) continue;
       this.streets.push({
         pts: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })),
         half: (prop<number>(o.properties, 'widthPx') ?? 64) / 2,

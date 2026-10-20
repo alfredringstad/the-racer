@@ -220,6 +220,15 @@ export class ShapeIndex {
     return best;
   }
 
+  /** Is the point on a cobbled carriageway (a street, not a square)? */
+  cobbleRoadAt(x: number, y: number): boolean {
+    for (const i of this.buckets.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
+      const s = this.segments[i];
+      if (s.kind === 'cobble' && segmentDist(s, x, y) <= s.half) return true;
+    }
+    return false;
+  }
+
   /** Kind of the oblique bridge deck at the point (asphalt/cobble road, lane or walkway), if the point is on one. */
   bridgeKindAt(x: number, y: number): string | undefined {
     if (this.islands.length && this.inIsland(x, y)) return undefined;

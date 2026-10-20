@@ -406,6 +406,19 @@ const isDrawnRoad = (highway: string | undefined, tags?: Record<string, string>)
 /** Tram/bus-only streets are highway=service but are real streets in the city centre. */
 const isTransitStreet = (w: OsmElement) =>
   w.tags?.highway === 'service' && (!!w.tags.embedded_rails || ['yes', 'designated'].includes(w.tags.bus ?? '') || w.tags.psv === 'designated');
+/** Streets cars may not use: closed to motor vehicles, or only for delivery/destination traffic, or a tram/bus street without an explicit opening for cars. */
+const carFree = (t: Record<string, string>) => {
+  const open = ['yes', 'permissive', 'designated'];
+  if (open.includes(t.motor_vehicle ?? '') || open.includes(t.motorcar ?? '')) return false;
+  if (['no', 'private', 'delivery', 'destination'].includes(t.motor_vehicle ?? '')) return true;
+  if (['no', 'private'].includes(t.motorcar ?? '') || ['no', 'private'].includes(t.vehicle ?? '') || ['no', 'private'].includes(t.access ?? '')) return true;
+  return t.highway === 'service' && (!!t.embedded_rails || t.bus === 'yes' || t.bus === 'designated' || t.psv === 'designated');
+};
+/** Streets cyclists may not ride: signed `bicycle=no`, closed to all vehicles, or a car-free tram/bus street not opened to bikes. */
+const bikeFree = (t: Record<string, string>) => {
+  if (['yes', 'designated', 'permissive'].includes(t.bicycle ?? '')) return false;
+  return t.bicycle === 'no' || ['no', 'private'].includes(t.vehicle ?? '') || ['no', 'private'].includes(t.access ?? '') || (carFree(t) && t.highway === 'service');
+};
 type TreePart = 'small' | 'TL' | 'TR' | 'BL' | 'BR' | 'tiny' | 'mid' | 'H0' | 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'H7' | 'H8';
 interface StreetShape {
   name: string;
@@ -419,6 +432,9 @@ interface StreetShape {
   bikeBothWays?: boolean;
   /** Part of a roundabout ring (everyone goes round it in the drawing direction). */
   roundabout?: boolean;
+  /** Closed to cars / to bikes (from the OSM access tags). */
+  noCars?: boolean;
+  noBikes?: boolean;
 }
 
 /** Direction of travel along an OSM way: roundabouts are one-way unless tagged otherwise. */
@@ -2374,6 +2390,8 @@ function buildMap(cache: Cache) {
       oneway,
       bikeBothWays: oneway !== 0 && w.tags!['oneway:bicycle'] === 'no',
       roundabout: w.tags!.junction === 'roundabout' || w.tags!.junction === 'circular',
+      noCars: carFree(w.tags!),
+      noBikes: bikeFree(w.tags!),
     });
   }
   for (const el of els) {
@@ -3052,6 +3070,8 @@ function toTiled(m: ReturnType<typeof buildMap>, cache: Cache) {
               ...(st.oneway ? [{ name: 'oneway', type: 'int', value: st.oneway }] : []),
               ...(st.bikeBothWays ? [{ name: 'bikeBothWays', type: 'bool', value: true }] : []),
               ...(st.roundabout ? [{ name: 'roundabout', type: 'bool', value: true }] : []),
+              ...(st.noCars ? [{ name: 'noCars', type: 'bool', value: true }] : []),
+              ...(st.noBikes ? [{ name: 'noBikes', type: 'bool', value: true }] : []),
             ],
           };
         }),
