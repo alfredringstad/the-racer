@@ -4,6 +4,7 @@ import { PALETTE } from './palette';
 import { CYCLIST_FRAMES, CYCLISTS } from './people-sheet';
 import type { CarTraffic } from './CarTraffic';
 import type { Crowd, CrowdHazard } from './People';
+import { RoutePlanner, type Step } from './RoutePlanner';
 import { prop, type TiledMap, type TrackMap } from './TrackMap';
 import type { TramTraffic } from './Trams';
 
@@ -95,6 +96,9 @@ interface Cyclist {
   shift: number;
   /** Sideways offset (px) from the centreline, to the right: the usual kerb line, or the middle of a bike lane beside the road. */
   lane: number;
+  /** The planned route and destination (see RoutePlanner). */
+  plan: Step[];
+  goal: number;
   down: number;
   bell: number;
   pedal: number;
@@ -109,8 +113,6 @@ export interface BikeLights {
   angle: number;
 }
 
-const key = (p: Pt) => `${Math.round(p.x)},${Math.round(p.y)}`;
-
 /**
  * NPC cyclists riding the street network on the right-hand side of the road. They turn onto
  * connecting streets at junctions, brake for the player, trams, other cyclists and people on
@@ -119,8 +121,9 @@ const key = (p: Pt) => `${Math.round(p.x)},${Math.round(p.y)}`;
 export class CyclistTraffic {
   readonly riders: Cyclist[] = [];
   private readonly streets: Street[] = [];
-  /** Other streets' vertices at the same point, keyed by street:vertex. */
-  private readonly links = new Map<string, Node[]>();
+  /** Routes for law-abiding riders, and for rebels (who ignore one-ways except on roundabouts). */
+  private readonly planner: RoutePlanner;
+  private readonly rebelPlanner: RoutePlanner;
   private seed = 7;
   private filled = false;
   /** Set by the scene: riders queue behind cars going their way. */
@@ -140,10 +143,8 @@ export class CyclistTraffic {
       const oneway = prop<boolean>(o.properties, 'bikeBothWays') ? 0 : (prop<number>(o.properties, 'oneway') ?? 0);
       this.streets.push({ pts: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })), half: (prop<number>(o.properties, 'widthPx') ?? 64) / 2, oneway, roundabout: !!prop<boolean>(o.properties, 'roundabout') });
     }
-    // Junctions: streets meeting at the same vertex (OSM ways share their junction nodes).
-    const at = new Map<string, Node[]>();
-    this.streets.forEach((st, s) => st.pts.forEach((p, i) => at.set(key(p), [...(at.get(key(p)) ?? []), { s, i }])));
-    for (const nodes of at.values()) if (nodes.length > 1) for (const n of nodes) this.links.set(`${n.s}:${n.i}`, nodes.filter((m) => m.s !== n.s));
+    this.planner = new RoutePlanner(this.streets);
+    this.rebelPlanner = new RoutePlanner(this.streets.map((st) => ({ pts: st.pts, oneway: st.roundabout ? st.oneway : 0 })));
   }
 
   private rand() {
@@ -192,37 +193,11 @@ export class CyclistTraffic {
     return Math.hypot(st.pts[c.to].x - st.pts[c.from].x, st.pts[c.to].y - st.pts[c.from].y);
   }
 
-  /** May a law-abiding cyclist ride street `s` from vertex `from` to `to`? */
-  private allowed(s: number, from: number, to: number) {
-    const ow = this.streets[s].oneway;
-    return ow === 0 || Math.sign(to - from) === ow;
-  }
-
-  /** At the end of a segment: carry on along the street, or turn onto another one at a junction. */
+  /** At the end of a segment: the next one of the rider's route to its destination (planned on arrival). */
   private nextSegment(c: Cyclist) {
-    const st = this.streets[c.street];
-    const ahead = c.to + (c.to - c.from);
-    const options: { s: number; from: number; to: number }[] = [];
-    if (ahead >= 0 && ahead < st.pts.length) options.push({ s: c.street, from: c.to, to: ahead });
-    for (const n of this.links.get(`${c.street}:${c.to}`) ?? []) {
-      const len = this.streets[n.s].pts.length;
-      if (n.i + 1 < len) options.push({ s: n.s, from: n.i, to: n.i + 1 });
-      if (n.i - 1 >= 0) options.push({ s: n.s, from: n.i, to: n.i - 1 });
-    }
-    // Don't double straight back on the street we came along, unless it's a dead end.
-    const dir = this.lanePoint(c);
-    const fwd = options.filter((o) => {
-      const p = this.streets[o.s].pts;
-      const dx = p[o.to].x - p[o.from].x;
-      const dy = p[o.to].y - p[o.from].y;
-      return (dx * dir.dx + dy * dir.dy) / (Math.hypot(dx, dy) || 1) > -0.7;
-    });
-    // Most riders keep to one-way streets; a dead end that's one-way the other way forces a turn back.
-    const legal = fwd.filter((o) => this.allowed(o.s, o.from, o.to) || (c.rebel && !this.streets[o.s].roundabout));
-    const pick = legal.length ? legal : fwd.length && c.rebel ? fwd : [{ s: c.street, from: c.to, to: c.from }];
-    // Mostly carry straight on; sometimes turn.
-    const straight = pick.find((o) => o.s === c.street);
-    const o = straight && this.rand() < 0.55 ? straight : pick[Math.floor(this.rand() * pick.length)];
+    const cur = { s: c.street, from: c.from, to: c.to };
+    // A dead end that's one-way the other way still forces a turn back.
+    const o = (c.rebel ? this.rebelPlanner : this.planner).choose(cur, c, () => this.rand()) ?? { s: c.street, from: c.to, to: c.from };
     c.street = o.s;
     c.from = o.from;
     c.to = o.to;
@@ -260,6 +235,8 @@ export class CyclistTraffic {
         redRunner: this.rand() < RED_RUNNER_SHARE,
         shift: 0,
         lane: Math.max(4, this.streets[s].half - KERB_GAP),
+        plan: [],
+        goal: -1,
         down: 0,
         bell: 0,
         pedal: 0,
