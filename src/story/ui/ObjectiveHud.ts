@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FONT, fontSafe } from '../../game/font';
 import { PALETTE } from '../../game/palette';
+import type { Guidance } from '../Router';
 
 const DEPTH = 98;
 const EDGE = 12;
@@ -24,6 +25,11 @@ export class ObjectiveHud {
   private arrow: Phaser.GameObjects.Graphics;
   private ring: Phaser.GameObjects.Graphics;
   private view?: ObjectiveView;
+  /** The GPS line above the goal bar: an arrow for the next manoeuvre, the instruction and the distance to it. */
+  private guideBar: Phaser.GameObjects.Image;
+  private guideText: Phaser.GameObjects.BitmapText;
+  private guideIcon: Phaser.GameObjects.Graphics;
+  private guidance?: Guidance;
 
   constructor(
     private scene: Phaser.Scene,
@@ -34,8 +40,16 @@ export class ObjectiveHud {
     this.bar = scene.add.image(0, height - 18, 'px').setOrigin(0).setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
     this.goal = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiAccent).setScrollFactor(0).setDepth(DEPTH + 1);
     this.dist = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH + 1);
+    this.guideBar = scene.add.image(0, height - 28, 'px').setOrigin(0).setTint(PALETTE.signBlue).setAlpha(0.92).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
+    this.guideText = scene.add.bitmapText(0, height - 28, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH + 1).setVisible(false);
+    this.guideIcon = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
     this.arrow = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
     this.ring = scene.add.graphics().setDepth(15);
+  }
+
+  /** The latest GPS instruction (undefined = none, e.g. no goal). */
+  setGuidance(g: Guidance | undefined) {
+    this.guidance = g;
   }
 
   set(view: ObjectiveView | undefined) {
@@ -57,6 +71,7 @@ export class ObjectiveHud {
     const v = this.view;
     this.arrow.clear();
     this.ring.clear();
+    this.drawGuide(hidden || !v);
     if (!v) return;
     this.bar.setVisible(!hidden);
     this.goal.setVisible(!hidden);
@@ -102,7 +117,56 @@ export class ObjectiveHud {
     }
   }
 
+  private drawGuide(hidden: boolean) {
+    const g = this.guidance;
+    const icon = this.guideIcon.clear();
+    if (!g || hidden) {
+      this.guideBar.setVisible(false);
+      this.guideText.setVisible(false);
+      return;
+    }
+    const { width, height } = this.scene.scale;
+    const dist = g.turn === 'arrive' ? '' : g.metres >= 1000 ? `  ${(g.metres / 1000).toFixed(1)} KM` : `  ${Math.max(10, Math.round(g.metres / 10) * 10)} M`;
+    this.guideText.setText(fontSafe(g.text + dist)).setVisible(true);
+    const textW = this.guideText.width;
+    const total = 11 + textW; // icon cell + gap + text
+    const x0 = Math.round((width - total) / 2);
+    const y = height - 28;
+    this.guideBar.setVisible(true).setPosition(x0 - 2, y).setDisplaySize(total + 5, 9);
+    this.guideText.setPosition(x0 + 11, y);
+    drawTurnIcon(icon, x0 + 3, y + 4, g.turn);
+  }
+
   destroy() {
-    for (const o of [this.bar, this.goal, this.dist, this.arrow, this.ring]) o.destroy();
+    for (const o of [this.bar, this.goal, this.dist, this.arrow, this.ring, this.guideBar, this.guideText, this.guideIcon]) o.destroy();
+  }
+}
+
+/** A 7 px pictogram of a manoeuvre, centred on (cx, cy): a stem with an arrow head bent left or right, straight up, a U, a ring or a flag. */
+function drawTurnIcon(g: Phaser.GameObjects.Graphics, cx: number, cy: number, turn: Guidance['turn']) {
+  g.fillStyle(PALETTE.uiText, 1);
+  const px = (x: number, y: number, w = 1, h = 1) => g.fillRect(cx + x, cy + y, w, h);
+  switch (turn) {
+    case 'straight':
+      px(0, -3); px(-1, -2, 3); px(-2, -1, 5); px(0, 0, 1, 4);
+      break;
+    case 'left':
+    case 'right': {
+      const d = turn === 'left' ? -1 : 1;
+      px(0, 0, 1, 4); // stem up from below
+      px(d === -1 ? -3 : 0, -1, 4, 1); // bend
+      px(d * 3, -2, 1, 3); // head
+      px(d * 4, -1);
+      break;
+    }
+    case 'uturn':
+      px(2, 3, 1, -5); px(-2, -3, 5, 1); px(-2, -2, 1, 3); px(-3, 0, 3, 1); px(-2, 1);
+      break;
+    case 'roundabout':
+      px(-2, -3, 5, 1); px(-3, -2, 1, 5); px(3, -2, 1, 5); px(-2, 3, 5, 1); px(0, 4, 1, 2);
+      break;
+    case 'arrive':
+      px(-2, -3, 1, 7); px(-1, -3, 4, 3); px(-1, -2, 3, 1, );
+      break;
   }
 }

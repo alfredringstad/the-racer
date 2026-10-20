@@ -5,8 +5,9 @@ import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { latLonToPx } from '../game/spawns';
 import { TILE_SIZE } from '../game/tiles';
-import type { TiledMap, TrackMap } from '../game/TrackMap';
+import { prop, type TiledMap, type TrackMap } from '../game/TrackMap';
 import { Dressings } from './Dressings';
+import { Router, type Road } from './Router';
 import { FIRST_MISSION, MISSIONS } from './chapters';
 import { MissionRunner, type StoryHost } from './missions';
 import { PLACES, placeById } from './places';
@@ -62,6 +63,8 @@ export class StoryDirector implements StoryHost {
   private phone = new Phone();
   private runHud: RunHud;
   private dressings: Dressings;
+  private router: Router;
+  private nextGuide = 0;
   /** Van health during a timed run, 0..100, and where the leg began (for a retry). */
   private health = 100;
   private runStart?: { x: number; y: number; heading: number };
@@ -101,6 +104,15 @@ export class StoryDirector implements StoryHost {
     this.npcs = new StoryNpcs(scene);
     this.audio = new StoryAudio(scene);
     this.dressings = new Dressings(scene, opts.map, opts.track);
+    // The GPS drives over the same street network as the NPC cars (not pedestrian streets).
+    const roads: Road[] = [];
+    for (const o of opts.map.layers.find((l) => l.name === 'streets')?.objects ?? []) {
+      if (o.type !== 'street' || !o.polyline || o.polyline.length < 2) continue;
+      const highway = prop<string>(o.properties, 'highway') ?? '';
+      if (['pedestrian', 'footway', 'steps', 'path', 'cycleway'].includes(highway) || prop<boolean>(o.properties, 'noCars')) continue;
+      roads.push({ name: o.name, pts: o.polyline.map((p) => ({ x: o.x + p.x, y: o.y + p.y })), oneway: prop<number>(o.properties, 'oneway') ?? 0, roundabout: !!prop<boolean>(o.properties, 'roundabout') });
+    }
+    this.router = new Router(roads, opts.metresPerTile / TILE_SIZE);
 
     for (const p of PLACES) this.places.set(p.id, latLonToPx(opts.map, p.lat, p.lon));
     this.dialogue = new DialogueBox(scene);
@@ -150,6 +162,10 @@ export class StoryDirector implements StoryHost {
     this.opts.car.setBrokenLamp(this.state.hasFlag('lamp.broken'));
     const g = this.goalNow && this.places.get(this.goalNow.place);
     this.hud.set(this.goalNow && g ? { text: GOALS[this.goalNow.key] ?? '', x: g.x, y: g.y, place: placeById(this.goalNow.place)?.name ?? '' } : undefined);
+    if (time >= this.nextGuide) {
+      this.nextGuide = time + 250;
+      this.hud.setGuidance(g && !this.locked ? this.router.guide(this.opts.car, this.opts.car.heading, g) : undefined);
+    }
     this.hud.update(time, this.opts.car, this.locked);
     const run = this.runner.run;
     this.opts.car.condition = run ? 0.6 + 0.4 * (this.health / 100) : 1;
@@ -471,6 +487,14 @@ export class StoryDirector implements StoryHost {
       money: (n: number) => this.state.addMoney(n),
       stage: (n: number) => this.state.setCityStage(n),
       tp: (id: string) => this.teleport(id),
+      guide: () => {
+        const g = this.goalNow && this.places.get(this.goalNow.place);
+        return g && this.router.guide(this.opts.car, this.opts.car.heading, g);
+      },
+      route: () => {
+        const g = this.goalNow && this.places.get(this.goalNow.place);
+        return g && this.router.debugRoute(this.opts.car, this.opts.car.heading, g);
+      },
       tpLL: (lat: number, lon: number) => {
         const at = latLonToPx(this.opts.map, lat, lon);
         this.opts.car.x = at.x;

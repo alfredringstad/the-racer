@@ -5,6 +5,7 @@ import { MISSIONS } from '../src/story/chapters';
 import { PLACES } from '../src/story/places';
 import { ORDERS, CARDS, CHOICES, DIALOGUE, GOALS, PAPERS } from '../src/story/text';
 import { FONT } from '../src/game/font';
+import { Router } from '../src/story/Router';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = '') {
@@ -172,6 +173,45 @@ function fakeHost() {
   r.update(100);
   check('seen only once per game', calls.filter((c) => c === 'say:k').length === 1);
   viewing.on = false;
+}
+
+{
+  // GPS: main street east-west with side streets north (left when driving east) at x=100 and x=50, south (right) at x=200.
+  const road = (name: string, pts: [number, number][], oneway = 0) => ({ name, pts: pts.map(([x, y]) => ({ x, y })), oneway, roundabout: false });
+  const roads = [
+    road('Storgatan', [[0, 0], [50, 0], [100, 0], [200, 0], [300, 0]]),
+    road('Nordvägen', [[50, 0], [50, -100]]),
+    road('Kyrkgatan', [[100, 0], [100, -100]]),
+    road('Sydgatan', [[200, 0], [200, 100]]),
+  ];
+  const router = new Router(roads, 1);
+  const east = 0;
+  const p0 = { x: 0, y: 0 };
+  const g1 = router.guide(p0, east, { x: 200, y: 100 })!;
+  check('first street on the right: nästa gata', g1.turn === 'right' && g1.text.startsWith('Ta nästa gata till höger') && Math.round(g1.metres) === 200, JSON.stringify(g1));
+  const g2 = router.guide(p0, east, { x: 50, y: -100 })!;
+  check('first street on the left', g2.turn === 'left' && g2.text.startsWith('Ta nästa gata till vänster') && Math.round(g2.metres) === 50, JSON.stringify(g2));
+  const g3 = router.guide(p0, east, { x: 100, y: -100 })!;
+  check('second street on the left', g3.turn === 'left' && g3.text.startsWith('Ta andra gatan till vänster'), JSON.stringify(g3));
+  const g4 = router.guide({ x: 120, y: 0 }, east, { x: 100, y: -100 })!;
+  check('facing away from the goal: turn round', g4.turn === 'uturn', JSON.stringify(g4));
+  const g5 = router.guide(p0, east, { x: 300, y: 0 })!;
+  check('goal straight ahead: keep going', g5.turn === 'straight' && Math.round(g5.metres) === 300, JSON.stringify(g5));
+  const g6 = router.guide({ x: 290, y: 0 }, east, { x: 300, y: 0 })!;
+  check('at the goal: arrived', g6.turn === 'arrive', JSON.stringify(g6));
+  // A roundabout (one-way ring R0 > R1 > R2 > R3 > R0) with the entry at R0, an exit street at R1 and the goal street at R2.
+  const ring = (pts: [number, number][]) => ({ name: 'Rondellen', pts: pts.map(([x, y]) => ({ x, y })), oneway: 1, roundabout: true });
+  const rb = new Router([
+    road('Infarten', [[-100, 0], [0, 0]]),
+    ring([[0, 0], [30, -30], [60, 0], [30, 30], [0, 0]]),
+    road('Avfart1', [[30, -30], [30, -130]]),
+    road('Avfart2', [[60, 0], [160, 0]]),
+  ], 1);
+  const g8 = rb.guide({ x: -100, y: 0 }, east, { x: 160, y: 0 })!;
+  check('roundabout: second exit', g8.turn === 'roundabout' && g8.text.startsWith('I rondellen, ta andra avfarten'), JSON.stringify(g8));
+  const oneway = new Router([road('Envägen', [[0, 0], [100, 0]], 1), road('Tvärgatan', [[100, 0], [100, 100]])], 1);
+  const g7 = oneway.guide({ x: 10, y: 0 }, east, { x: 100, y: 100 })!;
+  check('one-way streets are followed forwards', g7.turn === 'right', JSON.stringify(g7));
 }
 
 {

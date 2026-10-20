@@ -4,12 +4,14 @@ import type { Mission, Step } from '../missions';
  * Chapter 1, Vardagen (Friday). So far only the opening: Micke wakes face down in the Kaktusplanteringen with a bump on his head and a
  * ringing in his ears, reads the paper, takes a call from Stefan, and finds the van. Deliveries, the door, Broadway and the flat come next.
  */
+const POLICE = { id: 'radhuset-police', key: 'ch1.police' };
 const LEGS: Step[] = [
-  { t: 'goTo', place: 'byggbjornen', goal: 'ch1.d1', seconds: 80, see: { id: 'radhuset-police', key: 'ch1.police' } },
-  { t: 'goTo', place: 'strykjarnet', goal: 'ch1.d2', seconds: 80 },
-  { t: 'goTo', place: 'kanelsnurran', goal: 'ch1.d3', seconds: 80 },
-  { t: 'goTo', place: 'stadsbiblioteket', goal: 'ch1.d4', seconds: 70 },
-  { t: 'goTo', place: 'tidningshuset', goal: 'ch1.d5', seconds: 90 },
+  // The library first (south), then back north: the cordon is passed on the way there or at the fourth stop, whichever comes first.
+  { t: 'goTo', place: 'stadsbiblioteket', goal: 'ch1.d1', seconds: 90, see: POLICE },
+  { t: 'goTo', place: 'kanelsnurran', goal: 'ch1.d2', seconds: 70 },
+  { t: 'goTo', place: 'strykjarnet', goal: 'ch1.d3', seconds: 80 },
+  { t: 'goTo', place: 'byggbjornen', goal: 'ch1.d4', seconds: 80, see: POLICE },
+  { t: 'goTo', place: 'tidningshuset', goal: 'ch1.d5', seconds: 80 },
 ];
 
 export const CH1: Mission[] = [
