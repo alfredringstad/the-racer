@@ -1,15 +1,23 @@
-import type { Mission } from '../missions';
+import type { Mission, Step } from '../missions';
 
 /**
  * Chapter 1, Vardagen (Friday). So far only the opening: Micke wakes face down in the Kaktusplanteringen with a bump on his head and a
  * ringing in his ears, reads the paper, takes a call from Stefan, and finds the van. Deliveries, the door, Broadway and the flat come next.
  */
+const LEGS: Step[] = [
+  { t: 'goTo', place: 'byggbjornen', goal: 'ch1.d1', seconds: 80 },
+  { t: 'goTo', place: 'strykjarnet', goal: 'ch1.d2', seconds: 80 },
+  { t: 'goTo', place: 'kanelsnurran', goal: 'ch1.d3', seconds: 80 },
+  { t: 'goTo', place: 'stadsbiblioteket', goal: 'ch1.d4', seconds: 70 },
+  { t: 'goTo', place: 'tidningshuset', goal: 'ch1.d5', seconds: 90 },
+];
+
 export const CH1: Mission[] = [
   {
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 46], // the cutscene is replayed from its start; once the van is free, a restart picks up at the first delivery
+    checkpoints: [0, 46, 48, 50, 52, 54], // the cutscene is replayed from its start; after it, a restart picks up at the start of the leg it was on
     steps: [
       // Black screen, then the world fades in on a person walking a dog across the lawn. Micke is lying in the flower bed just out of frame.
       { t: 'fade', dir: 'out', ms: 1 },
@@ -66,9 +74,10 @@ export const CH1: Mission[] = [
       { t: 'follow' },
       { t: 'bars', on: false },
       { t: 'crowd', level: 'normal' },
-      // Placeholder until the deliveries exist.
-      { t: 'goTo', place: 'radhuset', goal: 'ch1.first', seconds: 150 },
-      { t: 'effect', effect: { flags: ['ch1.opening.done'] } },
+      // The five deliveries, north to south and back up. The Rådhuset is behind a police cordon for the rest of the day; each leg switches it on
+      // again (it does nothing when it already is), so a reload at any leg still finds it.
+      ...LEGS.flatMap((leg) => [{ t: 'dress', id: 'radhuset-police', on: true } as const, leg]),
+      { t: 'effect', effect: { flags: ['ch1.deliveries.done'] } },
     ],
   },
 ];

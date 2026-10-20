@@ -89,7 +89,11 @@ export const CHOICES: Record<string, Choice> = {
 
 /** Short objective lines for the HUD. */
 export const GOALS: Record<string, string> = {
-  'ch1.first': 'Första leveransen: Rådhuset',
+  'ch1.d1': 'Leverans 1: Byggbjörnen',
+  'ch1.d2': 'Leverans 2: Strykjärnet',
+  'ch1.d3': 'Leverans 3: Kanelsnurran',
+  'ch1.d4': 'Leverans 4: Stadsbiblioteket',
+  'ch1.d5': 'Leverans 5: Tidningshuset',
 };
 
 /** Full-screen text cards (fade to black, text, fade back). */
@@ -103,7 +107,7 @@ export const ORDERS: Record<string, OrderList> = {
     title: 'Körorder fredag',
     driverLabel: 'Förare',
     driver: 'Micke',
-    rows: ['Rådhuset: 1 paket', 'Drottninggatan: 1 paket', 'Strykjärnet: 2 paket', 'Stadsbiblioteket: 1 paket', 'Tidningsredaktionen: 1 kuvert'],
+    rows: ['Byggbjörnen: 1 paket', 'Strykjärnet: 2 paket', 'Kanelsnurran: 1 paket', 'Stadsbiblioteket: 1 paket', 'Tidningshuset: 1 kuvert'],
   },
 };
 

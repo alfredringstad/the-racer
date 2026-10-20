@@ -129,6 +129,7 @@ const STORY_COLOURS: Record<(typeof STORY_LOOKS)[number], [number, number, numbe
   viktor: [P.ink, P.skinMid, P.awningGreen, P.shadow],
   anna: [P.brick, P.skinLight, P.awningRed, P.wood],
   eric: [P.stone, P.skinLight, P.uiText, P.stoneDark],
+  polis: [P.ink, P.skinLight, P.policeBlue, P.ink],
 };
 
 export function drawStoryPeople(): Img {

@@ -55,29 +55,28 @@ export function pickWeighted<T extends { share: number }>(items: readonly T[], r
   return items[items.length - 1];
 }
 
+/** One recoloured copy of a model's sprite as a texture (does nothing if the key exists). */
+export function ensurePaint(scene: Phaser.Scene, m: CarModel, key: string, paint: { body: number; dark: number }) {
+  if (scene.textures.exists(key)) return;
+  const from: number[] = [PALETTE.carBody, PALETTE.carDark];
+  const src = scene.textures.get(m.sprite).getSourceImage() as HTMLImageElement;
+  const tex = scene.textures.createCanvas(key, src.width, src.height)!;
+  tex.context.drawImage(src, 0, 0);
+  const img = tex.context.getImageData(0, 0, src.width, src.height);
+  const px = img.data;
+  for (let j = 0; j < px.length; j += 4) {
+    const k = from.indexOf((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]);
+    if (px[j + 3] === 0 || k < 0) continue;
+    const to = k === 0 ? paint.body : paint.dark;
+    px[j] = to >> 16;
+    px[j + 1] = (to >> 8) & 255;
+    px[j + 2] = to & 255;
+  }
+  tex.context.putImageData(img, 0, 0);
+  tex.refresh();
+}
+
 /** Recolours every model's sprite into a texture per paint (once; the textures outlive scene restarts). */
 export function ensureCarTextures(scene: Phaser.Scene) {
-  const from: number[] = [PALETTE.carBody, PALETTE.carDark];
-  for (const m of CAR_MODELS) {
-    const src = scene.textures.get(m.sprite).getSourceImage() as HTMLImageElement;
-    for (const i of new Set(m.paints)) {
-      const key = paintKey(m, i);
-      if (scene.textures.exists(key)) continue;
-      const paint = CAR_PAINTS[i];
-      const tex = scene.textures.createCanvas(key, src.width, src.height)!;
-      tex.context.drawImage(src, 0, 0);
-      const img = tex.context.getImageData(0, 0, src.width, src.height);
-      const px = img.data;
-      for (let j = 0; j < px.length; j += 4) {
-        const k = from.indexOf((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]);
-        if (px[j + 3] === 0 || k < 0) continue;
-        const to = k === 0 ? paint.body : paint.dark;
-        px[j] = to >> 16;
-        px[j + 1] = (to >> 8) & 255;
-        px[j + 2] = to & 255;
-      }
-      tex.context.putImageData(img, 0, 0);
-      tex.refresh();
-    }
-  }
+  for (const m of CAR_MODELS) for (const i of new Set(m.paints)) ensurePaint(scene, m, paintKey(m, i), CAR_PAINTS[i]);
 }

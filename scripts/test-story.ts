@@ -75,6 +75,7 @@ function fakeHost() {
     extra: (op) => calls.push(`extra:${op.id}`),
     bark: (id) => calls.push(`bark:${id}`),
     prop: (op) => calls.push(`prop:${op.id}`),
+    dress: (id, on) => calls.push(`dress:${id}:${on}`),
     npc: (op, d) => (calls.push(`npc:${op.id}:${op.remove ? 'remove' : (op.pose ?? 'spawn')}`), d()),
     call: (who, k, d) => (calls.push(`call:${who}:${k}`), pending.push({ kind: 'call', done: d })),
     sound: (n) => calls.push(`sound:${n}`),

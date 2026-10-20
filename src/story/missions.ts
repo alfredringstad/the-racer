@@ -65,6 +65,8 @@ export type Step = Guard &
     | { t: 'bark'; id: string; times?: number }
     /** A flat prop on the ground (`paper`): put at a place or remove. */
     | { t: 'prop'; id: string; place?: string; remove?: boolean }
+    /** Switches a set of scenery on or off (the police cordon round the Rådhuset: `radhuset-police`). */
+    | { t: 'dress'; id: string; on: boolean }
     /** A phone call: it rings until the player answers, then the dialogue plays. `UNKNOWN` shows an unknown number. */
     | { t: 'call'; who: Character | 'UNKNOWN'; key: string }
     | { t: 'sound'; name: 'buzz' | 'quiet' }
@@ -107,6 +109,7 @@ export interface StoryHost {
   extra(op: { id: string; kind?: ExtraKind; variant?: number; place?: string; face?: 'left' | 'right'; leash?: string; remove?: boolean }): void;
   bark(id: string, times: number): void;
   prop(op: { id: string; place?: string; remove?: boolean }): void;
+  dress(id: string, on: boolean): void;
   call(who: Character | 'UNKNOWN', key: string, done: () => void): void;
   sound(name: 'buzz' | 'quiet'): void;
   flashVan(done: () => void): void;
@@ -343,6 +346,10 @@ export class MissionRunner {
         break;
       case 'prop':
         this.host.prop(step);
+        this.advance();
+        break;
+      case 'dress':
+        this.host.dress(step.id, step.on);
         this.advance();
         break;
       case 'npc':

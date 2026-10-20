@@ -107,6 +107,8 @@ export const PALETTE = {
   cactusPink: 0xe58fa0,
 
   carBody: 0xe04a4a,
+  policeBlue: 0x2a4f9e, // police uniforms, car roofs and the cordon tape
+  policeWhite: 0xeceae4,
   carDark: 0xa8323a,
   carGlass: 0x9fd3e8,
   tailLight: 0xb5232b, // tail lamps on the NPC cars (not recoloured with the paint)

@@ -5,7 +5,8 @@ import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { latLonToPx } from '../game/spawns';
 import { TILE_SIZE } from '../game/tiles';
-import type { TiledMap } from '../game/TrackMap';
+import type { TiledMap, TrackMap } from '../game/TrackMap';
+import { Dressings } from './Dressings';
 import { FIRST_MISSION, MISSIONS } from './chapters';
 import { MissionRunner, type StoryHost } from './missions';
 import { PLACES, placeById } from './places';
@@ -29,6 +30,7 @@ export interface StoryOptions {
   car: Car;
   metresPerTile: number;
   crowd: Crowd;
+  track: TrackMap;
   /** Night switch of the lighting; the story calls it when the time of day changes. */
   setNight(night: boolean): void;
   /** Follow lerp the camera uses, so a look can hand control back. */
@@ -59,6 +61,7 @@ export class StoryDirector implements StoryHost {
   private audio: StoryAudio;
   private phone = new Phone();
   private runHud: RunHud;
+  private dressings: Dressings;
   /** Van health during a timed run, 0..100, and where the leg began (for a retry). */
   private health = 100;
   private runStart?: { x: number; y: number; heading: number };
@@ -97,6 +100,7 @@ export class StoryDirector implements StoryHost {
     this.state.onChange(() => this.store && this.state.save(this.store));
     this.npcs = new StoryNpcs(scene);
     this.audio = new StoryAudio(scene);
+    this.dressings = new Dressings(scene, opts.map, opts.track);
 
     for (const p of PLACES) this.places.set(p.id, latLonToPx(opts.map, p.lat, p.lon));
     this.dialogue = new DialogueBox(scene);
@@ -141,6 +145,7 @@ export class StoryDirector implements StoryHost {
   update(time: number, delta: number) {
     this.runner.update(delta);
     this.npcs.update();
+    this.dressings.update(time);
     this.dialogue.sync();
     this.opts.car.setBrokenLamp(this.state.hasFlag('lamp.broken'));
     const g = this.goalNow && this.places.get(this.goalNow.place);
@@ -163,6 +168,7 @@ export class StoryDirector implements StoryHost {
     this.runHud.destroy();
     this.dialogue.hide();
     this.npcs.clear();
+    this.dressings.clear();
     this.audio.destroy();
   }
 
@@ -305,6 +311,9 @@ export class StoryDirector implements StoryHost {
   bark(id: string, times: number) {
     this.audio.bark(times);
     for (let i = 0; i < times; i++) this.scene.time.delayedCall(i * 320, () => this.npcs.say(id, 'VOFF!'));
+  }
+  dress(id: string, on: boolean) {
+    this.dressings.set(id, on);
   }
   prop(op: { id: string; place?: string; remove?: boolean }) {
     if (op.remove) return this.npcs.removeProp(op.id);
@@ -449,6 +458,7 @@ export class StoryDirector implements StoryHost {
         this.modal = undefined;
         this.dialogue.hide();
         this.npcs.clear();
+        this.dressings.clear();
         this.audio.stopRing();
         this.scene.cameras.main.setZoom(1);
         this.hideHud(false);
@@ -458,6 +468,13 @@ export class StoryDirector implements StoryHost {
       money: (n: number) => this.state.addMoney(n),
       stage: (n: number) => this.state.setCityStage(n),
       tp: (id: string) => this.teleport(id),
+      tpLL: (lat: number, lon: number) => {
+        const at = latLonToPx(this.opts.map, lat, lon);
+        this.opts.car.x = at.x;
+        this.opts.car.y = at.y;
+        this.opts.car.vx = this.opts.car.vy = 0;
+        this.scene.cameras.main.centerOn(at.x, at.y);
+      },
       places: () => PLACES.map((p) => p.id),
       reset: () => {
         this.store && StoryState.erase(this.store);

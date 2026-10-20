@@ -132,6 +132,8 @@ export class TrackMap {
   readonly parkedCars: ParkedCars;
   /** The Kaktusplanteringen (see Landmarks). */
   readonly landmarks: Landmarks;
+  /** Set by the story: more solid things (police cars at a cordon). */
+  extraSolid?: (x: number, y: number) => boolean;
   /** Stoops and canopies at doors, and their night lights (see Entrances). */
   readonly entrances: Entrances;
   private readonly chunks = new Map<string, Chunk>();
@@ -346,7 +348,7 @@ export class TrackMap {
   }
 
   isSolidAt(x: number, y: number) {
-    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || this.landmarks.solidAt(x, y) || this.parkedCars.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
+    return SURFACES[this.surfaceAt(x, y)].solid || this.barriers.solidAt(x, y) || this.furniture.solidAt(x, y) || this.landmarks.solidAt(x, y) || !!this.extraSolid?.(x, y) || this.parkedCars.solidAt(x, y) || (this.shapes.islands.length > 0 && this.shapes.inIsland(x, y));
   }
 
   spawn(): { x: number; y: number; heading: number } {
