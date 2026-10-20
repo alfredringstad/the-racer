@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { FONT } from './font';
 import { PALETTE } from './palette';
 import { ADULTS, DOGS, KIDS, sheetFrame, type Facing, type SheetSpec } from './people-sheet';
+import { WalkGrid, type WalkKind } from './WalkGrid';
 import { prop, type TiledMap, type TrackMap } from './TrackMap';
 import type { TramTraffic } from './Trams';
 import type { Surface } from './tiles';
@@ -47,6 +48,19 @@ const FOLLOW_CATCHUP = 1.8;
 const BARK_RADIUS = 50;
 const BARK_COOLDOWN = 4;
 
+// Goals: adults walk to somewhere (a spot 80-300 px off that they can reach, or a tram stop) and stand a moment before the next. Routes come from `WalkGrid`.
+const GOAL_MIN = 80;
+const GOAL_MAX = 300;
+/** Share of goals that are a tram stop (by day). */
+const STOP_GOAL_SHARE = 0.2;
+/** Routes found per frame at most. */
+const PLANS_PER_FRAME = 2;
+/** A waypoint counts as reached within this many px along both axes. */
+const WAYPOINT_REACH = 1.5;
+/** After this many failed or blocked routes in a row a walker gives up their goal for a while and strolls at random. */
+const MAX_FAILS = 3;
+const FAIL_COOLDOWN = 4;
+
 /** Share of adults who cross against a red pedestrian signal. */
 const REBEL_SHARE = 0.12;
 
@@ -85,6 +99,13 @@ interface Person {
   /** Kerb-side wait for the walk signal: the way they'll cross once it's green. */
   crossDir?: Pt;
   bark: number;
+  /** Where they are heading (a spot, or tram stop `stop`), the waypoints still to walk, and whether a route is wanted. */
+  goal?: Pt & { stop?: number };
+  path: Pt[];
+  wantPlan: boolean;
+  /** Seconds before the next try at a route, and how many in a row went wrong. */
+  planCool: number;
+  fails: number;
   /** Set when removed, so followers know whether their leader boarded a tram or just left. */
   gone?: 'boarded' | 'removed';
   sprite: Phaser.GameObjects.Image;
@@ -95,6 +116,11 @@ interface Zebra {
   a: Pt;
   b: Pt;
   half: number;
+  /** Bounding box of the crossing, grown by `half`, for a quick reject. */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
 /** Anything the crowd should get out of the way of: the player's vehicle. */
@@ -135,6 +161,8 @@ export class Crowd {
   /** Running totals, for the curious (and tests). */
   readonly stats = { boarded: 0, alighted: 0, bumped: 0 };
 
+  private readonly grid: WalkGrid;
+
   /** Middles of roundabouts: nobody walks there. */
   private readonly roundabouts: { x: number; y: number; r: number }[] = [];
 
@@ -147,11 +175,16 @@ export class Crowd {
     for (const o of map.layers.find((l) => l.name === 'markings')?.objects ?? []) {
       if (o.type !== 'zebra' || !o.polyline || o.polyline.length < 2) continue;
       const [p, q] = [o.polyline[0], o.polyline[o.polyline.length - 1]];
-      this.zebras.push({ a: { x: o.x + p.x, y: o.y + p.y }, b: { x: o.x + q.x, y: o.y + q.y }, half: (prop<number>(o.properties, 'depth') ?? 20) / 2 });
+      const a = { x: o.x + p.x, y: o.y + p.y };
+      const b = { x: o.x + q.x, y: o.y + q.y };
+      const half = (prop<number>(o.properties, 'depth') ?? 20) / 2;
+      const m = half + 2;
+      this.zebras.push({ a, b, half, x0: Math.min(a.x, b.x) - m, y0: Math.min(a.y, b.y) - m, x1: Math.max(a.x, b.x) + m, y1: Math.max(a.y, b.y) + m });
     }
     for (const o of map.layers.find((l) => l.name === 'roundabouts')?.objects ?? []) this.roundabouts.push({ x: o.x, y: o.y, r: prop<number>(o.properties, 'r') ?? 0 });
     for (const o of map.layers.find((l) => l.name === 'tram')?.objects ?? []) if (o.type === 'stop') this.stops.push({ x: o.x, y: o.y, refill: 0 });
     this.leashes = scene.add.graphics().setDepth(8.2);
+    this.grid = new WalkGrid((x, y) => this.walkKind(x, y), (x, y) => track.chunkBuilt(x, y));
   }
 
   private rand() {
@@ -163,6 +196,7 @@ export class Crowd {
   /** The zebra crossing at (x, y), if any. */
   private zebraAt(x: number, y: number): Zebra | undefined {
     for (const z of this.zebras) {
+      if (x < z.x0 || x > z.x1 || y < z.y0 || y > z.y1) continue;
       const dx = z.b.x - z.a.x;
       const dy = z.b.y - z.a.y;
       const len2 = dx * dx + dy * dy || 1;
@@ -173,16 +207,22 @@ export class Crowd {
     return undefined;
   }
 
-  private walkable(x: number, y: number) {
-    if (this.roundabouts.some((r) => Math.hypot(r.x - x, r.y - y) < r.r)) return false;
-    if (this.trams?.solidAt(x, y, 2)) return false;
-    if (this.track.isSolidAt(x, y)) return false;
-    if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return false;
+  /** What a spot is to a walker, apart from trams and the time of day: 0 blocked, 1 firm ground, 2 grass. */
+  private walkKind(x: number, y: number): WalkKind {
+    if (this.roundabouts.some((r) => Math.hypot(r.x - x, r.y - y) < r.r)) return 0;
+    if (this.track.isSolidAt(x, y)) return 0;
+    if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return 0;
     const s = this.track.surfaceAt(x, y);
-    if (s === 'grass' && this.night > 0.5) return false; // parks are empty at night
     // Cobbled carriageways (Drottninggatan and the like) are for trams and crossing, not strolling: people keep to the sidewalks.
-    if (s === 'cobble' && this.track.shapes.cobbleRoadAt(x, y)) return !!this.zebraAt(x, y);
-    return WALKABLE.has(s) || !!this.zebraAt(x, y);
+    if (s === 'cobble' && this.track.shapes.cobbleRoadAt(x, y)) return this.zebraAt(x, y) ? 1 : 0;
+    if (s === 'grass') return 2;
+    return WALKABLE.has(s) || this.zebraAt(x, y) ? 1 : 0;
+  }
+
+  private walkable(x: number, y: number) {
+    if (this.trams?.solidAt(x, y, 2)) return false;
+    const k = this.walkKind(x, y);
+    return k === 2 ? this.night <= 0.5 : k === 1; // parks are empty at night
   }
 
   private add(x: number, y: number, state: State, dir: Pt, stop?: number, sheet: SheetSpec = ADULTS, leader?: Person, slot = 1) {
@@ -211,6 +251,10 @@ export class Crowd {
       moving: false,
       rebel: kind === 'adult' && this.rand() < REBEL_SHARE,
       bark: 0,
+      path: [],
+      wantPlan: kind === 'adult' && !leader && state === 'walk',
+      planCool: 0,
+      fails: 0,
       sprite,
       shadow,
     };
@@ -289,6 +333,93 @@ export class Crowd {
     return undefined;
   }
 
+  /** A tram stop within reach (by day, now and then): a spot beside it. */
+  private stopGoal(p: Person): (Pt & { stop: number }) | undefined {
+    if (this.night >= 0.5 || this.rand() >= STOP_GOAL_SHARE) return undefined;
+    const near = this.stops.map((s, i) => ({ s, i })).filter(({ s, i }) => {
+      const d = Math.hypot(s.x - p.x, s.y - p.y);
+      return d >= GOAL_MIN && d <= GOAL_MAX && this.people.filter((q) => q.stop === i).length < this.waitersPerStop;
+    });
+    if (!near.length) return undefined;
+    const { s, i } = near[Math.floor(this.rand() * near.length)];
+    for (let k = 0; k < 4; k++) {
+      const a = this.rand() * Math.PI * 2;
+      const r = 6 + this.rand() * 10;
+      const x = Math.round(s.x + Math.cos(a) * r);
+      const y = Math.round(s.y + Math.sin(a) * r);
+      if (this.walkable(x, y) && !this.zebraAt(x, y)) return { x, y, stop: i };
+    }
+    return undefined;
+  }
+
+  /**
+   * Finds `p` a route: to the goal they already have, else to a tram stop (now and then), else to a spot picked from the places they can reach.
+   * Without one they stroll at random and try again after a pause.
+   */
+  private plan(p: Person) {
+    p.wantPlan = false;
+    const grassOk = this.night <= 0.5;
+    const goal = p.goal ?? this.stopGoal(p);
+    const path = goal && this.grid.path(p, goal, grassOk);
+    if (goal && path) {
+      p.goal = goal;
+      p.path = path;
+      return;
+    }
+    p.goal = undefined;
+    const w = this.grid.wander(p, GOAL_MIN, GOAL_MAX, grassOk, () => this.rand());
+    if (w) {
+      p.goal = w.goal;
+      p.path = w.path;
+      p.fails = 0;
+      return;
+    }
+    // Boxed in (a pocket of the grid): stroll at random and look again later, less and less often.
+    p.path = [];
+    p.planCool = Math.min(FAIL_COOLDOWN * ++p.fails, 5 * FAIL_COOLDOWN);
+    p.wantPlan = true;
+  }
+
+  /** Aims `p` at the next waypoint, one axis at a time (keeping to the current axis while there is distance left on it). Arrives when the last one is reached. */
+  private steer(p: Person) {
+    for (;;) {
+      const wp = p.path[0];
+      const dx = wp.x - p.x;
+      const dy = wp.y - p.y;
+      if (Math.abs(dx) < WAYPOINT_REACH && Math.abs(dy) < WAYPOINT_REACH) {
+        p.path.shift();
+        if (!p.path.length) return this.arrive(p);
+        continue;
+      }
+      const needX = Math.abs(dx) >= WAYPOINT_REACH;
+      const needY = Math.abs(dy) >= WAYPOINT_REACH;
+      const alongX = needX && (!needY || (p.dir.x !== 0 && Math.sign(dx) === p.dir.x) || (!(p.dir.y !== 0 && Math.sign(dy) === p.dir.y) && Math.abs(dx) >= Math.abs(dy)));
+      p.dir = alongX ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+      return;
+    }
+  }
+
+  /** At the goal: wait at the tram stop, or stand about a moment; then pick somewhere new. */
+  private arrive(p: Person) {
+    const stop = p.goal?.stop;
+    p.goal = undefined;
+    p.path = [];
+    p.fails = 0;
+    if (stop !== undefined && this.people.filter((q) => q.stop === stop).length < this.waitersPerStop) {
+      p.state = 'wait';
+      p.stop = stop;
+      p.timer = 2 + this.rand() * 4;
+    } else {
+      p.state = 'idle';
+      p.timer = 1.5 + this.rand() * 4;
+    }
+  }
+
+  /** Someone who may walk to a goal: a grown-up on their own (kids run about, dogs and followers go with their leader). */
+  private independent(p: Person) {
+    return p.kind === 'adult' && !p.leader;
+  }
+
   private openDirs(p: Person, ahead = 8) {
     return DIRS.filter((d) => this.walkable(p.x + d.x * ahead, p.y + d.y * ahead));
   }
@@ -313,6 +444,12 @@ export class Crowd {
     else if (night > 0.6) this.sendHome(view, offscreen, true); // past bedtime
     if (this.population === undefined) this.fillStops(dt, cx, cy, view, first);
     this.unloadTrams(cx, cy);
+
+    let plans = PLANS_PER_FRAME;
+    for (const p of this.people) if (plans > 0 && p.wantPlan && p.planCool <= 0 && p.state === 'walk') {
+      this.plan(p);
+      plans--;
+    }
 
     let bumps = 0;
     for (let i = this.people.length - 1; i >= 0; i--) {
@@ -459,6 +596,7 @@ export class Crowd {
   /** Advances one person. Returns true when they're gone (boarded a tram). */
   private move(p: Person, dt: number): boolean {
     p.timer -= dt;
+    p.planCool -= dt;
     switch (p.state) {
       case 'dodge':
       case 'down': {
@@ -527,6 +665,8 @@ export class Crowd {
           p.state = 'walk';
           p.dir = Math.abs(p.dir.x) > Math.abs(p.dir.y) ? { x: Math.sign(p.dir.x), y: 0 } : { x: 0, y: Math.sign(p.dir.y) };
           if (!this.walkable(p.x + p.dir.x * 4, p.y + p.dir.y * 4)) p.state = 'idle';
+          p.path = []; // the route goes on from the far kerb
+          p.wantPlan = this.independent(p);
         }
         return false;
       }
@@ -544,12 +684,19 @@ export class Crowd {
           const open = this.openDirs(p);
           p.state = open.length ? 'walk' : 'idle';
           p.timer = 1;
+          p.path = [];
+          p.wantPlan = this.independent(p);
           if (open.length) p.dir = open[Math.floor(this.rand() * open.length)];
         }
         return false;
       case 'walk': {
+        const routed = p.path.length > 0;
+        if (routed) {
+          this.steer(p);
+          if (p.state !== 'walk') return false; // arrived
+        }
         p.turnTimer -= dt;
-        if (p.turnTimer <= 0) {
+        if (!routed && p.turnTimer <= 0) {
           p.turnTimer = p.kind === 'kid' ? 0.8 + this.rand() * 2 : 2 + this.rand() * 5;
           const r = this.rand();
           if (r < (p.kind === 'kid' ? 0.04 : 0.12)) {
@@ -565,6 +712,18 @@ export class Crowd {
         const nx = p.x + p.dir.x * p.speed * dt;
         const ny = p.y + p.dir.y * p.speed * dt;
         if (!this.walkable(nx + p.dir.x * 3, ny + p.dir.y * 3)) {
+          if (routed) {
+            // The grid thought this was open: remember it isn't, and find another way (or give the goal up for a while).
+            this.grid.block(nx + p.dir.x * 3, ny + p.dir.y * 3);
+            p.path = [];
+            if (++p.fails >= MAX_FAILS) {
+              p.goal = undefined;
+              p.fails = 0;
+              p.planCool = FAIL_COOLDOWN;
+            }
+            p.wantPlan = true;
+            return false;
+          }
           // Blocked: turn, preferring not to go straight back.
           const open = this.openDirs(p, 6);
           const turns = open.filter((d) => d.x !== -p.dir.x || d.y !== -p.dir.y);
@@ -586,6 +745,9 @@ export class Crowd {
             p.state = 'wait';
             p.stop = i;
             p.timer = 2 + this.rand() * 4;
+            p.goal = undefined;
+            p.path = [];
+            p.wantPlan = false;
             return false;
           }
         }

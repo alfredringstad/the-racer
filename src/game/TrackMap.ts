@@ -319,6 +319,11 @@ export class TrackMap {
     return tile;
   }
 
+  /** Has the chunk under this pixel been built, so `surfaceAt` there is the final answer (the pixel field is in place)? */
+  chunkBuilt(x: number, y: number) {
+    return !!this.chunks.get(`${Math.floor(x / CHUNK_PX)},${Math.floor(y / CHUNK_PX)}`)?.field;
+  }
+
   /** Surface of the tile under a pixel, ignoring vector roads and bridge decks: water stays water under a bridge (boats). */
   baseSurfaceAt(x: number, y: number): Surface {
     const c = Math.floor(x / TILE_SIZE);
