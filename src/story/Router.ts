@@ -1,3 +1,4 @@
+import { NodeSnapper } from '../game/nodes';
 import type { Pt } from '../game/polyline';
 
 /** One drivable street from the map's `streets` layer: a polyline, `oneway` 0 = both ways, 1 = in the drawing direction, -1 = against it. */
@@ -35,7 +36,6 @@ const ARRIVED_PX = 45;
 /** A manoeuvre further off than this is not announced yet: the guide says to follow the street. */
 const FAR_METRES = 300;
 
-const key = (p: Pt) => `${Math.round(p.x)},${Math.round(p.y)}`;
 const ORDINAL = ['nästa gata', 'andra gatan', 'tredje gatan'];
 
 /**
@@ -43,9 +43,8 @@ const ORDINAL = ['nästa gata', 'andra gatan', 'tredje gatan'];
  * `guide` finds the shortest route from the van to a goal and describes the next manoeuvre ("Ta nästa gata till vänster").
  */
 export class Router {
-  private pos: Pt[] = [];
+  private pos: Pt[];
   private adj: Edge[][] = [];
-  private ids = new Map<string, number>();
   /** Undirected neighbours of each node, for counting side streets. */
   private nbrs: Set<number>[] = [];
   private roads: Road[];
@@ -54,13 +53,12 @@ export class Router {
 
   constructor(roads: Road[], private metresPerPx: number) {
     this.roads = roads;
+    const snapper = new NodeSnapper();
+    this.pos = snapper.pos;
     const node = (p: Pt) => {
-      const k = key(p);
-      let id = this.ids.get(k);
-      if (id === undefined) {
-        id = this.pos.length;
-        this.ids.set(k, id);
-        this.pos.push({ x: Math.round(p.x), y: Math.round(p.y) });
+      const before = snapper.pos.length;
+      const id = snapper.id(p);
+      if (snapper.pos.length > before) {
         this.adj.push([]);
         this.nbrs.push(new Set());
       }

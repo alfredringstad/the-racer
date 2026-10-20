@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FONT } from './font';
 import { CAR_MODELS, ensureCarTextures, paintKey, pickWeighted, type CarModel } from './npc-cars';
+import { NodeSnapper } from './nodes';
 import { PALETTE } from './palette';
 import type { Crowd, CrowdHazard } from './People';
 import type { CyclistTraffic } from './Cyclists';
@@ -55,6 +56,15 @@ const SPIN_FRICTION = 3;
 const SPIN_GAIN = 0.035;
 const MAX_SPIN = 6;
 const WALL_BOUNCE = 0.3;
+/** A destination is picked this far (px) from where the car plans from; farther ones are tried if none is reachable. */
+const GOAL_MIN = 500;
+const GOAL_MAX = 2600;
+/** Random nodes looked at (a distance check each) to find up to GOAL_TRIES in the band. */
+const GOAL_SAMPLES = 60;
+/** Goals tried before a car gives up planning and wanders (random turns) until the next junction. */
+const GOAL_TRIES = 6;
+/** A car at a dead end can turn round; a turn sharper than this (dot product of directions) is not a planned move. */
+const NO_REVERSE = -0.7;
 /** A knocked car that has been still this many seconds rejoins the street within REJOIN_REACH px. */
 const REST_TIME = 1.2;
 const REJOIN_REACH = 90;
@@ -105,6 +115,10 @@ interface Vehicle extends Step {
   t: number;
   /** The segment taken after this one, chosen when this one starts. */
   next?: Step;
+  /** The planned route: `plan[0]` is the segment after the current one. Empty when the car has no destination (it then picks turns at random). */
+  plan: Step[];
+  /** The junction node the car is heading for, or -1. */
+  goal: number;
   x: number;
   y: number;
   heading: number;
@@ -140,8 +154,6 @@ export interface CarLights {
   braking: boolean;
 }
 
-const key = (p: Pt) => `${Math.round(p.x)},${Math.round(p.y)}`;
-
 /**
  * NPC cars driving the street network on the right-hand side. They follow one-way streets and roundabouts, turn at junctions, slow
  * for turns, queue behind each other, and stop for red lights, trams, cyclists, people on zebra crossings and the player (honking
@@ -152,6 +164,13 @@ export class CarTraffic {
   readonly cars: Vehicle[] = [];
   private readonly streets: Street[] = [];
   private readonly links = new Map<string, Step[]>();
+  /** Node id of each street vertex (`vnode[street][index]`), and the node positions. */
+  private readonly vnode: number[][] = [];
+  private nodePos: Pt[] = [];
+  /** Every directed segment, its id by `s:from:to`, and the segments that may follow it. Planning runs over these. */
+  private edges: Step[] = [];
+  private readonly edgeId = new Map<string, number>();
+  private out: number[][] = [];
   private seed = 31;
   private nextId = 1;
   private filled = false;
@@ -178,9 +197,17 @@ export class CarTraffic {
         cruise: CRUISE[highway] ?? DEFAULT_CRUISE,
       });
     }
-    // Junctions: streets meeting at the same vertex (OSM ways share their junction nodes).
-    const at = new Map<string, { s: number; i: number }[]>();
-    this.streets.forEach((st, s) => st.pts.forEach((p, i) => at.set(key(p), [...(at.get(key(p)) ?? []), { s, i }])));
+    // Junctions: streets meeting at the same vertex (OSM ways share their junction nodes; `NodeSnapper` also merges ones a pixel off).
+    const snapper = new NodeSnapper();
+    const at = new Map<number, { s: number; i: number }[]>();
+    this.streets.forEach((st, s) => {
+      this.vnode.push(st.pts.map((p, i) => {
+        const n = snapper.id(p);
+        at.set(n, [...(at.get(n) ?? []), { s, i }]);
+        return n;
+      }));
+    });
+    this.nodePos = snapper.pos;
     for (const nodes of at.values())
       if (nodes.length > 1)
         for (const n of nodes) {
@@ -193,6 +220,7 @@ export class CarTraffic {
           }
           this.links.set(`${n.s}:${n.i}`, out);
         }
+    this.buildEdges();
     ensureCarTextures(scene);
   }
 
@@ -229,24 +257,130 @@ export class CarTraffic {
     return { x: a.x + d.x * c.t - d.y * off, y: a.y + d.y * c.t + d.x * off, dx: d.x, dy: d.y };
   }
 
-  /** The segment to take after `cur`: straight on, or onto a street at the junction at its end. Undefined at a one-way dead end. */
-  private choose(cur: Step): Step | undefined {
+  /** The segments a car may take after `cur`: straight on or onto another street at the junction, not back the way it came, one-ways respected. */
+  private successors(cur: Step): Step[] {
     const st = this.streets[cur.s];
     const ahead = cur.to + (cur.to - cur.from);
     const options: Step[] = [];
     if (ahead >= 0 && ahead < st.pts.length) options.push({ s: cur.s, from: cur.to, to: ahead });
     options.push(...(this.links.get(`${cur.s}:${cur.to}`) ?? []));
     const dir = this.dirOf(cur);
-    // Don't double straight back on the street we came along; and keep to the rules of the road.
-    const legal = options.filter((o) => {
+    return options.filter((o) => {
       const d = this.dirOf(o);
-      return d.x * dir.x + d.y * dir.y > -0.7 && this.allowed(o.s, o.from, o.to);
+      return d.x * dir.x + d.y * dir.y > NO_REVERSE && this.allowed(o.s, o.from, o.to);
     });
+  }
+
+  private buildEdges() {
+    this.streets.forEach((st, s) => {
+      for (let i = 0; i + 1 < st.pts.length; i++)
+        for (const [from, to] of [[i, i + 1], [i + 1, i]]) {
+          if (!this.allowed(s, from, to)) continue;
+          this.edgeId.set(`${s}:${from}:${to}`, this.edges.length);
+          this.edges.push({ s, from, to });
+        }
+    });
+    this.out = this.edges.map((e) => this.successors(e).map((o) => this.edgeId.get(`${o.s}:${o.from}:${o.to}`)!));
+  }
+
+  private endNode(e: Step) {
+    return this.vnode[e.s][e.to];
+  }
+
+  /**
+   * The cheapest route from the end of `cur` to junction `goal` (A* over segments, so one-ways, roundabouts and the no-U-turn rule hold),
+   * as the segments after `cur`. The last one must have a way on, so the car doesn't arrive at a dead end. Undefined if there is none.
+   */
+  private route(cur: Step, goal: number): Step[] | undefined {
+    const start = this.edgeId.get(`${cur.s}:${cur.from}:${cur.to}`);
+    if (start === undefined) return undefined;
+    const g = this.nodePos[goal];
+    const h = (e: number) => Math.hypot(this.nodePos[this.endNode(this.edges[e])].x - g.x, this.nodePos[this.endNode(this.edges[e])].y - g.y);
+    const cost = new Map<number, number>([[start, 0]]);
+    const prev = new Map<number, number>();
+    const heap: [number, number][] = [[h(start), start]];
+    const push = (f: number, e: number) => {
+      heap.push([f, e]);
+      let i = heap.length - 1;
+      while (i > 0) {
+        const par = (i - 1) >> 1;
+        if (heap[par][0] <= heap[i][0]) break;
+        [heap[par], heap[i]] = [heap[i], heap[par]];
+        i = par;
+      }
+    };
+    const pop = () => {
+      const top = heap[0];
+      const last = heap.pop()!;
+      if (heap.length) {
+        heap[0] = last;
+        let i = 0;
+        for (;;) {
+          const l = 2 * i + 1;
+          const r = l + 1;
+          let m = i;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === i) break;
+          [heap[m], heap[i]] = [heap[i], heap[m]];
+          i = m;
+        }
+      }
+      return top;
+    };
+    const done = new Set<number>();
+    while (heap.length) {
+      const [, e] = pop();
+      if (done.has(e)) continue;
+      done.add(e);
+      if (e !== start && this.endNode(this.edges[e]) === goal && this.out[e].length) {
+        const path: Step[] = [];
+        for (let k: number | undefined = e; k !== undefined && k !== start; k = prev.get(k)) path.push(this.edges[k]);
+        return path.reverse();
+      }
+      const base = cost.get(e)!;
+      for (const o of this.out[e]) {
+        const c = base + this.segLen(this.edges[o]);
+        if (c < (cost.get(o) ?? Infinity)) {
+          cost.set(o, c);
+          prev.set(o, e);
+          push(c + h(o), o);
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** Gives `c` a destination some way off and the route to it, after its current segment. Leaves the plan empty if nothing is reachable. */
+  private setGoal(c: Vehicle) {
+    c.plan = [];
+    c.goal = -1;
+    const here = this.nodePos[this.endNode(c)];
+    for (let k = 0, routed = 0; k < GOAL_SAMPLES && routed < GOAL_TRIES; k++) {
+      const goal = Math.floor(this.rand() * this.nodePos.length);
+      const d = Math.hypot(this.nodePos[goal].x - here.x, this.nodePos[goal].y - here.y);
+      if (d < GOAL_MIN || d > GOAL_MAX) continue;
+      routed++;
+      const path = this.route(c, goal);
+      if (path) {
+        c.plan = path;
+        c.goal = goal;
+        return;
+      }
+    }
+  }
+
+  /** The segment to take after `cur`: the next of the car's route (planning a new one on arrival), else a random legal turn. Undefined at a one-way dead end. */
+  private choose(c: Vehicle): Step | undefined {
+    const from = this.endNode(c);
+    if (!c.plan.length || this.vnode[c.plan[0].s][c.plan[0].from] !== from) this.setGoal(c);
+    if (c.plan.length) return c.plan.shift();
+    const legal = this.successors(c);
     if (!legal.length) {
       // A dead end: turn around if the street allows it.
-      return this.allowed(cur.s, cur.to, cur.from) ? { s: cur.s, from: cur.to, to: cur.from } : undefined;
+      return this.allowed(c.s, c.to, c.from) ? { s: c.s, from: c.to, to: c.from } : undefined;
     }
-    const straight = legal.find((o) => o.s === cur.s);
+    const straight = legal.find((o) => o.s === c.s);
     return straight && this.rand() < 0.6 ? straight : legal[Math.floor(this.rand() * legal.length)];
   }
 
@@ -264,7 +398,7 @@ export class CarTraffic {
       const forward = ow === 0 ? this.rand() < 0.5 : ow > 0;
       const step: Step = { s, from: forward ? i : i + 1, to: forward ? i + 1 : i };
       const model = pickWeighted(CAR_MODELS, this.rand());
-      const c = { ...step, id: this.nextId++, t: this.rand() * this.segLen(step), model } as Vehicle;
+      const c = { ...step, id: this.nextId++, t: this.rand() * this.segLen(step), model, plan: [] as Step[], goal: -1 } as Vehicle;
       const lp = this.lanePoint(c);
       // Not on top of anyone.
       if (this.cars.some((o) => Math.hypot(o.x - lp.x, o.y - lp.y) < 30) || Math.hypot(player.x - lp.x, player.y - lp.y) < 30) continue;
@@ -522,6 +656,7 @@ export class CarTraffic {
     c.from = pick.from;
     c.to = pick.to;
     c.t = pick.from === best.i ? best.t : this.segLen(c) - best.t;
+    c.plan = [];
     c.next = this.choose(c);
     c.hit = false;
     c.v = 0;
