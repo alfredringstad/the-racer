@@ -234,7 +234,7 @@ export class Router {
     const first = dirOf(p, this.pos[path[0]]);
     const heading0 = { x: Math.cos(heading), y: Math.sin(heading) };
     if (travelled > 12 && first.x * heading0.x + first.y * heading0.y < -0.5)
-      return { turn: 'uturn', text: 'Vänd när det går', metres: metres(travelled) };
+      return { turn: 'uturn', text: 'Gör en laglig u-sväng', metres: metres(travelled) };
 
     // For each junction passed straight through: which sides (-1 left, +1 right) have a street leaving it.
     const passed: Set<number>[] = [];
@@ -272,7 +272,7 @@ export class Router {
           const name = last ? undefined : this.roads[this.edgeBetween(path[i], path[i + 1])?.road ?? 0]?.name;
           // "Second street on the left": the junctions already passed that had a street on this side, plus this one.
           const sideStreets = passed.filter((sides) => sides.has(Math.sign(deg))).length;
-          const place = turn === 'uturn' ? 'Vänd' : sideStreets < ORDINAL.length ? `Ta ${ORDINAL[sideStreets]} till ${side}` : `Sväng ${side}`;
+          const place = turn === 'uturn' ? 'Gör en laglig u-sväng' : sideStreets < ORDINAL.length ? `Ta ${ORDINAL[sideStreets]} till ${side}` : `Sväng ${side}`;
           return far({ turn, text: `${place}${name && turn !== 'uturn' ? `: ${name}` : ''}`, metres: metres(travelled) });
         }
         // Went straight on: remember which sides had a street leaving.
