@@ -31,11 +31,11 @@ interface Car {
 
 /**
  * Things that dress a place for a stretch of the story and are switched on and off by mission steps (`dress`): today the police
- * cordon round the Rådhuset (blue and white tape on posts, three police cars with flashing lights that block the way, officers
+ * cordon round the Rådhuset (blue and white tape on posts, ten police cars with flashing lights that block the way, officers
  * patrolling the perimeter looking for evidence).
  */
 export class Dressings {
-  private on = new Map<string, { objects: Phaser.GameObjects.GameObject[]; cars: Car[]; update?: (time: number) => void; stop?: () => void }>();
+  private on = new Map<string, { bounds: Phaser.Geom.Rectangle; objects: Phaser.GameObjects.GameObject[]; cars: Car[]; update?: (time: number) => void; stop?: () => void }>();
 
   constructor(
     private scene: Phaser.Scene,
@@ -49,6 +49,12 @@ export class Dressings {
     if (!show) return this.hide(id);
     if (this.on.has(id)) return;
     if (id === 'radhuset-police') this.radhusetPolice();
+  }
+
+  /** True when part of the set is on screen (its outer bounds overlap the view, less a small margin so it is properly in sight). */
+  inView(id: string, view: Phaser.Geom.Rectangle) {
+    const d = this.on.get(id);
+    return !!d && Phaser.Geom.Intersects.RectangleToRectangle(d.bounds, Phaser.Geom.Rectangle.Inflate(Phaser.Geom.Rectangle.Clone(view), -64, -64));
   }
 
   private hide(id: string) {
@@ -132,9 +138,16 @@ export class Dressings {
       objects.push(shadow, sprite);
       cars.push({ x, y, heading, sprite });
     };
-    place(minX + W * 0.3, y0 - 20, 4);
-    place(x1 + 22, minY + H * 0.4, 94);
-    place(x0 - 20, minY + H * 0.62, -86);
+    place(minX + W * 0.14, y0 - 20, 4);
+    place(minX + W * 0.52, y0 - 22, -3);
+    place(minX + W * 0.86, y0 - 20, 6);
+    place(x1 + 22, minY + H * 0.22, 94);
+    place(x1 + 24, minY + H * 0.52, 88);
+    place(x1 + 22, minY + H * 0.82, 96);
+    place(x0 - 20, minY + H * 0.32, -86);
+    place(x0 - 22, minY + H * 0.6, -92);
+    place(x0 - 20, minY + H * 0.88, -84);
+    place(minX + W * 0.5, y1 + 18, 176);
 
     // Light bars: two small lamps on each roof, flashing blue and red against each other.
     const lights = scene.add.graphics().setDepth(CAR_DEPTH + 0.1);
@@ -142,10 +155,14 @@ export class Dressings {
 
     // Officers walking back and forth along the sides, stopping now and then to look at the ground.
     const loops: [number, number][][] = [
-      [[minX + W * 0.1, y0 + OFFICER_INSET + 6], [minX + W * 0.6, y0 + OFFICER_INSET + 6]],
-      [[x1 - OFFICER_INSET - 6, minY + H * 0.15], [x1 - OFFICER_INSET - 6, minY + H * 0.7]],
-      [[minX + W * 0.85, y1 - OFFICER_INSET - 4], [minX + W * 0.35, y1 - OFFICER_INSET - 4]],
-      [[x0 + OFFICER_INSET + 6, minY + H * 0.8], [x0 + OFFICER_INSET + 6, minY + H * 0.3]],
+      [[minX + W * 0.08, y0 + OFFICER_INSET + 6], [minX + W * 0.42, y0 + OFFICER_INSET + 6]],
+      [[minX + W * 0.92, y0 + OFFICER_INSET + 6], [minX + W * 0.58, y0 + OFFICER_INSET + 6]],
+      [[x1 - OFFICER_INSET - 6, minY + H * 0.1], [x1 - OFFICER_INSET - 6, minY + H * 0.42]],
+      [[x1 - OFFICER_INSET - 6, minY + H * 0.92], [x1 - OFFICER_INSET - 6, minY + H * 0.58]],
+      [[minX + W * 0.9, y1 - OFFICER_INSET - 4], [minX + W * 0.6, y1 - OFFICER_INSET - 4]],
+      [[minX + W * 0.1, y1 - OFFICER_INSET - 4], [minX + W * 0.4, y1 - OFFICER_INSET - 4]],
+      [[x0 + OFFICER_INSET + 6, minY + H * 0.9], [x0 + OFFICER_INSET + 6, minY + H * 0.58]],
+      [[x0 + OFFICER_INSET + 6, minY + H * 0.1], [x0 + OFFICER_INSET + 6, minY + H * 0.42]],
     ];
     const look = lookIndex('polis');
     const tweens: Phaser.Tweens.Tween[] = [];
@@ -186,6 +203,7 @@ export class Dressings {
     }
 
     this.on.set('radhuset-police', {
+      bounds: new Phaser.Geom.Rectangle(x0 - 26, y0 - 26, x1 - x0 + 52, y1 - y0 + 52), // tape and the cars outside it
       objects,
       cars,
       stop: () => {

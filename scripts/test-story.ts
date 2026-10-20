@@ -45,6 +45,7 @@ class MemStore implements KeyValueStore {
 }
 
 // --- runner, with a scripted fake host
+const viewing = { on: false };
 function fakeHost() {
   const pos = { x: 0, y: 0 };
   const calls: string[] = [];
@@ -76,6 +77,7 @@ function fakeHost() {
     bark: (id) => calls.push(`bark:${id}`),
     prop: (op) => calls.push(`prop:${op.id}`),
     dress: (id, on) => calls.push(`dress:${id}:${on}`),
+    inView: () => viewing.on,
     npc: (op, d) => (calls.push(`npc:${op.id}:${op.remove ? 'remove' : (op.pose ?? 'spawn')}`), d()),
     call: (who, k, d) => (calls.push(`call:${who}:${k}`), pending.push({ kind: 'call', done: d })),
     sound: (n) => calls.push(`sound:${n}`),
@@ -144,6 +146,32 @@ function fakeHost() {
   pending.shift()!.done();
   pos.x = 80; r.update(16);
   check('arriving ends the run', state.hasFlag('arrived') && !r.run && calls.at(-1) !== 'runBegin:30' && calls.includes('runEnd'));
+}
+
+{
+  // A `see` trigger: the first time the scenery is in view the clock stops for a dialogue, once.
+  const { host, pos, calls, pending } = fakeHost();
+  const state = new StoryState();
+  const r = new MissionRunner(state, host, [{ id: 'see', chapter: 1, steps: [{ t: 'goTo', place: 'a', goal: 'g1', radius: 20, seconds: 30, see: { id: 'cordon', key: 'k' } }] }]);
+  pos.x = 500;
+  r.start('see');
+  r.update(1000);
+  check('nothing in view: the clock runs', Math.round(r.run!.left) === 29 && !calls.includes('say:k'));
+  viewing.on = true;
+  r.update(1000);
+  check('in view: dialogue starts, player locked', calls.includes('say:k') && r.busy);
+  pos.x = 80;
+  r.update(5000);
+  check('the clock is stopped and the leg cannot finish meanwhile', Math.round(r.run!.left) === 29 && r.stepIndex === 0);
+  pending.shift()!.done();
+  check('after the dialogue the player is free again', !r.busy);
+  pos.x = 500;
+  r.update(1000);
+  check('the clock runs again', Math.round(r.run!.left) === 28);
+  r.start('see');
+  r.update(100);
+  check('seen only once per game', calls.filter((c) => c === 'say:k').length === 1);
+  viewing.on = false;
 }
 
 {

@@ -74,6 +74,8 @@ export const DIALOGUE: Record<string, DialogueLine[]> = {
   // The dog owner, to the dog (Bosse) who is barking at the man in the flower bed.
   'ch1.owner1': [{ who: 'HUNDÄGAREN', text: 'Vad är det du skäller på, Bosse?' }],
   'ch1.owner2': [{ who: 'HUNDÄGAREN', text: 'Nämen, usch! Håll dig borta från honom!' }],
+  // Driving past the cordon at the Rådhuset: the paper was about the theft last night.
+  'ch1.police': [{ who: 'MICKE', text: 'Polisen letar spår efter stölden i natt. Det var ju det som stod i tidningen.' }],
   // The phone is a new one with no name on the screen. The pocket holds only the car key.
   'ch1.call': [
     { who: 'MICKE', text: 'Hallå? Vem är det?' },

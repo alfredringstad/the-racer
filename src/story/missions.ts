@@ -34,7 +34,7 @@ interface Guard {
 export type Step = Guard &
   (
     /** Drive to a place. With `seconds` it is a timed delivery run: a countdown and a health bar, and running out of time or wrecking the van restarts the leg. */
-    | { t: 'goTo'; place: string; goal: string; radius?: number; seconds?: number }
+    | { t: 'goTo'; place: string; goal: string; radius?: number; seconds?: number; /** While driving there: the first time a set of scenery (a `dress` id) comes into view, the clock stops and this dialogue plays (once per game). */ see?: { id: string; key: string } }
     | { t: 'say'; key: string }
     | { t: 'choose'; key: string; effects: Effect[] }
     | { t: 'card'; key: string }
@@ -110,6 +110,8 @@ export interface StoryHost {
   bark(id: string, times: number): void;
   prop(op: { id: string; place?: string; remove?: boolean }): void;
   dress(id: string, on: boolean): void;
+  /** Whether a set of scenery switched on with `dress` is on screen. */
+  inView(id: string): boolean;
   call(who: Character | 'UNKNOWN', key: string, done: () => void): void;
   sound(name: 'buzz' | 'quiet'): void;
   flashVan(done: () => void): void;
@@ -158,6 +160,8 @@ export class MissionRunner {
   private runOn = false;
   /** A failed run is being reset by the host: the leg must not complete meanwhile. */
   private failing = false;
+  /** A `see` dialogue is playing: the clock is stopped and the leg cannot finish. */
+  private seeing = false;
   private timer?: { left: number; total: number };
 
   constructor(
@@ -208,8 +212,21 @@ export class MissionRunner {
 
   update(dtMs: number) {
     const step = this.mission?.steps[this.index];
-    if (!step || this.failing) return;
+    if (!step || this.failing || this.seeing) return;
     if (step.t === 'goTo') {
+      const see = step.see;
+      if (see && !this.state.hasFlag(`seen.${see.id}`) && this.host.inView(see.id)) {
+        const token = this.token;
+        this.state.setFlag(`seen.${see.id}`);
+        this.seeing = true;
+        this.busy = true;
+        this.host.say(see.key, () => {
+          if (token !== this.token) return;
+          this.seeing = false;
+          this.busy = false;
+        });
+        return;
+      }
       const at = this.host.placePos(step.place);
       const me = this.host.playerPos();
       if (at && Math.hypot(me.x - at.x, me.y - at.y) <= (step.radius ?? DEFAULT_RADIUS)) this.advance();
@@ -253,6 +270,7 @@ export class MissionRunner {
     this.token++;
     this.busy = false;
     this.failing = false;
+    this.seeing = false;
     this.endRun();
     this.host.goal(null);
     // Skip steps whose guard doesn't hold.

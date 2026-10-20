@@ -5,7 +5,7 @@ import type { Mission, Step } from '../missions';
  * ringing in his ears, reads the paper, takes a call from Stefan, and finds the van. Deliveries, the door, Broadway and the flat come next.
  */
 const LEGS: Step[] = [
-  { t: 'goTo', place: 'byggbjornen', goal: 'ch1.d1', seconds: 80 },
+  { t: 'goTo', place: 'byggbjornen', goal: 'ch1.d1', seconds: 80, see: { id: 'radhuset-police', key: 'ch1.police' } },
   { t: 'goTo', place: 'strykjarnet', goal: 'ch1.d2', seconds: 80 },
   { t: 'goTo', place: 'kanelsnurran', goal: 'ch1.d3', seconds: 80 },
   { t: 'goTo', place: 'stadsbiblioteket', goal: 'ch1.d4', seconds: 70 },

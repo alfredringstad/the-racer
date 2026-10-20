@@ -312,6 +312,9 @@ export class StoryDirector implements StoryHost {
     this.audio.bark(times);
     for (let i = 0; i < times; i++) this.scene.time.delayedCall(i * 320, () => this.npcs.say(id, 'VOFF!'));
   }
+  inView(id: string) {
+    return this.dressings.inView(id, this.scene.cameras.main.worldView);
+  }
   dress(id: string, on: boolean) {
     this.dressings.set(id, on);
   }
