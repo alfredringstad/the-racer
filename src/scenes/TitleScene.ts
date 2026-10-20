@@ -61,6 +61,17 @@ export class TitleScene extends Phaser.Scene {
     this.input.keyboard!.on('keydown-SPACE', () => this.start());
     this.input.keyboard!.on('keydown-S', () => this.start('new'));
     if (saved) this.input.keyboard!.on('keydown-L', () => this.start('continue'));
+    // Dev shortcut: a new story that skips the opening and starts as Micke has just got into the van.
+    if (import.meta.env.DEV) {
+      this.outlined('D SKIP OPENING (DEV)', 1, PALETTE.uiAccent, height - 28);
+      this.input.keyboard!.on('keydown-D', () => {
+        const state = new StoryState();
+        state.setFlag('knows.name');
+        state.setProgress('ch1.wake', 46);
+        this.registry.set('storyState', state);
+        this.start('continue');
+      });
+    }
     this.input.on('pointerdown', () => this.start());
   }
 
