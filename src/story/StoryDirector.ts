@@ -20,6 +20,7 @@ import { DeliveryList } from './ui/DeliveryList';
 import { Newspaper } from './ui/Newspaper';
 import { ObjectiveHud } from './ui/ObjectiveHud';
 import { Phone } from './ui/Phone';
+import { RunHud } from './ui/RunHud';
 
 export type StoryMode = 'new' | 'continue';
 
@@ -57,6 +58,11 @@ export class StoryDirector implements StoryHost {
   private npcs: StoryNpcs;
   private audio: StoryAudio;
   private phone = new Phone();
+  private runHud: RunHud;
+  /** Van health during a timed run, 0..100, and where the leg began (for a retry). */
+  private health = 100;
+  private runStart?: { x: number; y: number; heading: number };
+  private lastHit = 0;
 
   /**
    * The story state for this run: a fresh one for a new story, else the one in the registry (a restart) or the saved game.
@@ -99,6 +105,7 @@ export class StoryDirector implements StoryHost {
     this.dialogue.onFlag = (flag) => this.state.setFlag(flag);
     this.cinema = new Cinematics(scene, { target: opts.car, lerp: opts.followLerp });
     this.hud = new ObjectiveHud(scene, opts.metresPerTile / TILE_SIZE);
+    this.runHud = new RunHud(scene);
 
     const { width } = scene.scale;
     this.clockBg = scene.add.image(0, 2, 'px').setOrigin(0).setTint(PALETTE.uiBg).setAlpha(0.75).setScrollFactor(0).setDepth(99);
@@ -139,12 +146,21 @@ export class StoryDirector implements StoryHost {
     const g = this.goalNow && this.places.get(this.goalNow.place);
     this.hud.set(this.goalNow && g ? { text: GOALS[this.goalNow.key] ?? '', x: g.x, y: g.y, place: placeById(this.goalNow.place)?.name ?? '' } : undefined);
     this.hud.update(time, this.opts.car, this.locked);
+    const run = this.runner.run;
+    this.opts.car.condition = run ? 0.6 + 0.4 * (this.health / 100) : 1;
+    // While a run is on, the countdown and health bar take the place of the clock; both hide with the rest of the HUD while zoomed.
+    const hudOn = !!run && this.hidden.length === 0;
+    if (hudOn !== this.runHud.visible) this.runHud.show(hudOn);
+    this.clock.setVisible(!run && this.hidden.length === 0);
+    this.clockBg.setVisible(!run && this.hidden.length === 0);
+    if (run) this.runHud.update(delta, run.left, this.health);
     this.debug?.setText(this.debugText());
   }
 
   destroy() {
     for (const [ev, fn] of this.keyHandlers) this.scene.input.keyboard?.off(ev, fn);
     this.hud.destroy();
+    this.runHud.destroy();
     this.dialogue.hide();
     this.npcs.clear();
     this.audio.destroy();
@@ -361,6 +377,47 @@ export class StoryDirector implements StoryHost {
     car.vx = car.vy = 0;
     this.scene.cameras.main.centerOn(at.x, at.y);
   }
+  runBegin() {
+    this.health = 100;
+    const car = this.opts.car;
+    this.runStart = { x: car.x, y: car.y, heading: car.heading };
+  }
+  runEnd() {
+    this.opts.car.condition = 1;
+  }
+  runFailed(reason: 'time' | 'wrecked', done: () => void) {
+    const key = reason === 'time' ? 'run.late' : 'run.wrecked';
+    this.cinema.fade('out', 500, () =>
+      this.showModal(
+        this.cinema.card(CARDS[key], () => {
+          this.modal = undefined;
+          const car = this.opts.car;
+          const at = this.runStart;
+          if (at) {
+            car.x = at.x;
+            car.y = at.y;
+            car.heading = at.heading;
+            car.vx = car.vy = 0;
+            this.scene.cameras.main.centerOn(at.x, at.y);
+          }
+          this.health = 100;
+          this.cinema.fade('in', 500, done);
+        }),
+      ),
+    );
+  }
+
+  /** Damage to the van from a crash (`impact`, px/s) or from running people over (`people`); only counts during a timed run. */
+  damage(time: number, impact: number, people: number) {
+    if (!this.runner.run || this.locked) return;
+    let hit = people * 6;
+    if (impact > 25) hit += Math.min(30, (impact - 10) * 0.1);
+    if (hit <= 0 || time - this.lastHit < 350) return;
+    this.lastHit = time;
+    this.health = Math.max(0, this.health - hit);
+    if (this.health <= 0) this.runner.fail('wrecked');
+  }
+
   timeChanged(time: TimeOfDay) {
     this.opts.setNight(time === 'night');
   }

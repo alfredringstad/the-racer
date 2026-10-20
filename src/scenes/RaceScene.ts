@@ -382,11 +382,13 @@ export class RaceScene extends Phaser.Scene {
     const view = this.cameras.main.worldView;
     const night = this.lighting.night;
     const hazard = this.attract ? this.attractHazard() : car;
-    if (this.crowd.update(delta, view, hazard, night) + this.cyclists.update(delta, view, hazard, night) > 0) {
+    const knocked = this.crowd.update(delta, view, hazard, night) + this.cyclists.update(delta, view, hazard, night);
+    if (knocked > 0) {
       car.vx *= 0.8;
       car.vy *= 0.8;
     }
     this.traffic.update(delta, view, hazard, night);
+    this.story?.damage(time, car.impact, knocked);
     this.track.updateChunks(this.cameras.main.worldView);
     this.track.updateSignals(time);
 

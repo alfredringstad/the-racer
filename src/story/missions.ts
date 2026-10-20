@@ -33,7 +33,8 @@ interface Guard {
 
 export type Step = Guard &
   (
-    | { t: 'goTo'; place: string; goal: string; radius?: number }
+    /** Drive to a place. With `seconds` it is a timed delivery run: a countdown and a health bar, and running out of time or wrecking the van restarts the leg. */
+    | { t: 'goTo'; place: string; goal: string; radius?: number; seconds?: number }
     | { t: 'say'; key: string }
     | { t: 'choose'; key: string; effects: Effect[] }
     | { t: 'card'; key: string }
@@ -112,6 +113,10 @@ export interface StoryHost {
   /** The active objective (or null for none). */
   goal(goal: { key: string; place: string } | null): void;
   teleport(place: string): void;
+  /** A timed run starts (`seconds` on the clock), ends (arrived, or the mission moved on), or fails (`time` or `wrecked`: put the player back at the start of the leg, then call `done`). */
+  runBegin(seconds: number): void;
+  runEnd(): void;
+  runFailed(reason: 'time' | 'wrecked', done: () => void): void;
   /** The time of day changed. */
   timeChanged(time: TimeOfDay): void;
 }
@@ -146,6 +151,11 @@ export class MissionRunner {
   private waiting = 0;
   /** True while a step that needs the player to do nothing but watch (dialogue, card, ...) is running. */
   busy = false;
+  /** The running timed leg, if any. */
+  private runOn = false;
+  /** A failed run is being reset by the host: the leg must not complete meanwhile. */
+  private failing = false;
+  private timer?: { left: number; total: number };
 
   constructor(
     readonly state: StoryState,
@@ -158,6 +168,11 @@ export class MissionRunner {
   }
   get stepIndex() {
     return this.index;
+  }
+
+  /** Seconds left and total of the current timed run. */
+  get run() {
+    return this.timer;
   }
 
   find(id: string) {
@@ -180,23 +195,49 @@ export class MissionRunner {
   }
 
   stop() {
+    this.endRun();
     this.mission = undefined;
     this.token++;
     this.busy = false;
+    this.failing = false;
     this.host.goal(null);
   }
 
   update(dtMs: number) {
     const step = this.mission?.steps[this.index];
-    if (!step) return;
+    if (!step || this.failing) return;
     if (step.t === 'goTo') {
       const at = this.host.placePos(step.place);
       const me = this.host.playerPos();
       if (at && Math.hypot(me.x - at.x, me.y - at.y) <= (step.radius ?? DEFAULT_RADIUS)) this.advance();
+      else if (this.timer) {
+        this.timer.left -= dtMs / 1000;
+        if (this.timer.left <= 0) this.fail('time');
+      }
     } else if (step.t === 'wait') {
       this.waiting -= dtMs / 1000;
       if (this.waiting <= 0) this.advance();
     }
+  }
+
+  /** The timed run is lost: the host puts the player back at the start of the leg and the step begins again. */
+  fail(reason: 'time' | 'wrecked') {
+    const step = this.mission?.steps[this.index];
+    if (!this.timer || step?.t !== 'goTo') return;
+    const token = this.token;
+    this.timer = undefined;
+    this.failing = true;
+    this.busy = true;
+    this.host.runFailed(reason, () => {
+      if (token === this.token) this.enter(this.index);
+    });
+  }
+
+  private endRun() {
+    if (!this.timer && !this.runOn) return;
+    this.timer = undefined;
+    this.runOn = false;
+    this.host.runEnd();
   }
 
   private advance() {
@@ -208,6 +249,8 @@ export class MissionRunner {
     if (!m) return;
     this.token++;
     this.busy = false;
+    this.failing = false;
+    this.endRun();
     this.host.goal(null);
     // Skip steps whose guard doesn't hold.
     while (i < m.steps.length) {
@@ -230,6 +273,11 @@ export class MissionRunner {
     switch (step.t) {
       case 'goTo':
         this.host.goal({ key: step.goal, place: step.place });
+        if (step.seconds) {
+          this.timer = { left: step.seconds, total: step.seconds };
+          this.runOn = true;
+          this.host.runBegin(step.seconds);
+        }
         break;
       case 'wait':
         this.waiting = step.seconds;

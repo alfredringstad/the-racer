@@ -67,7 +67,7 @@ export const CH1: Mission[] = [
       { t: 'bars', on: false },
       { t: 'crowd', level: 'normal' },
       // Placeholder until the deliveries exist.
-      { t: 'goTo', place: 'radhuset', goal: 'ch1.first' },
+      { t: 'goTo', place: 'radhuset', goal: 'ch1.first', seconds: 150 },
       { t: 'effect', effect: { flags: ['ch1.opening.done'] } },
     ],
   },

@@ -62,6 +62,9 @@ function fakeHost() {
     look: (p, _h, d) => (calls.push(`look:${p}`), d()),
     goal: (g) => calls.push(g ? `goal:${g.key}` : 'goal:none'),
     teleport: (p) => calls.push(`tp:${p}`),
+    runBegin: (s) => calls.push(`runBegin:${s}`),
+    runEnd: () => calls.push('runEnd'),
+    runFailed: (r, d) => (calls.push(`runFailed:${r}`), pending.push({ kind: 'run', done: d })),
     timeChanged: (t) => calls.push(`time:${t}`),
     focus: (t, _ms, d) => (calls.push(`focus:${t.place ?? t.npc}`), d()),
     follow: (d) => (calls.push('follow'), d()),
@@ -116,6 +119,30 @@ function fakeHost() {
   check('mission done, next mission started', state.data.done.includes('m1') && r.current?.id === 'm2');
   r.update(600); check('wait holds', !state.hasFlag('m2done'));
   r.update(600); check('wait ends', state.hasFlag('m2done') && state.data.mission === null && state.data.done.includes('m2'));
+}
+
+{
+  // A timed goTo: the clock runs, arriving ends the run, running out of time or wrecking the van restarts the leg.
+  const { host, pos, calls, pending } = fakeHost();
+  const state = new StoryState();
+  const r = new MissionRunner(state, host, [{ id: 'run', chapter: 1, steps: [{ t: 'goTo', place: 'a', goal: 'g1', radius: 20, seconds: 30 }, { t: 'effect', effect: { flags: ['arrived'] } }] }]);
+  pos.x = 500;
+  r.start('run');
+  check('timed goTo starts a run', calls.includes('runBegin:30') && r.run?.left === 30 && !r.busy);
+  r.update(10000);
+  check('the clock counts down', Math.round(r.run!.left) === 20);
+  r.update(21000);
+  check('out of time: the host is told and the player is locked', calls.includes('runFailed:time') && r.busy && !r.run);
+  pos.x = 80; r.update(16);
+  check('arriving while the failure is shown does not finish the leg', !state.hasFlag('arrived'));
+  pos.x = 500;
+  pending.shift()!.done();
+  check('after the retry the leg starts again with a full clock', r.run?.left === 30 && !r.busy && calls.filter((c) => c === 'runBegin:30').length === 2);
+  r.fail('wrecked');
+  check('wrecking the van fails the run too', calls.includes('runFailed:wrecked'));
+  pending.shift()!.done();
+  pos.x = 80; r.update(16);
+  check('arriving ends the run', state.hasFlag('arrived') && !r.run && calls.at(-1) !== 'runBegin:30' && calls.includes('runEnd'));
 }
 
 {

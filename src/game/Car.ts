@@ -39,6 +39,8 @@ export class Car {
   slip = 0;
   /** Impact speed of a collision this frame, 0 if none. */
   impact = 0;
+  /** 1 = as new; below that the vehicle is damaged and loses top speed and acceleration (set by the story's delivery runs). */
+  condition = 1;
   /** Ground heights, for slope physics (set by the scene). */
   terrain?: Terrain;
   /** Grade along the direction of travel (rise per metre; +0.05 = 5% uphill), for the HUD. */
@@ -168,8 +170,8 @@ export class Car {
     }
 
     // Longitudinal
-    const maxSpeed = s.maxSpeed;
-    const engine = v.engine * s.accel * (1 - v.engineFade * Phaser.Math.Clamp(vF / maxSpeed, 0, 1));
+    const maxSpeed = s.maxSpeed * this.condition;
+    const engine = v.engine * s.accel * (0.5 + 0.5 * this.condition) * (1 - v.engineFade * Phaser.Math.Clamp(vF / maxSpeed, 0, 1));
     if (input.throttle) vF += (vF < -1 ? v.brake : engine) * dt;
     if (input.brake) vF -= (vF > 1 ? v.brake : v.reverseAccel * s.accel) * dt;
     if (input.handbrake) vF -= Math.sign(vF) * Math.min(Math.abs(vF), v.brake * 0.35 * dt);

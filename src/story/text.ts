@@ -94,6 +94,8 @@ export const GOALS: Record<string, string> = {
 
 /** Full-screen text cards (fade to black, text, fade back). */
 export const CARDS: Record<string, string> = {
+  'run.late': 'För sent!\nKunden hann gå. Försök igen.',
+  'run.wrecked': 'Bilen är körd i botten!\nDu får börja om från början.',
 };
 
 export const ORDERS: Record<string, OrderList> = {
