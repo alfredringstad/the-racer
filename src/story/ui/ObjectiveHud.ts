@@ -29,6 +29,7 @@ export class ObjectiveHud {
   private guideBar: Phaser.GameObjects.Image;
   private guideText: Phaser.GameObjects.BitmapText;
   private guideIcon: Phaser.GameObjects.Graphics;
+  private frame: Phaser.GameObjects.Graphics;
   private guidance?: Guidance;
 
   constructor(
@@ -41,7 +42,8 @@ export class ObjectiveHud {
     this.goal = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiAccent).setScrollFactor(0).setDepth(DEPTH + 1);
     this.dist = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH + 1);
     this.guideBar = scene.add.image(0, height - 28, 'px').setOrigin(0).setTint(PALETTE.signBlue).setAlpha(0.92).setScrollFactor(0).setDepth(DEPTH).setVisible(false);
-    this.guideText = scene.add.bitmapText(0, height - 28, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH + 1).setVisible(false);
+    this.guideText = scene.add.bitmapText(0, height - 18, FONT.key, '').setTint(PALETTE.uiText).setScrollFactor(0).setDepth(DEPTH + 1).setVisible(false);
+    this.frame = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 2);
     this.guideIcon = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
     this.arrow = scene.add.graphics().setScrollFactor(0).setDepth(DEPTH + 1);
     this.ring = scene.add.graphics().setDepth(15);
@@ -71,8 +73,13 @@ export class ObjectiveHud {
     const v = this.view;
     this.arrow.clear();
     this.ring.clear();
-    this.drawGuide(hidden || !v);
-    if (!v) return;
+    this.guideIcon.clear();
+    this.frame.clear();
+    if (!v) {
+      this.guideBar.setVisible(false);
+      this.guideText.setVisible(false);
+      return;
+    }
     this.bar.setVisible(!hidden);
     this.goal.setVisible(!hidden);
     this.dist.setVisible(!hidden);
@@ -80,11 +87,7 @@ export class ObjectiveHud {
     const cam = this.scene.cameras.main;
     const metres = Math.round(Math.hypot(v.x - player.x, v.y - player.y) * this.metresPerPx);
     this.dist.setText(fontSafe(`${metres} M`));
-    const textW = this.goal.width + 6 + this.dist.width;
-    const x0 = Math.round((width - textW) / 2);
-    this.goal.setX(x0);
-    this.dist.setX(x0 + this.goal.width + 6);
-    this.bar.setX(x0 - 2).setDisplaySize(textW + 3, 9);
+    this.layoutPanel(hidden);
 
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
     const sx = v.x - cam.worldView.x;
@@ -117,28 +120,41 @@ export class ObjectiveHud {
     }
   }
 
-  private drawGuide(hidden: boolean) {
-    const g = this.guidance;
-    const icon = this.guideIcon.clear();
-    if (!g || hidden) {
-      this.guideBar.setVisible(false);
-      this.guideText.setVisible(false);
-      return;
-    }
+  /**
+   * The goal and the GPS instruction are one panel: the goal on top (a person takes shortcuts, so the target matters more than the
+   * legal route), the instruction right under it, both the width of the wider of the two and in a common frame.
+   */
+  private layoutPanel(hidden: boolean) {
     const { width, height } = this.scene.scale;
-    const dist = g.turn === 'arrive' ? '' : g.metres >= 1000 ? `  ${(g.metres / 1000).toFixed(1)} KM` : `  ${Math.max(10, Math.round(g.metres / 10) * 10)} M`;
-    this.guideText.setText(fontSafe(g.text + dist)).setVisible(true);
-    const textW = this.guideText.width;
-    const total = 11 + textW; // icon cell + gap + text
-    const x0 = Math.round((width - total) / 2);
-    const y = height - 28;
-    this.guideBar.setVisible(true).setPosition(x0 - 2, y).setDisplaySize(total + 5, 9);
-    this.guideText.setPosition(x0 + 11, y);
-    drawTurnIcon(icon, x0 + 3, y + 4, g.turn);
+    const g = hidden ? undefined : this.guidance;
+    const goalW = this.goal.width + 6 + this.dist.width;
+    let guideW = 0;
+    if (g) {
+      const dist = g.turn === 'arrive' ? '' : g.metres >= 1000 ? `  ${(g.metres / 1000).toFixed(1)} KM` : `  ${Math.max(10, Math.round(g.metres / 10) * 10)} M`;
+      this.guideText.setText(fontSafe(g.text + dist));
+      guideW = 11 + this.guideText.width; // icon cell, gap, text
+    }
+    const w = Math.max(goalW, guideW) + 4;
+    const x0 = Math.round((width - w) / 2);
+    const goalY = g ? height - 27 : height - 18;
+    this.bar.setPosition(x0, goalY).setDisplaySize(w, 9);
+    const gx = x0 + Math.round((w - goalW) / 2);
+    this.goal.setPosition(gx, goalY);
+    this.dist.setPosition(gx + this.goal.width + 6, goalY);
+    this.guideBar.setVisible(!!g);
+    this.guideText.setVisible(!!g);
+    if (!g) return;
+    const gy = height - 18;
+    this.guideBar.setPosition(x0, gy).setDisplaySize(w, 9);
+    const ix = x0 + Math.round((w - guideW) / 2);
+    this.guideText.setPosition(ix + 11, gy);
+    drawTurnIcon(this.guideIcon, ix + 3, gy + 4, g.turn);
+    this.frame.lineStyle(1, PALETTE.uiAccent, 0.9);
+    this.frame.strokeRect(x0 - 0.5, goalY - 0.5, w + 1, 19);
   }
 
   destroy() {
-    for (const o of [this.bar, this.goal, this.dist, this.arrow, this.ring, this.guideBar, this.guideText, this.guideIcon]) o.destroy();
+    for (const o of [this.bar, this.goal, this.dist, this.arrow, this.ring, this.guideBar, this.guideText, this.guideIcon, this.frame]) o.destroy();
   }
 }
 
