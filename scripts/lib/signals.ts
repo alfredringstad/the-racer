@@ -20,9 +20,14 @@ export interface SignalJunctions {
 }
 
 export function findSignalJunctions(roads: MarkingRoad[], specialNodes: Map<number, Record<string, string>>, mPerPx: number): SignalJunctions {
-  const uses = new Map<number, number>();
-  for (const r of roads) for (const n of r.nodes) uses.set(n, (uses.get(n) ?? 0) + 1);
-  const isJunction = (n: number) => (uses.get(n) ?? 0) > 1;
+  // Arms leaving each node, counting only roads that can carry signals: a plain split of one street (2 arms) or a
+  // driveway off it (service arms don't count) is not a junction.
+  const arms = new Map<number, number>();
+  for (const r of roads) {
+    if (NO_SIGNAL_ARMS.has(r.tags.highway ?? '')) continue;
+    r.nodes.forEach((n, i) => arms.set(n, (arms.get(n) ?? 0) + (i === 0 || i === r.nodes.length - 1 ? 1 : 2)));
+  }
+  const isJunction = (n: number) => (arms.get(n) ?? 0) > 2;
   const tagged = (n: number) => specialNodes.get(n)?.highway === 'traffic_signals';
   const junctions = new Set<number>();
   const absorbed = new Set<number>();
