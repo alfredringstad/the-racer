@@ -265,12 +265,17 @@ export class StoryDirector implements StoryHost {
       }),
     );
   }
-  orders(key: string, done: () => void) {
+  orders(key: string, done: () => void, opts: { checked?: number; delivered?: boolean } = {}) {
     this.showModal(
-      this.deliveryList.open(this.scene, ORDERS[key], () => {
-        this.modal = undefined;
-        done();
-      }),
+      this.deliveryList.open(
+        this.scene,
+        ORDERS[key],
+        () => {
+          this.modal = undefined;
+          done();
+        },
+        { checked: opts.checked, tick: opts.delivered, onTick: () => this.audio.delivered() },
+      ),
     );
   }
   fade(dir: 'out' | 'in', ms: number, done: () => void) {

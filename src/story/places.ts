@@ -37,9 +37,9 @@ export const PLACES: readonly Place[] = [
   p('kaktus-van', 'BUDBILEN', 58.594205, 16.184742), // on the gravel path east of the bed
   // Chapter 1 deliveries. Each is a drivable spot beside the real building or shop it stands in for.
   p('byggbjornen', 'BYGGBJÖRNEN', 58.591393, 16.186594, 36), // Drottninggatan, just south of the Rådhuset (the hobby shop Hobbyhörnan)
-  p('strykjarnet', 'STRYKJÄRNET', 58.589039, 16.179882, 36),
+  p('strykjarnet', 'STRYKJÄRNET', 58.58912, 16.18035, 36), // the cobbled lane on the east side of the building, by the main entrance of Arbetets museum
   p('kanelsnurran', 'KANELSNURRAN', 58.587055, 16.189142, 36), // Drottninggatan (Wayne's Coffee)
-  p('stadsbiblioteket', 'STADSBIBLIOTEKET', 58.584922, 16.190944, 36), // the plaza on the library's east side
+  p('stadsbiblioteket', 'STADSBIBLIOTEKET', 58.58453, 16.19061, 36), // the plaza by the library's main entrance (OSM entrance=main) on the south side
   p('tidningshuset', 'TIDNINGSHUSET', 58.588379, 16.185907, 36), // Gamla torget; a fictional newspaper office
   // Later places are added here as their chapters are built (Kaktusplanteringen, Herrebrogatan, ...).
 ];

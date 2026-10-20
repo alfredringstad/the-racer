@@ -19,7 +19,7 @@ export const CH1: Mission[] = [
     id: 'ch1.wake',
     chapter: 1,
     start: { place: 'kaktus-van', heading: 35 },
-    checkpoints: [0, 46, 48, 50, 52, 54], // the cutscene is replayed from its start; after it, a restart picks up at the start of the leg it was on
+    checkpoints: [0, 46, 49, 52, 55, 58], // the cutscene is replayed from its start; after it, a restart picks up at the start of the leg it was on
     steps: [
       // Black screen, then the world fades in on a person walking a dog across the lawn. Micke is lying in the flower bed just out of frame.
       { t: 'fade', dir: 'out', ms: 1 },
@@ -78,7 +78,8 @@ export const CH1: Mission[] = [
       { t: 'crowd', level: 'normal' },
       // The five deliveries, north to south and back up. The Rådhuset is behind a police cordon for the rest of the day; each leg switches it on
       // again (it does nothing when it already is), so a reload at any leg still finds it.
-      ...LEGS.flatMap((leg) => [{ t: 'dress', id: 'radhuset-police', on: true } as const, leg]),
+      // After each leg the list opens with that stop ticked off and the next one marked; the next clock starts when it is closed.
+      ...LEGS.flatMap((leg, i) => [{ t: 'dress', id: 'radhuset-police', on: true } as const, leg, { t: 'orders', key: 'ch1.orders', checked: i + 1, delivered: true } as const]),
       { t: 'effect', effect: { flags: ['ch1.deliveries.done'] } },
     ],
   },

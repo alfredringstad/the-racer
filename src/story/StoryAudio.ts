@@ -119,6 +119,12 @@ export class StoryAudio {
     this.beep(2100, 0.07, 0.14);
   }
 
+  /** A delivery ticked off the list: a short two-note rise. */
+  delivered() {
+    this.beep(880, 0.08, 0);
+    this.beep(1320, 0.12, 0.09);
+  }
+
   /** The click and low blip of the other end hanging up. */
   hangUp() {
     this.beep(420, 0.12, 0);
