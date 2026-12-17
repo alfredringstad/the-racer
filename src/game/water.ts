@@ -1,4 +1,5 @@
-import type { TiledMap, TrackMap } from './TrackMap';
+import type { TiledMap } from './TrackMap';
+import type { World } from '../world/World';
 import { TILE_SIZE } from './tiles';
 
 /** Motala ström flows east through Norrköping into Bråviken, so the current is oriented east. */
@@ -19,27 +20,31 @@ type Vec = { x: number; y: number };
  */
 export class Waterway {
   private readonly bridge: Uint8Array;
+  private readonly width: number;
+  private readonly height: number;
 
   constructor(
     map: TiledMap,
-    private readonly track: TrackMap,
+    private readonly track: World,
   ) {
-    this.bridge = new Uint8Array(track.width * track.height);
+    this.width = Math.ceil(track.widthPx / TILE_SIZE);
+    this.height = Math.ceil(track.heightPx / TILE_SIZE);
+    this.bridge = new Uint8Array(this.width * this.height);
     for (const o of map.layers.find((l) => l.name === 'bridges')?.objects ?? []) {
       const r = Math.round(o.y / TILE_SIZE);
       const c0 = Math.round(o.x / TILE_SIZE);
       const w = Math.round((o.width ?? 0) / TILE_SIZE);
-      for (let c = c0; c < c0 + w; c++) if (this.inBounds(c, r)) this.bridge[r * track.width + c] = 1;
+      for (let c = c0; c < c0 + w; c++) if (this.inBounds(c, r)) this.bridge[r * this.width + c] = 1;
     }
   }
 
   private inBounds(c: number, r: number) {
-    return c >= 0 && r >= 0 && c < this.track.width && r < this.track.height;
+    return c >= 0 && r >= 0 && c < this.width && r < this.height;
   }
 
   private waterTile(c: number, r: number) {
     if (!this.inBounds(c, r)) return false;
-    return this.bridge[r * this.track.width + c] === 1 || this.track.baseSurfaceAt(c * TILE_SIZE + 1, r * TILE_SIZE + 1) === 'water';
+    return this.bridge[r * this.width + c] === 1 || this.track.groundAt(c * TILE_SIZE + 1, r * TILE_SIZE + 1) === 'water';
   }
 
   isWater(x: number, y: number) {
@@ -95,7 +100,7 @@ export class Waterway {
         for (let dc = -SPAWN_CLEARANCE; dc <= SPAWN_CLEARANCE; dc++) if (!this.waterTile(c + dc, r + dr)) return false;
       return true;
     };
-    const maxR = Math.max(this.track.width, this.track.height);
+    const maxR = Math.max(this.width, this.height);
     for (let d = 0; d < maxR; d++)
       for (let k = -d; k <= d; k++)
         for (const [c, r] of [[c0 + k, r0 - d], [c0 + k, r0 + d], [c0 - d, r0 + k], [c0 + d, r0 + k]]) {

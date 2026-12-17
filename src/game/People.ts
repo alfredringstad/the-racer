@@ -3,7 +3,8 @@ import { FONT } from './font';
 import { PALETTE } from './palette';
 import { ADULTS, DOGS, KIDS, sheetFrame, type Facing, type SheetSpec } from './people-sheet';
 import { WalkGrid, type WalkKind } from './WalkGrid';
-import { prop, type TiledMap, type TrackMap } from './TrackMap';
+import { prop, type TiledMap } from './TrackMap';
+import type { World } from '../world/World';
 import type { TramTraffic } from './Trams';
 import type { Surface } from './tiles';
 
@@ -168,7 +169,7 @@ export class Crowd {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly track: TrackMap,
+    private readonly track: World,
     map: TiledMap,
     private readonly trams?: TramTraffic,
   ) {
@@ -184,7 +185,7 @@ export class Crowd {
     for (const o of map.layers.find((l) => l.name === 'roundabouts')?.objects ?? []) this.roundabouts.push({ x: o.x, y: o.y, r: prop<number>(o.properties, 'r') ?? 0 });
     for (const o of map.layers.find((l) => l.name === 'tram')?.objects ?? []) if (o.type === 'stop') this.stops.push({ x: o.x, y: o.y, refill: 0 });
     this.leashes = scene.add.graphics().setDepth(8.2);
-    this.grid = new WalkGrid((x, y) => this.walkKind(x, y), (x, y) => track.chunkBuilt(x, y));
+    this.grid = new WalkGrid((x, y) => this.walkKind(x, y), (x, y) => track.readyAt(x, y));
   }
 
   private rand() {
@@ -214,7 +215,7 @@ export class Crowd {
     if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return 0;
     const s = this.track.surfaceAt(x, y);
     // Cobbled carriageways (Drottninggatan and the like) are for trams and crossing, not strolling: people keep to the sidewalks.
-    if (s === 'cobble' && this.track.shapes.cobbleRoadAt(x, y)) return this.zebraAt(x, y) ? 1 : 0;
+    if (s === 'cobble' && this.track.cobbleCarriagewayAt(x, y)) return this.zebraAt(x, y) ? 1 : 0;
     if (s === 'grass') return 2;
     return WALKABLE.has(s) || this.zebraAt(x, y) ? 1 : 0;
   }

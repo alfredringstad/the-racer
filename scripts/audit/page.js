@@ -19,9 +19,14 @@
     });
 
   window.__audit = {
+    /** How long chunk builds took during this render (games from before ChunkStats: undefined). */
+    stats() {
+      return track.buildStats && { chunks: track.buildStats.chunks, maxChunkMs: track.buildStats.maxChunkMs, stages: track.buildStats.summary() };
+    },
     setup() {
       for (const s of game.scene.getScenes(true)) if (s !== race) s.scene.stop();
       race.scene.pause();
+      track.buildStats?.reset();
       game.loop.sleep();
       game.scale.resize(SIZE, SIZE);
       cam.stopFollow();

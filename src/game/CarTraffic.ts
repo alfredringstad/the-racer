@@ -4,7 +4,8 @@ import { CAR_MODELS, ensureCarTextures, paintKey, pickWeighted, type CarModel } 
 import { PALETTE } from './palette';
 import type { Crowd, CrowdHazard } from './People';
 import type { CyclistTraffic } from './Cyclists';
-import { prop, type TiledMap, type TrackMap } from './TrackMap';
+import { prop, type TiledMap } from './TrackMap';
+import type { World } from '../world/World';
 import { RoutePlanner, type Step } from './RoutePlanner';
 import type { TramTraffic } from './Trams';
 
@@ -159,7 +160,7 @@ export class CarTraffic {
     map: TiledMap,
     private readonly crowd?: Crowd,
     private readonly trams?: TramTraffic,
-    private readonly track?: TrackMap,
+    private readonly track?: World,
     private readonly cyclists?: CyclistTraffic,
   ) {
     for (const o of map.layers.find((l) => l.name === 'streets')?.objects ?? []) {

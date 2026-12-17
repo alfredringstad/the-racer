@@ -22,6 +22,8 @@ export interface RenderMeta {
   commit: string;
   /** Frames that were rendered, as [column, row]. */
   frames: [number, number][];
+  /** Chunk build timings during the render (versions with ChunkStats only). */
+  chunkStats?: { chunks: number; maxChunkMs: number; stages: { stage: string; n: number; meanMs: number; maxMs: number; totalMs: number }[] };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -171,6 +173,7 @@ export async function render(name: string, commit?: string, around?: [number, nu
           if (process.stderr.isTTY) process.stderr.write(`\r  ${meta.frames.length} frames`);
         }
       if (process.stderr.isTTY) process.stderr.write('\r\x1b[K');
+      meta.chunkStats = await evaluate<RenderMeta['chunkStats']>('window.__audit.stats?.()');
       writeFileSync(join(part, 'pixels.gz'), gzipSync(Buffer.concat([surface, level]), { level: 3 }));
       writeFileSync(join(part, 'map.json'), readFileSync(join(root, MAP)));
       writeFileSync(join(part, 'meta.json'), JSON.stringify(meta));

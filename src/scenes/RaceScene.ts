@@ -113,46 +113,46 @@ export class RaceScene extends Phaser.Scene {
         ? new Terrain(heightData, this.bridgeMask(mapData), this.waterMask())
         : undefined;
     if (terrain && HILLSHADE_ENABLED)
-      this.track.chunkDecorators.push((key, x, y, w, h) => {
-        const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py), (px, py) => this.track.baseSurfaceAt(px, py));
+      this.track.addChunkDecorator('terrain', (key, x, y, w, h) => {
+        const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py), (px, py) => this.track.groundAt(px, py));
         return shade && { objects: [shade], textures: [key] };
       });
     const markings = new RoadMarkings(mapData);
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('markings', (key, x, y, w, h) => {
       const paint = markings.drawChunk(this, key, x, y, w, h);
       return paint && { objects: [paint], textures: [key] };
     });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('barriers', (key, x, y, w, h) => {
       const lines = this.track.barriers.drawChunk(this, key, x, y, w, h);
       return lines && { objects: [lines], textures: [key] };
     });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('furniture', (key, x, y, w, h) => {
       const things = this.track.furniture.drawChunk(this, key, x, y, w, h);
       return things && { objects: [things], textures: [key] };
     });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('furnitureTops', (key, x, y, w, h) => {
       const tops = this.track.furniture.drawTops(this, key, x, y, w, h);
       return tops && { objects: [tops], textures: [key] };
     });
-    this.track.chunkDecorators.push((_key, x, y, w, h) => {
+    this.track.addChunkDecorator('parkedCars', (_key, x, y, w, h) => {
       const cars = this.track.parkedCars.drawChunk(this, x, y, w, h);
       return cars && { objects: cars };
     });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('entrances', (key, x, y, w, h) => {
       const doors = this.track.entrances.drawChunk(this, key, x, y, w, h);
       return doors && { objects: [doors], textures: [key] };
     });
     const plates = new AddressPlates(mapData);
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('plates', (key, x, y, w, h) => {
       const sign = plates.drawChunk(this, key, x, y, w, h);
       return sign && { objects: [sign], textures: [key] };
     });
     const shopSigns = new ShopSigns(mapData);
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('shopSigns', (key, x, y, w, h) => {
       const sign = shopSigns.drawChunk(this, key, x, y, w, h);
       return sign && { objects: [sign], textures: [key] };
     });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('tramRails', (key, x, y, w, h) => {
       const rails = this.tram.drawChunk(this, key, x, y, w, h);
       return rails && { objects: [rails], textures: [key] };
     });
@@ -307,7 +307,7 @@ export class RaceScene extends Phaser.Scene {
     // Decks of oblique bridges (vector shapes over water tiles).
     for (let r = 0; r < this.track.height; r++)
       for (let c = 0; c < this.track.width; c++)
-        if (this.track.baseSurfaceAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8) === 'water' && this.track.shapes.bridgeAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8)) mask[r * this.track.width + c] = 1;
+        if (this.track.groundAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8) === 'water' && this.track.shapes.bridgeAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8)) mask[r * this.track.width + c] = 1;
     return mask;
   }
 

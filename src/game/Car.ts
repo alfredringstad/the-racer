@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import type { DriveInput } from './input';
 import type { SurfaceParams } from './surfaces';
-import { LAMP_RADIUS, type TrackMap } from './TrackMap';
+import { LAMP_RADIUS } from './TrackMap';
+import type { World } from '../world/World';
 import { TILE_SIZE, type Surface } from './tiles';
 import type { Terrain } from './Terrain';
 import type { Waterway } from './water';
@@ -82,7 +83,7 @@ export class Car {
 
   constructor(
     scene: Phaser.Scene,
-    private readonly map: TrackMap,
+    private readonly map: World,
     readonly spec: VehicleSpec,
     x: number,
     y: number,

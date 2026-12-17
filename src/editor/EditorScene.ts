@@ -116,15 +116,15 @@ export class EditorScene extends Phaser.Scene {
     const tram = new TramNetwork(shown, this.track.metresPerTile, (x, y) => this.track!.surfaceAt(x, y));
     const terrain = this.height && this.height.width === this.track.width ? new Terrain(this.height) : undefined;
     if (terrain)
-      this.track.chunkDecorators.push((key, x, y, w, h) => {
-        const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py), (px, py) => this.track!.baseSurfaceAt(px, py));
+      this.track.addChunkDecorator('terrain', (key, x, y, w, h) => {
+        const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py), (px, py) => this.track!.groundAt(px, py));
         return img && { objects: [img], textures: [key] };
       });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('markings', (key, x, y, w, h) => {
       const img = markings.drawChunk(this, key, x, y, w, h);
       return img && { objects: [img], textures: [key] };
     });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    this.track.addChunkDecorator('tramRails', (key, x, y, w, h) => {
       const img = tram.drawChunk(this, key, x, y, w, h);
       return img && { objects: [img], textures: [key] };
     });

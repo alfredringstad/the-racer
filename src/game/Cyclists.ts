@@ -5,7 +5,8 @@ import { CYCLIST_FRAMES, CYCLISTS } from './people-sheet';
 import type { CarTraffic } from './CarTraffic';
 import type { Crowd, CrowdHazard } from './People';
 import { RoutePlanner, type Step } from './RoutePlanner';
-import { prop, type TiledMap, type TrackMap } from './TrackMap';
+import { prop, type TiledMap } from './TrackMap';
+import type { World } from '../world/World';
 import type { TramTraffic } from './Trams';
 
 /** How many cyclists are kept around the camera by day and at night. */
@@ -134,7 +135,7 @@ export class CyclistTraffic {
     map: TiledMap,
     private readonly crowd?: Crowd,
     private readonly trams?: TramTraffic,
-    private readonly track?: TrackMap,
+    private readonly track?: World,
   ) {
     for (const o of map.layers.find((l) => l.name === 'streets')?.objects ?? []) {
       if (o.type !== 'street' || !o.polyline || o.polyline.length < 2) continue;
