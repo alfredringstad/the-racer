@@ -187,8 +187,8 @@ export class TrackMap {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
       const d = surfaceOfGid(this.decor[i]);
       if (d && SURFACES[d].solid) s = d;
-      // Tiles whose centre is on a vector road or lane (see VectorOverlay) are asphalt/cobble.
-      if (this.shapes.any && (s === 'paving' || s === 'grass')) s = this.vectorSurface((i % this.width) * TILE_SIZE + 8, Math.floor(i / this.width) * TILE_SIZE + 8) ?? s;
+      // Roads and lanes over open ground stay out of this per-tile surface: `surfaceAt` asks the pixel field (or the shapes) for them, since a
+      // tile whose centre was on a lane made its whole 16 px drive like asphalt, verge included.
       this.surfaces[i] = SURFACE_LIST.indexOf(s);
     }
 
@@ -314,6 +314,8 @@ export class TrackMap {
     const open = tile === 'paving' || tile === 'grass' || tile === 'water';
     const own = field && open ? (fieldSurface(field, x, y) ?? groundSurface(field, x, y)) : undefined;
     if (own) return own;
+    // A chunk not built yet has no field: the shapes give the same roads to the pixel, without the gap closing and islands.
+    if (!field && (tile === 'paving' || tile === 'grass')) return this.shapes.islands.length > 0 && this.shapes.inIsland(x, y) ? tile : (this.vectorSurface(x, y) ?? tile);
     // A bike path that squeezes past a wall or the quay stays drivable along its centreline (the tile grid is coarser than the path).
     if (tile === 'water' || tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
     return tile;
