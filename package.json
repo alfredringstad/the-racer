@@ -13,7 +13,8 @@
     "fetch-height": "tsx scripts/fetch-height.ts",
     "test-story": "tsx scripts/test-story.ts",
     "editor": "vite --open /editor.html",
-    "analyze-edits": "tsx scripts/analyze-edits.ts"
+    "analyze-edits": "tsx scripts/analyze-edits.ts",
+    "audit-map": "node --experimental-websocket --no-warnings --max-old-space-size=6000 --import tsx scripts/audit/cli.ts"
   },
   "dependencies": {
     "phaser": "^4.2.1"

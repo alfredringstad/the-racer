@@ -318,6 +318,16 @@ lat/lon, street, surface, vehicle, heading, speed, night, `kind`, `note`, `statu
 `data/flags/<id>.png`. Open flags show as gold pins in the world. To work through them: read the jsonl, view the
 screenshots, fix, then set `status` to `done` (add the commit).
 
+## Map audit (use it for every map change)
+`npm run audit-map` (`scripts/audit/`) draws the whole city the way the game does (no cars, people or HUD), in its own headless Chrome and write-guarded Vite server, and looks for faults in the result. Output is in `.audit/` (ignored by git).
+- **Before committing anything that changes the map** (fetch-map, `scripts/lib/`, SurfaceField/VectorOverlay/GroundShapes/BuildingEdges, tiles, edits): run `npm run audit-map -- diff` (HEAD against the working tree). It lists every place that looks
+  different, with before/after pictures in `.audit/diff/index.html`, and exits 1 if faults were added. Look at the pictures: a change outside what you meant to change is a regression, also when no check names it. A fix that only holds at the flagged spot isn't done.
+- `npm run audit-map` compares with the accepted faults in `data/map-audit.json` (committed; exit 1 on new ones); after a change that removes faults run `-- accept` and commit the file, so the number only goes down. Never accept new faults to get past the check.
+- `-- at X,Y [radius]` renders only around a spot (seconds), `-- recheck` runs the checks on the last render (for work on the checks), `-- sample N [seed]` names random squares to review by eye, `-- diff A B` compares any two commits.
+- `page.js` runs in the game page and returns picture + surface + cover level per pixel; `checks.ts` holds the rules (`RULES` = order of importance) and works offline on those; `report.ts` draws the sheets. Rendering is deterministic: two renders of one version are identical, so every difference is real.
+- A fault the user reports that the audit did not find is a gap in the checks: add or sharpen a rule in `checks.ts`, confirm it finds the spot before the fix and not after, and see how many other places it finds.
+- The checks don't judge whether something matches reality (a missing path, a wrong shape): that still needs OSM and eyes.
+
 ## Audio
 `GameAudio` (src/game/GameAudio.ts, created in RaceScene except in attract mode; currently switched off with `AUDIO_ENABLED = false` in RaceScene, the "M MUTE" line is gone from the help text and must be restored with it) is all synthesised on Phaser's own `AudioContext` (`scene.sound.context`), no sound files: an engine voice per vehicle id (`ENGINES`: two
 oscillators through a low-pass, pitch follows speed and throttle; the bike has none), looped-noise road sound by surface label (`ROAD`: cobble rumble, gravel crunch, rail rattle; wobbles with speed), tyre squeal from `car.slip`/handbrake,
