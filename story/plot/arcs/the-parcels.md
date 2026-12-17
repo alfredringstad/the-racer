@@ -37,6 +37,9 @@ Parcel 10 is for Micke: a quilt of their life, with a question on it. Lea was go
 
 - **Riddle labels instead of addresses.** Lea labelled the parcels in her own playful way ("To the lady who sold us liquorice on credit"). Each delivery starts with working out who and where.
 - **A joke in every seam.** Each parcel hides one of her embroidered jokes, found after it is delivered.
+- **Parcels that can be lost.** Parcels 1–4 and 6–8 can be handed to Eric's drones, and their memory is then gone for good. Parcels 5, 9 and 10 are always kept. See the gameplay notes in `notes/gameplay.md`.
+- **Memory drives.** Each delivered parcel unlocks a short playable drive from their past.
+- **Blank patches.** Micke's quilt (parcel 10) has one square per memory; every memory given up is a blank patch.
 
 ## Plot Points
 
@@ -57,6 +60,6 @@ Parcel 10 is for Micke: a quilt of their life, with a question on it. Lea was go
 
 | Planted | Payoff | Chapter Planted | Chapter Payoff | Status |
 |---------|--------|-----------------|----------------|--------|
-| The wedding invitations with the names unstitched (parcel 8) | The proposal on Micke's quilt (parcel 10) | | | planned |
-| The quiet third child at school (parcel 2) | Eric went to school with them and loved Lea | | | planned |
+| The wedding invitations with the names unstitched (parcel 8, and one more hint elsewhere, since parcel 8 can be lost) | The proposal on Micke's quilt (parcel 10) | | | planned |
+| The quiet third child at school (parcel 2, and again in a school photo, since parcel 2 can be lost) | Eric went to school with them and loved Lea | | | planned |
 | The boy beside Lea in parcels 1–4 | Micke is that boy | | | planned |

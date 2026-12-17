@@ -50,6 +50,8 @@ He has money, charm and a city council that loves him, and he knows who Micke is
 
 Established:
 
+- His drones offer to take any parcel that can be given up, and turn up after the player has failed a delivery a few times. A parcel he takes still arrives, but Micke never gets that memory back.
+- If Micke signs the clean slate, Eric's own parcel is never delivered, and he never learns what Lea thought of him.
 - One of the parcels is for Eric. Since Lea never knew he loved her, it shows only that she thought of him as a friend.
 - He owns the courier firm Micke wakes up working for, and gives him a job, a flat and his friendship. Micke is one of his last human couriers before the drones take over.
 - His drone pad on the Rådhuset roof is why Gull-Olle came down.

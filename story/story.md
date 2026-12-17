@@ -74,6 +74,10 @@ The city and Micke are offered the same deal: forget who you were, and get a cle
 
 Ten parcels follow Lea's life with Micke in order, from childhood to the proposal on the last one. The working map (agreed with the author) is in [the parcels arc](plot/arcs/the-parcels.md).
 
+### Gameplay
+
+The game is a mystery adventure that is driven: what the story is about has to be what the player does. The daily loop, racing the drones, the memory drives, the failure model and the endings (including the clean-slate ending) are in [the gameplay notes](notes/gameplay.md).
+
 ### Stakes
 
 - External: the cultural house is sold.

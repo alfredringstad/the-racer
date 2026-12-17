@@ -20,6 +20,8 @@ Parcel 2 (the art teacher) reveals that there were three of them at school: Lea,
 
 Plant it through the art teacher's memories when the report card is delivered. Name nobody.
 
+Parcel 2 can be given up to Eric's drones, so plant it a second time: a school photo with the three of them.
+
 ## Payoff Plan
 
 The quiet boy was Eric. When the reader learns that, his kindness to Micke, his love for Lea and parcel 9 all change meaning.
