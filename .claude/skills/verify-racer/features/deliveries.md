@@ -35,7 +35,7 @@ Preconditions: baseline, then `$R press d` and `$R wait "js:!race.story.locked &
 
 ## Gotchas
 
-- The order list ignores Enter for 1.7 seconds after a delivery, although its `ENTER` hint shows at once (a small product bug in `DeliveryList.ts`). `press enter --until` gets past that by pressing again.
+- The order list ignores Enter for 1.7 seconds after a delivery and shows its `ENTER` hint only then. `press enter --until` gets past that by pressing again.
 - `$R drive` without `approach` starts a whole crosstown leg, and the robot driver often comes in late or wrecked on leg 1. That says nothing about
   the game. Use `approach`, and report that the full distance was not driven.
 - After a lost leg, press Enter until unlocked, then `approach` and `drive` again. Suspect the game when the same stop fails three times from 500 px.

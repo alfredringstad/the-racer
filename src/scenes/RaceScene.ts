@@ -210,7 +210,7 @@ export class RaceScene extends Phaser.Scene {
       this.scene.pause();
       this.scene.launch('Credits');
     });
-    this.input.keyboard!.on('keydown-R', () => this.scene.restart());
+    this.input.keyboard!.on('keydown-R', () => this.restartHere());
     this.input.keyboard!.on('keydown-N', () => {
       this.lighting.toggle();
       this.registry.set('night', this.lighting.isNight);
@@ -229,11 +229,16 @@ export class RaceScene extends Phaser.Scene {
       if (this.story) return; // the story keeps Micke in the van
       const i = VEHICLES.indexOf(this.car.spec);
       this.registry.set('vehicle', VEHICLES[(i + 1) % VEHICLES.length].id);
-      this.scene.restart();
+      this.restartHere();
     });
 
     if (this.attract) this.startAttractMode(mapData);
     else if (this.fadeInOnStart && !this.story?.startsBlack) cam.fadeIn(400, 0x2b, 0x2a, 0x3a);
+  }
+
+  /** Restarts at the same start place. The data must be passed: a bare `restart()` reuses the title screen's `fadeIn: true`, which means a new race. */
+  private restartHere() {
+    this.scene.restart({ attract: this.attract, fadeIn: false });
   }
 
   /** Hides the player and HUD and points the camera at a tram line to wander along. */

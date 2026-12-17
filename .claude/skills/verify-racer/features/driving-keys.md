@@ -27,7 +27,8 @@ Preconditions: baseline, then `$R press enter` and `$R wait "js:!race.attract &&
   again and wait for `js:race.lighting.night === 0`.
 - **Night from the address.** `$R reload "/?night"`, start a drive, and `$R eval race.lighting.isNight` is `true`.
 - **Coordinates.** `$R press g`, then `$R state`. The `x,y / lat,lon` string is gone from `texts`; G brings it back.
-- **Reset.** `$R eval "window.__old = car"`, `$R press r`, then `$R wait "js:car && car !== window.__old"`. The car stands still at a start place.
+- **Reset.** `$R eval "window.__old = car"`, `$R press r`, then `$R wait "js:car && car !== window.__old"`. The car stands still at the place this
+  drive started: `$R eval race.place.name` is the same as before.
 - **Credits.** `$R press c`, `$R wait scene:Credits`, `$R shot keys-credits`. `state` shows `Race (paused)`. Close with `$R press c`, then
   `$R wait "js:!game.scene.isActive('Credits') && game.scene.isActive('Race')"`. Repeat with `$R press esc`.
 - **Flag.** `$R press f`, then `$R wait "text:FLAG #0 SAVED"`. With a note: `$R press shift+f`, `$R type "a note"`, `$R press enter`. After `$R stop` the
@@ -37,8 +38,7 @@ Preconditions: baseline, then `$R press enter` and `$R wait "js:!race.attract &&
 ## Gotchas
 
 - V and R restart the race scene. `car` is a new object, so wait for it as shown instead of reading state at once.
-- V and R currently move the car to another random start place, while the comment on `startPlace()` in `src/scenes/RaceScene.ts` says they should keep the
-  place. `restart()` without data reuses the earlier `fadeIn: true`. This is a product bug, not a harness fault.
+- V and R keep the start place; only a new drive from the title screen picks another. The boat starts on the nearest water instead.
 - V does nothing in story mode. That is intended.
 - Night fades in over about a second. `race.lighting.isNight` turns true at once, so wait for `race.lighting.night === 1` before a shot.
 - `#0` in the flag message comes from the write guard. The real log numbers flags from 1.

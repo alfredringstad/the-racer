@@ -84,7 +84,7 @@ export class DeliveryList {
     // in, then the next stop blinks, and ENTER only shows once there has been time to read it.
     for (const o of objs) (o as Phaser.GameObjects.Image).setAlpha((o as Phaser.GameObjects.Image).alpha * 0);
     scene.tweens.add({ targets: dim, alpha: 0.7, duration: 250 });
-    for (const o of objs) if (o !== dim) scene.tweens.add({ targets: o, alpha: 1, duration: 250 });
+    for (const o of objs) if (o !== dim && !(o === hint && opts.tick)) scene.tweens.add({ targets: o, alpha: 1, duration: 250 });
     let ready = true;
     if (opts.tick) {
       ready = false;
