@@ -9,4 +9,4 @@ story: dear-old-norrkoping
 
 | Promise | Status | Planted | File |
 |---------|--------|---------|------|
-| The wedding invitations | planned |  | [the-wedding-invitations](the-wedding-invitations.md) |
+| The wedding invitations | planned | chapter-04 | [the-wedding-invitations](the-wedding-invitations.md) |

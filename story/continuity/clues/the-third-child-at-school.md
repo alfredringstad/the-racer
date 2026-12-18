@@ -1,8 +1,8 @@
 ---
 title: The third child at school
 status: planned
-planted: ""
-payoff: ""
+planted: chapter-03
+payoff: chapter-09
 significance-delayed: true
 characters:
   - eric
@@ -20,7 +20,7 @@ Parcel 2 (the art teacher) reveals that there were three of them at school: Lea,
 
 Plant it through the art teacher's memories when the report card is delivered. Name nobody.
 
-Parcel 2 can be given up to Eric's drones, so plant it a second time: a school photo with the three of them.
+Parcel 2 can be given up to Eric's drones, so plant it a second time: a school photo with the three of them on the wall of the weavers' rehearsal room (chapter 5, whose parcel is always kept).
 
 ## Payoff Plan
 
