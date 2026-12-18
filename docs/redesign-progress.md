@@ -8,6 +8,7 @@ has the user's own uncommitted TrackMap.ts change and is left alone). Plan: docs
 - [x] Step 1 (code): src/world/World.ts; TrackMap implements it; Car, People, Cyclists, CarTraffic, Waterway typed against World (typecheck ok). Confirmed: `audit-map -- diff 27195fb 5c85111` = 0 places changed.
 - [x] Step 2: freeze ground band into baked chunks + surface grid; game reads them with `?world=baked` (0 px difference)
 - [x] Automatic bake: fingerprinted inputs, stale bakes hidden and rebaked in the background, build bakes first; baked is the default
+- [x] Step 3 (drawing): one y-sorted band for everything with height; solids unchanged (see below)
 
 ## Notes / decisions
 
@@ -61,7 +62,26 @@ So the field + overlay + building edges are ~92 % of the cost. The audit itself:
   `RACER_BAKE=off` builds without it. verify-racer: default URL boots baked (key matches), drove on it, chunk build 0.55 ms, no errors;
   `?world=live` boots live.
 
+### Step 3, props as y-sorted sprites (done, 18 Dec; drawing only)
+- src/world/depth.ts: `standDepth(footY)` = 10 + footY × 1e-5 for everything that stands up; shadows 6, skids 5, bubbles 12.
+  Player, NPC cars, trams, cyclists, people, parked cars, story characters, police cars and officers, lamps, signs, flagpole tops
+  and decor tiles all use it. Deleted: the decor and rails tile layers, the pole re-depthing against the player in RaceScene, the
+  Furniture tops canvas (now one sprite per flagpole), the fixed depths 8/9/9.5/9.6/9.8/10/10.5/11/20.
+- Decor tiles are Images of a `TILE_SHEET` spritesheet (the tileset loaded a second time: adding frames to the tilemap's own
+  'tiles' texture makes Phaser read the first frame as the whole tileset image). Each tile sorts by its object's foot
+  (`decorRowsBelow`). A baked chunk no longer makes a tilemap: chunk build on the bake 0.15 ms mean (was 0.55).
+- Decision: **solids are unchanged.** The design's step 3 also turns tree solidity into trunk footprints, but that is open
+  question 3 (it changes how driving through parks feels), so trees still block with their whole tile. `ParkedCars.solidAt` and the
+  lamp case in `Car.collides` stay too: a post a few px wide stamped into the grid would slip between the car's 8 probe points, so
+  removing the special case needs denser probing first.
+- Verified: the rebake (new key) is byte-identical to the step-2 bake (chunks and grid), so nothing standing leaked into the ground.
+  `audit-map -- diff 264cb14` vs working tree: 69 places changed, 0 faults added or gone; all are lamps and signs now drawn in front
+  of (or behind) tree crowns and each other by their foot, checked by eye on every sheet. verify-racer (baked default): drove with
+  no errors; a car placed just north of a flagpole is covered by the flag, just south of it it covers the lamp post (placement was
+  setup, not proof). `?world=live` drives without errors; the editor loads.
+
 ## Next (not started; see docs/rendering-redesign.md)
-- Step 3: props as y-sorted sprites (trees out of the decor tile layer, lamps/signs/parked cars into one depth band).
+- Step 3, physics half (needs the answer to open question 3): tree solids as trunk footprints, parked cars and posts stamped into
+  the grid once the car probes densely enough, then delete `ParkedCars.solidAt` and the lamp case in `Car.collides`.
 - Shrink the bake (indexed PNG / re-deflate: 17.5 MB now) and drop the now-unused live objects from baked boot (GroundShapes,
   SurfaceFields, VectorOverlay, BuildingEdges are still constructed).

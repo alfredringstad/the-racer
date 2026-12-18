@@ -111,7 +111,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   flagpoles, picnic tables and playgrounds (`leisure=playground` nodes: a sandpit with a swing set, solid; `furnitureKind` in fetch-map; layer `furniture`, points with `kind`, `horizontal`, optional `length`/`backrest`, key `furniture:node/ID`, rule `furniture.osm`).
   Only on open ground (same test as barriers), except that a piece just off it snaps to the nearest open pixel within `FURNITURE_SNAP_PX` (10; bus stops 56), things on a bridge deck or its rail (`bridge` shapes and lanes, 4 px margin) stay on it (flagpoles are moved sideways to the deck's outer edge, `toBridgeRail`), art and fountains may stand in water, and flagpoles may stand on road ground (a row stands in a boulevard median). `DEBUG_FURNITURE=1 npm run fetch-map` lists why each remaining piece was dropped (113 of the ~130 are outside the map); areas (bike racks, bench ways, fountains) become their centre, `length` = long side. `horizontal` comes from the nearest platform tiles' run, else the nearest
   street's direction, so benches and shelters lie along them. `Furniture` (src/game/Furniture.ts, owned by `TrackMap`, chunk decorator in RaceScene, depth 0.45) draws each kind as a tiny pixel sprite and
-  makes everything but bike racks solid (capsules/circles in `SOLID`, via the `SegmentGrid` shared with `Barriers`). Drawn flat under vehicles, except the parts that stand tall (`TALL` in Furniture.ts: a flagpole's pole, ball and flag) on a second per-chunk canvas (`drawTops`, decorator in RaceScene) at depth 20 so they cover cars; no night glow yet.
+  makes everything but bike racks solid (capsules/circles in `SOLID`, via the `SegmentGrid` shared with `Barriers`). Drawn flat under vehicles, except the parts that stand tall (`TALL` in Furniture.ts: a flagpole's pole, ball and flag) as one sprite per flagpole in the standing band (`drawTops`, decorator in src/world/chunkLayers.ts), so a flag covers a car north of its pole; no night glow yet.
 - Entrance stoops: every `entrance=*` node within `ENTRANCE_REACH_TILES` of a wall edge (building tile next to non-building ground, whichever way) becomes an object in layer `entrances`
   (point on the wall edge, `facing` = the side it opens to, `kind` main/staircase/yes, key `entrance:node/ID`, rule `entrance.osm`); dropped when the ground outside isn't open (`openAt`). About 143 on the map
   (118 of the 287 are outside it). `Entrances` (src/game/Entrances.ts, owned by `TrackMap`, chunk decorator in RaceScene, depth 0.36) draws a stoop on the ground outside and, for walls the 3/4 view hides
@@ -176,7 +176,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   panel lists them with Yes/No buttons; a decision is a `set` edit on layer `parking` with `slots: true|false`. Unlike other edits,
   `fetch-map` reads these *before* laying out stalls (`decisions` in `buildMap`), so a rebuild is needed to repaint; `applyEdits`
   only records the decision as the lot's `slots` property for the editor preview. Default: tagged `parking=surface`/untagged → yes.
-- Parked cars (`src/game/ParkedCars.ts`, owned by `TrackMap`, chunk decorator in RaceScene, depth 9.6 + shadow at 9): every `slots` row is read at runtime (no map change). Each lot (a 160 px cell of the map)
+- Parked cars (`src/game/ParkedCars.ts`, owned by `TrackMap`, chunk decorator in src/world/chunkLayers.ts, in the standing band, shadow at `SHADOW_DEPTH`): every `slots` row is read at runtime (no map change). Each lot (a 160 px cell of the map)
   gets its own fill level (`FILL_MIN`..`FILL_MAX`), each stall is taken by position hash, the car picks a model (`CAR_MODELS` with `parked: true`, weighted by `share`) and one of its paints, and parks nose-in or nose-out (`NOSE_OUT`) with a little slack in the stall. About 1900 cars.
   Solid for everything as oriented boxes of the model's size (`solidAt`, via `TrackMap.isSolidAt`).
 - Pedestrian goals (`Crowd` in src/game/People.ts, `WalkGrid` in src/game/WalkGrid.ts): grown-ups on their own (`independent`: not kids, dogs or followers) walk to a goal: a tram stop (20% by day, they wait there and board) or a spot 80-300 px away picked from the cells they can actually reach (`WalkGrid.wander`: one flood fill, then a random cell in the band, grass only sometimes), arriving, standing 1.5-5 s, then picking another. `WalkGrid` classifies 8 px cells once with `Crowd.walkKind` (static: solid, roundabout, lamp, cobbled carriageway unless a zebra, grass vs firm; cached, cells in unbuilt chunks count as blocked and are not cached; `TrackMap.chunkBuilt`) and runs 4-connected A* in a 81x81-cell window; trams and the night (parks are empty) are live checks. Routes are waypoint lists (`Person.path`); `steer` walks axis by axis, zebra crossings still use the old `cross`/`signal` states and replan from the far kerb. A walker blocked on a cell the grid thought open marks it blocked (`WalkGrid.block`) and replans; boxed-in walkers stroll at random and retry with growing pauses. At most `PLANS_PER_FRAME` (2) routes per frame, ~0.5 ms each. Kids on their own keep wandering at random.
@@ -224,8 +224,13 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
 `TrackMap` parses the Tiled JSON itself (loaded with `load.json`, not `tilemapTiledJSON`) and builds small
 32×32-tile Phaser tilemaps around the camera on demand. A single ~650×650 tilemap would be ~850k `Tile` objects.
 
-Bridge-rail decor tiles go into a separate `rails` tile layer at depth 7, under people (8) and vehicles; other decor
-(trees etc.) is at depth 20, above everything.
+Draw order (src/world/depth.ts): the ground lies flat below 5 (skid marks 5, shadows 6). Everything that stands up is in one band,
+`standDepth(footY)` = 10 + footY × 1e-5, sorted by where it touches the ground: the player, NPC cars, trams, cyclists, people, parked
+cars, story characters and police, lamp and sign posts, flagpole tops, and every decor tile (trees, lindens, steeples, shop strips,
+café tables, tram stop signs, bridge rails), each drawn as an Image of the `TILE_SHEET` spritesheet at the depth of its object's foot
+(`decorRowsBelow` in tiles.ts gives the rows of a 2×2 or 3×3 tree below a tile). There are no decor or rails tile layers, and a baked
+chunk has no tilemap at all. Speech bubbles are at 12, lighting at 90/91. A single Graphics for many things (dog leads, the cordon
+tape) can't sort and sits just under the band; the police light bars sit over it. Use `standDepth` for anything new with height.
 
 `BuildingEdges` (src/game/BuildingEdges.ts) smooths buildings' staircase walls: convex corner tiles that sit on a staircase wall (two
 or more 1-tile steps in the same direction; real corners and notches don't qualify) lose the half facing the corner, giving a
@@ -310,8 +315,8 @@ and falls back to `surfaceOfTileId`.
 drawn ADD). Both are world-anchored at last frame's camera position, because camera follow only settles during
 render. Lights come from `TrackMap.lamps` (the `lights` layer) and `TrackMap.glows` (storefront facades and ~40% of
 upper windows), queried via `PointIndex`. In v4, DynamicTexture draws are buffered: call `render()`.
-Lamp posts are sprites per chunk (`TrackMap.lampSprites`), depth-sorted against the car each frame, and solid via
-a small circle-vs-box test in `Car.collides`.
+Lamp posts are sprites per chunk in the standing band, and solid via a small circle-vs-box test in `Car.collides` (the 8 probes
+alone would miss a post this thin).
 
 ## Map editor and edit log
 - `editor.html` + `src/editor/` is dev-only (excluded from `npm run build`). It talks to a Vite middleware in

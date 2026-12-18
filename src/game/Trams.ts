@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { TramLights } from './Lighting';
 import { prop, type TiledMap } from './TrackMap';
+import { SHADOW_DEPTH, standDepth } from '../world/depth';
 
 /** Articulated tram: sections drawn along the track so it bends through curves. Lengths in px. */
 const SECTIONS = 3;
@@ -96,8 +97,8 @@ class Tram {
     if (this.nextStop < 0) this.nextStop = route.stops.length;
     for (let i = 0; i < SECTIONS; i++) {
       const key = i === 0 || i === SECTIONS - 1 ? 'tram-cab' : 'tram-mid';
-      this.shadows.push(scene.add.image(0, 0, key).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(9));
-      this.sprites.push(scene.add.image(0, 0, key).setDepth(10.5));
+      this.shadows.push(scene.add.image(0, 0, key).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(SHADOW_DEPTH));
+      this.sprites.push(scene.add.image(0, 0, key));
     }
     this.place();
   }
@@ -126,7 +127,7 @@ class Tram {
       const angle = Math.atan2(a.y - b.y, a.x - b.x);
       // The last section is a cab facing backwards.
       const rot = i === SECTIONS - 1 ? angle + Math.PI : angle;
-      this.sprites[i].setPosition(Math.round(x), Math.round(y)).setRotation(rot).setAlpha(alpha);
+      this.sprites[i].setPosition(Math.round(x), Math.round(y)).setRotation(rot).setAlpha(alpha).setDepth(standDepth(y));
       this.shadows[i].setPosition(Math.round(x) + 1, Math.round(y) + 2).setRotation(rot).setAlpha(0.35 * alpha);
       this.boxes.push({ x, y, c: Math.cos(angle), s: Math.sin(angle) });
     }

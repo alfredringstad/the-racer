@@ -7,6 +7,7 @@ import { TILE_SIZE, type Surface } from './tiles';
 import type { Terrain } from './Terrain';
 import type { Waterway } from './water';
 import { surfacesFor, type VehicleSpec, type VehicleSurfaces } from './vehicles';
+import { SHADOW_DEPTH, standDepth } from '../world/depth';
 
 /** Default speed loss per axle when mounting a curb (see VehicleSpec.curbLoss). */
 const CURB_LOSS = 0.05;
@@ -98,8 +99,8 @@ export class Car {
     const w = spec.halfWidth;
     this.probes = [[l, -w], [l, w], [-l, -w], [-l, w], [l, 0], [-l, 0], [0, -w], [0, w]];
     const scale = spec.spriteScale ?? 1;
-    this.shadow = scene.add.image(x, y, spec.sprite).setScale(scale).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(9);
-    this.sprite = scene.add.image(x, y, spec.sprite).setScale(scale).setDepth(10);
+    this.shadow = scene.add.image(x, y, spec.sprite).setScale(scale).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(SHADOW_DEPTH);
+    this.sprite = scene.add.image(x, y, spec.sprite).setScale(scale).setDepth(standDepth(y));
     this.syncSprite(0);
   }
 
@@ -319,7 +320,7 @@ export class Car {
     const sx = -Math.sin(this.heading) * this.swayOffset;
     const sy = Math.cos(this.heading) * this.swayOffset;
     const hop = this.bumpTimer > 0 ? -1 : 0; // lifted 1px off its shadow for a moment after a curb
-    this.sprite.setPosition(Math.round(this.x + jx + sx), Math.round(this.y + jy + sy) + hop).setRotation(angle);
+    this.sprite.setPosition(Math.round(this.x + jx + sx), Math.round(this.y + jy + sy) + hop).setRotation(angle).setDepth(standDepth(this.y));
     this.shadow.setPosition(this.x + 1, this.y + 2).setRotation(angle);
   }
 }

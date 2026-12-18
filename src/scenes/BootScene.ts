@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FONT } from '../game/font';
+import { TILE_SHEET, TILE_SIZE } from '../game/tiles';
 import { SIGN_H, SIGN_W } from '../game/signs';
 import { VEHICLES } from '../game/vehicles';
 import { CAR_MODELS } from '../game/npc-cars';
@@ -18,6 +19,9 @@ export class BootScene extends Phaser.Scene {
   preload() {
     this.baked = fetchBaked();
     this.load.image('tiles', 'assets/tiles/tiles.png');
+    // The same tileset as frames (frame = tile id), for decor tiles drawn as standing sprites. Not on 'tiles' itself: a tilemap reads
+    // that texture's first frame as the whole tileset image.
+    this.load.spritesheet(TILE_SHEET, 'assets/tiles/tiles.png', { frameWidth: TILE_SIZE, frameHeight: TILE_SIZE });
     for (const v of VEHICLES)
       for (const key of [v.sprite, v.brokenLampSprite]) if (key) this.load.image(key, `assets/sprites/${key}.png`);
     for (const m of CAR_MODELS) if (m.sprite !== 'car') this.load.image(m.sprite, `assets/sprites/${m.sprite}.png`);

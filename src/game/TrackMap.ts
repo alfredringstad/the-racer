@@ -4,7 +4,8 @@ import type { World } from '../world/World';
 import type { BakedGround } from '../world/BakedGround';
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
-import { BUILDING_STYLES, buildingTile, FACADES, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
+import { standDepth } from '../world/depth';
+import { BUILDING_STYLES, buildingTile, decorRowsBelow, FACADES, TILE_SHEET, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
@@ -90,7 +91,8 @@ export const SIGNAL_COLOURS = [0xff3a2e, 0xffcf3a, 0x3aff7a, 0xff8a2e];
 export const LAMP_RADIUS = 1.5;
 
 interface Chunk {
-  map: Phaser.Tilemaps.Tilemap;
+  /** The ground tiles; only when the ground is drawn live (a baked chunk is one picture). */
+  map?: Phaser.Tilemaps.Tilemap;
   /** What the vector shapes make of each pixel (undefined when no shape reaches the chunk). */
   field?: Field;
   objects: Phaser.GameObjects.GameObject[];
@@ -154,8 +156,6 @@ export class TrackMap implements World {
   readonly lamps: PointIndex<Lamp>;
   readonly glows: PointIndex<Glow>;
   readonly signs: PointIndex<SignPost>;
-  /** Lamp and sign post sprites that currently exist (in loaded chunks), depth-sorted against vehicles. */
-  readonly poleSprites = new Set<Phaser.GameObjects.Image>();
   /** Traffic signal heads that currently exist, with the post data they cycle by. */
   private readonly signalSprites = new Map<Phaser.GameObjects.Image, SignPost>();
 
@@ -414,9 +414,8 @@ export class TrackMap implements World {
   }
 
   private destroyChunk(key: string, chunk: Chunk) {
-    chunk.map.destroy();
+    chunk.map?.destroy();
     for (const o of chunk.objects) {
-      this.poleSprites.delete(o as Phaser.GameObjects.Image);
       this.signalSprites.delete(o as Phaser.GameObjects.Image);
       o.destroy();
     }
@@ -434,41 +433,22 @@ export class TrackMap implements World {
     const stats = this.buildStats;
     const w = Math.min(CHUNK, this.width - cx * CHUNK);
     const h = Math.min(CHUNK, this.height - cy * CHUNK);
-    const tilemapT0 = performance.now();
-    const map = this.scene.make.tilemap({ tileWidth: TILE_SIZE, tileHeight: TILE_SIZE, width: w, height: h });
-    const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0, this.firstgid)!;
-    const ground = map.createBlankLayer('ground', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!;
-    // Bridge railings sit under the people (depth 8) and vehicles, unlike trees and the rest of the decor.
-    const rails = map.createBlankLayer('rails', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(7);
-    const decor = map.createBlankLayer('decor', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(20);
-    for (let r = 0; r < h; r++)
-      for (let c = 0; c < w; c++) {
-        const i = (cy * CHUNK + r) * this.width + cx * CHUNK + c;
-        if (!this.baked && this.ground[i] > 0) ground.putTileAt(this.ground[i], c, r);
-        const d = this.decor[i];
-        if (d > 0) (d - this.firstgid > T.BRIDGE_RAIL && d - this.firstgid < T.BRIDGE_RAIL + 16 ? rails : decor).putTileAt(d, c, r);
-      }
-    stats.add('tilemap', performance.now() - tilemapT0);
-    const chunk: Chunk = { map, objects: [], textures: [] };
     const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];
-    const polesT0 = performance.now();
-    for (const lamp of this.lamps.query(x0, y0, x0 + w * TILE_SIZE, y0 + h * TILE_SIZE)) {
-      // Foot of the post (row 21 of the 24px sprite) sits on the map point. Snapped to whole pixels:
-      // at a fractional position the post flips by 1px against the tiles as the camera scrolls.
-      const sprite = this.scene.add.image(Math.round(lamp.x), Math.round(lamp.y), 'street-lamp').setOrigin(0.5, 21 / 24).setDepth(11);
-      this.poleSprites.add(sprite);
-      chunk.objects.push(sprite);
+    const chunk: Chunk = { objects: [], textures: [] };
+    if (!this.baked) {
+      const tilemapT0 = performance.now();
+      const map = this.scene.make.tilemap({ tileWidth: TILE_SIZE, tileHeight: TILE_SIZE, width: w, height: h });
+      const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0, this.firstgid)!;
+      const ground = map.createBlankLayer('ground', tileset, x0, y0, w, h)!;
+      for (let r = 0; r < h; r++)
+        for (let c = 0; c < w; c++) {
+          const g = this.ground[(cy * CHUNK + r) * this.width + cx * CHUNK + c];
+          if (g > 0) ground.putTileAt(g, c, r);
+        }
+      chunk.map = map;
+      stats.add('tilemap', performance.now() - tilemapT0);
     }
-    for (const sign of this.signs.query(x0, y0, x0 + w * TILE_SIZE, y0 + h * TILE_SIZE)) {
-      const sprite = this.scene.add
-        .image(Math.round(sign.x), Math.round(sign.y), 'signs', sign.frame)
-        .setOrigin(SIGN_W / 2 / SIGN_W, SIGN_FOOT_ROW / SIGN_H)
-        .setDepth(11);
-      this.poleSprites.add(sprite);
-      if (sign.kind === 'signal' || sign.kind === 'ped_signal') this.signalSprites.set(sprite, sign);
-      chunk.objects.push(sprite);
-    }
-    stats.add('poles', performance.now() - polesT0);
+    stats.time('props', () => this.addProps(cx, cy, w, h, chunk));
     if (this.baked) {
       this.chunks.set(`${cx},${cy}`, chunk);
       stats.time('bakedImage', () => this.addBakedImage(cx, cy, chunk));
@@ -496,6 +476,35 @@ export class TrackMap implements World {
       chunk.textures.push(`building-edges-${cx}-${cy}`);
     }
     this.decorate(cx, cy, chunk, true);
+  }
+
+  /**
+   * The things in the chunk that stand up, each in the y-sorted band (src/world/depth.ts): decor tiles (trees, lindens, steeples,
+   * shop strips, café tables, tram stop signs), every tile sorted by the foot of the object it belongs to, and lamp and sign posts.
+   */
+  private addProps(cx: number, cy: number, w: number, h: number, chunk: Chunk) {
+    for (let r = 0; r < h; r++)
+      for (let c = 0; c < w; c++) {
+        const d = this.decor[(cy * CHUNK + r) * this.width + cx * CHUNK + c];
+        if (d <= 0) continue;
+        const id = d - this.firstgid;
+        const [x, y] = [(cx * CHUNK + c) * TILE_SIZE, (cy * CHUNK + r) * TILE_SIZE];
+        chunk.objects.push(this.scene.add.image(x, y, TILE_SHEET, id).setOrigin(0).setDepth(standDepth(y + (1 + decorRowsBelow(id)) * TILE_SIZE)));
+      }
+    const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];
+    const [x1, y1] = [x0 + w * TILE_SIZE, y0 + h * TILE_SIZE];
+    for (const lamp of this.lamps.query(x0, y0, x1, y1)) {
+      // Foot of the post (row 21 of the 24px sprite) sits on the map point. Snapped to whole pixels:
+      // at a fractional position the post flips by 1px against the tiles as the camera scrolls.
+      const [x, y] = [Math.round(lamp.x), Math.round(lamp.y)];
+      chunk.objects.push(this.scene.add.image(x, y, 'street-lamp').setOrigin(0.5, 21 / 24).setDepth(standDepth(y)));
+    }
+    for (const sign of this.signs.query(x0, y0, x1, y1)) {
+      const [x, y] = [Math.round(sign.x), Math.round(sign.y)];
+      const sprite = this.scene.add.image(x, y, 'signs', sign.frame).setOrigin(SIGN_W / 2 / SIGN_W, SIGN_FOOT_ROW / SIGN_H).setDepth(standDepth(y));
+      if (sign.kind === 'signal' || sign.kind === 'ped_signal') this.signalSprites.set(sprite, sign);
+      chunk.objects.push(sprite);
+    }
   }
 
   /** Runs the chunk decorators (only the ones that stand up, `withFlat` false, when the flat ones are in the baked picture). */

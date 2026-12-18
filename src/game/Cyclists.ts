@@ -8,6 +8,7 @@ import { RoutePlanner, type Step } from './RoutePlanner';
 import { prop, type TiledMap } from './TrackMap';
 import type { World } from '../world/World';
 import type { TramTraffic } from './Trams';
+import { BUBBLE_DEPTH, SHADOW_DEPTH, standDepth } from '../world/depth';
 
 /** How many cyclists are kept around the camera by day and at night. */
 const DAY_COUNT = 9;
@@ -241,8 +242,8 @@ export class CyclistTraffic {
         down: 0,
         bell: 0,
         pedal: 0,
-        shadow: this.scene.add.image(0, 0, CYCLISTS.key, v * CYCLIST_FRAMES).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.3).setDepth(9),
-        sprite: this.scene.add.image(0, 0, CYCLISTS.key, v * CYCLIST_FRAMES).setDepth(9.5),
+        shadow: this.scene.add.image(0, 0, CYCLISTS.key, v * CYCLIST_FRAMES).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.3).setDepth(SHADOW_DEPTH),
+        sprite: this.scene.add.image(0, 0, CYCLISTS.key, v * CYCLIST_FRAMES),
       };
       c.sprite.setData('variant', v);
       const lp = this.lanePoint(c);
@@ -273,7 +274,7 @@ export class CyclistTraffic {
   }
 
   private say(c: Cyclist, text: string) {
-    const t = this.scene.add.bitmapText(Math.round(c.x), Math.round(c.y) - 8, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(12);
+    const t = this.scene.add.bitmapText(Math.round(c.x), Math.round(c.y) - 8, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(BUBBLE_DEPTH);
     this.scene.tweens.add({ targets: t, y: t.y - 6, alpha: 0, delay: 350, duration: 650, onComplete: () => t.destroy() });
   }
 
@@ -437,7 +438,7 @@ export class CyclistTraffic {
     const frame = (c.sprite.getData('variant') as number) * CYCLIST_FRAMES + (c.v > 1 ? Math.floor(c.pedal / PEDAL_PX) % CYCLIST_FRAMES : 0);
     const x = Math.round(c.x);
     const y = Math.round(c.y);
-    c.sprite.setFrame(frame).setPosition(x, y).setRotation(angle);
+    c.sprite.setFrame(frame).setPosition(x, y).setRotation(angle).setDepth(standDepth(y));
     c.shadow.setFrame(frame).setPosition(x + 1, y + 2).setRotation(angle);
   }
 

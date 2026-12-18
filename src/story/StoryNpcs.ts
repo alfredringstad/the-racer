@@ -5,6 +5,7 @@ import { PALETTE } from '../game/palette';
 import { fontSafe } from '../game/font';
 import { LOOK_OF, lookIndex } from './characters';
 import { wrapText } from './wrap';
+import { BUBBLE_DEPTH, standDepth } from '../world/depth';
 
 export type NpcPose = 'stand' | 'prone' | 'stumble';
 export type ExtraKind = 'adult' | 'dog';
@@ -20,8 +21,8 @@ interface Entity {
   leash?: string;
 }
 
-const DEPTH_NAMED = 9.8; // above the pavement and people, below the vehicles
-const DEPTH_EXTRA = 8.5;
+/** Dog leads: one Graphics for all, just under the standing band (like the crowd's). Characters are in the band (src/world/depth.ts). */
+const LEASH_DEPTH = 9.9;
 const PROP_DEPTH = 0.55; // flat on the ground, over the bed (0.5)
 /** Pixels walked per step frame (walking / running). */
 const STEP_PX = 4;
@@ -37,7 +38,7 @@ export class StoryNpcs {
   private leashes: Phaser.GameObjects.Graphics;
 
   constructor(private scene: Phaser.Scene) {
-    this.leashes = scene.add.graphics().setDepth(DEPTH_EXTRA + 0.1);
+    this.leashes = scene.add.graphics().setDepth(LEASH_DEPTH);
   }
 
   /** The sprite of someone, for the camera to follow. */
@@ -52,12 +53,12 @@ export class StoryNpcs {
 
   /** A named character at a spot. */
   spawn(id: string, at: { x: number; y: number }, pose: NpcPose) {
-    this.add(id, STORY_PEOPLE.key, lookIndex(LOOK_OF[id as keyof typeof LOOK_OF] ?? 'micke'), at, pose, DEPTH_NAMED);
+    this.add(id, STORY_PEOPLE.key, lookIndex(LOOK_OF[id as keyof typeof LOOK_OF] ?? 'micke'), at, pose);
   }
 
   /** Someone anonymous: an adult from the crowd's sheet or a dog. */
   spawnExtra(id: string, kind: ExtraKind, variant: number, at: { x: number; y: number }, face?: 'left' | 'right', leash?: string) {
-    this.add(id, kind === 'dog' ? DOGS.key : ADULTS.key, variant, at, 'stand', DEPTH_EXTRA);
+    this.add(id, kind === 'dog' ? DOGS.key : ADULTS.key, variant, at, 'stand');
     const e = this.entities.get(id)!;
     if (face) {
       e.facing = 'side';
@@ -67,9 +68,9 @@ export class StoryNpcs {
     e.leash = leash;
   }
 
-  private add(id: string, sheet: string, variant: number, at: { x: number; y: number }, pose: NpcPose, depth: number) {
+  private add(id: string, sheet: string, variant: number, at: { x: number; y: number }, pose: NpcPose) {
     this.remove(id, () => {}, true);
-    const sprite = this.scene.add.image(Math.round(at.x), Math.round(at.y), sheet).setOrigin(0.5, 1).setDepth(depth);
+    const sprite = this.scene.add.image(Math.round(at.x), Math.round(at.y), sheet).setOrigin(0.5, 1).setDepth(standDepth(Math.round(at.y)));
     const e: Entity = { sprite, sheet, variant, pose, facing: 'down', flip: false };
     this.entities.set(id, e);
     this.apply(e);
@@ -157,8 +158,9 @@ export class StoryNpcs {
     });
   }
 
-  /** Draws the leads, a pixel line from the owner's hand to the dog's collar. Call every frame. */
+  /** Sorts everyone into the standing band and draws the leads, a pixel line from the owner's hand to the dog's collar. Call every frame. */
   update() {
+    for (const e of this.entities.values()) e.sprite.setDepth(standDepth(e.sprite.y));
     const g = this.leashes.clear().fillStyle(PALETTE.ink, 0.9);
     for (const dog of this.entities.values()) {
       const owner = dog.leash ? this.entities.get(dog.leash) : undefined;
@@ -193,7 +195,7 @@ export class StoryNpcs {
     const e = this.entities.get(id);
     if (!e) return;
     const label = wrapText(fontSafe(text), 20).join('\n');
-    const t = this.scene.add.bitmapText(0, 0, FONT.key, label).setOrigin(0.5, 1).setCenterAlign().setTint(PALETTE.ink).setDepth(12);
+    const t = this.scene.add.bitmapText(0, 0, FONT.key, label).setOrigin(0.5, 1).setCenterAlign().setTint(PALETTE.ink).setDepth(BUBBLE_DEPTH);
     const view = this.scene.cameras.main.worldView;
     const half = t.width / 2 + 2;
     t.setPosition(Math.round(Phaser.Math.Clamp(e.sprite.x, view.x + half, view.right - half)), Math.round(e.sprite.y) - e.sprite.height - 3);

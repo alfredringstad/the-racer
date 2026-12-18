@@ -85,6 +85,8 @@ export const lindenId = (variant: number, part: number) => LINDEN_BIG[variant % 
 const isLindenId = (id: number) => LINDEN_BIG.some((b) => id >= b && id < b + 4) || id === T.LINDEN_SMALL;
 
 /** Named shop fronts: each owns SHOP_SPAN_MAX consecutive tiles from T.SHOP (a front spans 3 or 4 of them, north to south). */
+/** Texture key of the tileset loaded as a spritesheet (frame = tile id), for decor drawn as sprites (BootScene, TrackMap). */
+export const TILE_SHEET = 'tile-sheet';
 export const SHOP_SPAN_MAX = 4;
 export const SHOP_SLOTS = 16;
 
@@ -287,6 +289,18 @@ export function surfaceOfTileId(id: number): Surface | undefined {
   }
   if (inRange(id, T.TREE_HUGE, 9)) return 'tree';
   return undefined; // e.g. CAFE_TABLES: decor that doesn't change the ground
+}
+
+/**
+ * For a decor tile drawn as a standing prop: how many tile rows of the same object lie south of it (0 for the bottom row and one-tile
+ * things), so every tile of a tree sorts by the tree's foot (src/world/depth.ts). Shop strips and steeples sit inside a roof that
+ * nothing enters, so their own row is enough.
+ */
+export function decorRowsBelow(id: number): number {
+  if (id === T.TREE_TL || id === T.TREE_TR) return 1;
+  if (LINDEN_BIG.some((b) => id === b || id === b + 1)) return 1;
+  if (inRange(id, T.TREE_HUGE, 9)) return 2 - Math.floor((id - T.TREE_HUGE) / 3);
+  return 0;
 }
 
 /** Human-readable tile name, written into the Tiled tileset to make hand-editing easier. */

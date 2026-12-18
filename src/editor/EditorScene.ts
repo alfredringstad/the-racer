@@ -5,7 +5,7 @@ import { TramNetwork } from '../game/TramNetwork';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame, type SignKind } from '../game/signs';
 import { WALL_TINT_COLOURS, ROOF_TINT_COLOURS } from '../game/palette';
-import { ROOF_TINTS, WALL_TINTS, buildingTile, surfaceOfTileId, tileName } from '../game/tiles';
+import { ROOF_TINTS, TILE_SHEET, TILE_SIZE, WALL_TINTS, buildingTile, surfaceOfTileId, tileName } from '../game/tiles';
 import { EDIT_REASONS, applyEdits, mapGeo, parseCells, strokeCells, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon, PAINT_TILES, type PaintTile } from './edits';
 import { OSM_CATEGORIES, OsmOverlay, type OsmCategory, type OsmFeature } from './OsmOverlay';
 
@@ -72,6 +72,7 @@ export class EditorScene extends Phaser.Scene {
 
   preload() {
     this.load.image('tiles', 'assets/tiles/tiles.png');
+    this.load.spritesheet(TILE_SHEET, 'assets/tiles/tiles.png', { frameWidth: TILE_SIZE, frameHeight: TILE_SIZE }); // decor tiles as standing sprites
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');
     this.load.spritesheet('signs', 'assets/sprites/signs.png', { frameWidth: SIGN_W, frameHeight: SIGN_H });
   }

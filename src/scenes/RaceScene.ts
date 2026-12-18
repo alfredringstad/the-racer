@@ -4,6 +4,7 @@ import { Controls } from '../game/input';
 import { TrackMap, type TiledMap } from '../game/TrackMap';
 import type { BakedGround } from '../world/BakedGround';
 import { addChunkLayers } from '../world/chunkLayers';
+import { SKID_DEPTH } from '../world/depth';
 import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { TILE_SIZE } from '../game/tiles';
@@ -139,7 +140,7 @@ export class RaceScene extends Phaser.Scene {
     this.controls = new Controls(this);
 
     for (let i = 0; i < SKID_POOL; i++)
-      this.skids.push(this.add.image(-10, -10, 'px').setTint(PALETTE.ink).setAlpha(0.3).setDepth(5).setVisible(false));
+      this.skids.push(this.add.image(-10, -10, 'px').setTint(PALETTE.ink).setAlpha(0.3).setDepth(SKID_DEPTH).setVisible(false));
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.track.widthPx, this.track.heightPx);
@@ -362,7 +363,6 @@ export class RaceScene extends Phaser.Scene {
     else if (car.bump > 20) this.cameras.main.shake(70, Math.min(0.005, car.bump / 40000));
 
     // Lamp posts draw over the car when it's behind (north of) them, under it otherwise.
-    for (const pole of this.track.poleSprites) pole.setDepth(pole.y > car.y ? 11 : 9.5);
     this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights, this.traffic.lights);
 
     if (car.spec.wake) {

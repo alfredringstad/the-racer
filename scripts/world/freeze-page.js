@@ -40,7 +40,7 @@
       const flat = new Set();
       for (const chunk of track.chunks.values()) {
         for (const o of chunk.objects) if ((o.depth ?? 0) < FLAT_BELOW) flat.add(o);
-        for (const l of chunk.map.layers) if (l.name === 'ground') flat.add(l.tilemapLayer);
+        for (const l of chunk.map?.layers ?? []) if (l.name === 'ground') flat.add(l.tilemapLayer);
       }
       for (const o of race.children.list) o.visible = flat.has(o) || o.texture?.key === 'kaktusbed';
       time += 16;

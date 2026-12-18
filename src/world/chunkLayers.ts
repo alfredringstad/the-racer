@@ -33,10 +33,7 @@ export function addChunkLayers(scene: Phaser.Scene, track: TrackMap, map: TiledM
     const things = track.furniture.drawChunk(scene, key, x, y, w, h);
     return things && { objects: [things], textures: [key] };
   }, { flat: true });
-  track.addChunkDecorator('furnitureTops', (key, x, y, w, h) => {
-    const tops = track.furniture.drawTops(scene, key, x, y, w, h);
-    return tops && { objects: [tops], textures: [key] };
-  }, { flat: false });
+  track.addChunkDecorator('furnitureTops', (key, x, y, w, h) => track.furniture.drawTops(scene, key, x, y, w, h), { flat: false });
   track.addChunkDecorator('parkedCars', (_key, x, y, w, h) => {
     const cars = track.parkedCars.drawChunk(scene, x, y, w, h);
     return cars && { objects: cars };

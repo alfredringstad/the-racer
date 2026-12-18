@@ -8,6 +8,7 @@ import { prop, type TiledMap } from './TrackMap';
 import type { World } from '../world/World';
 import { RoutePlanner, type Step } from './RoutePlanner';
 import type { TramTraffic } from './Trams';
+import { BUBBLE_DEPTH, SHADOW_DEPTH, standDepth } from '../world/depth';
 
 /** How many cars are kept around the camera by day and at night. */
 const DAY_COUNT = 10;
@@ -251,8 +252,8 @@ export class CarTraffic {
       c.dead = false;
       c.hit = false;
       c.vx = c.vy = c.w = c.rest = 0;
-      c.shadow = this.scene.add.image(0, 0, paintKey(model, paint)).setScale(model.scale).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9);
-      c.sprite = this.scene.add.image(0, 0, paintKey(model, paint)).setScale(model.scale).setDepth(9.5);
+      c.shadow = this.scene.add.image(0, 0, paintKey(model, paint)).setScale(model.scale).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(SHADOW_DEPTH);
+      c.sprite = this.scene.add.image(0, 0, paintKey(model, paint)).setScale(model.scale);
       this.cars.push(c);
       return;
     }
@@ -265,7 +266,7 @@ export class CarTraffic {
   }
 
   private say(c: Vehicle, text: string) {
-    const t = this.scene.add.bitmapText(Math.round(c.x), Math.round(c.y) - 10, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(12);
+    const t = this.scene.add.bitmapText(Math.round(c.x), Math.round(c.y) - 10, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(BUBBLE_DEPTH);
     this.scene.tweens.add({ targets: t, y: t.y - 6, alpha: 0, delay: 450, duration: 650, onComplete: () => t.destroy() });
   }
 
@@ -576,7 +577,7 @@ export class CarTraffic {
     const angle = Math.round(c.heading / stepA) * stepA;
     const x = Math.round(c.x);
     const y = Math.round(c.y);
-    c.sprite.setPosition(x, y).setRotation(angle);
+    c.sprite.setPosition(x, y).setRotation(angle).setDepth(standDepth(y));
     c.shadow.setPosition(x + 1, y + 2).setRotation(angle);
   }
 

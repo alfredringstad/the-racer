@@ -44,7 +44,7 @@
       const map = new Set();
       for (const chunk of track.chunks.values()) {
         for (const o of chunk.objects) map.add(o);
-        for (const l of chunk.map.layers) map.add(l.tilemapLayer);
+        for (const l of chunk.map?.layers ?? []) map.add(l.tilemapLayer); // no tilemap on a baked chunk
       }
       for (const o of race.children.list) o.visible = map.has(o) || o.texture?.key === 'kaktusbed';
       time += 16;

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { PALETTE, hex } from './palette';
 import { SegmentGrid } from './Barriers';
 import { prop, type TiledMap } from './TrackMap';
+import { standDepth } from '../world/depth';
 
 interface Piece {
   kind: string;
@@ -46,9 +47,10 @@ const ART_NAMES: Record<string, string> = { statue: 'STATY', sculpture: 'SKULPTU
 /** How close (px) you must be for the sign. */
 const LABEL_REACH = 40;
 const DEPTH = 0.45;
-/** Kinds with a part that stands above vehicles: that part is drawn on a second canvas over them (as tree crowns are). */
+/** Kinds with a part that stands up (a flagpole's pole, ball and flag): that part is its own sprite in the y-sorted band (src/world/depth.ts). */
 const TALL = new Set(['flagpole']);
-const TOP_DEPTH = 20;
+/** Box of a standing part, relative to the piece's foot: wide enough for the flag flying east, tall enough for the ball on top. */
+const TOP = { left: 4, right: 20, up: 34, down: 2 };
 const PAD = 32;
 
 /**
@@ -106,13 +108,24 @@ export class Furniture {
     return this.paint(scene, key, x0, y0, w, h, false);
   }
 
-  /** The parts that rise above the cars (flags): per chunk like `drawChunk`, but at the depth of the tree crowns. */
-  drawTops(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number): Phaser.GameObjects.Image | undefined {
-    return this.paint(scene, key, x0, y0, w, h, true);
+  /** The parts that stand up (flags), one sprite each, sorted by the piece's foot, for the pieces whose foot is in the chunk. */
+  drawTops(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number): { objects: Phaser.GameObjects.Image[]; textures: string[] } | undefined {
+    const objects: Phaser.GameObjects.Image[] = [];
+    const textures: string[] = [];
+    for (const p of this.pieces) {
+      if (!TALL.has(p.kind) || p.labelOnly || p.x < x0 || p.x >= x0 + w || p.y < y0 || p.y >= y0 + h) continue;
+      const [fx, fy] = [Math.round(p.x), Math.round(p.y)];
+      const k = `${key}-${textures.length}`;
+      const img = this.paint(scene, k, fx - TOP.left, fy - TOP.up, TOP.left + TOP.right, TOP.up + TOP.down, true, [p]);
+      if (!img) continue;
+      objects.push(img.setDepth(standDepth(fy)));
+      textures.push(k);
+    }
+    return objects.length ? { objects, textures } : undefined;
   }
 
-  private paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, tops: boolean): Phaser.GameObjects.Image | undefined {
-    const here = this.pieces.filter((p) => p.x > x0 - PAD && p.x < x0 + w + PAD && p.y > y0 - PAD && p.y < y0 + h + PAD && (!tops || TALL.has(p.kind)));
+  private paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, tops: boolean, only?: Piece[]): Phaser.GameObjects.Image | undefined {
+    const here = only ?? this.pieces.filter((p) => p.x > x0 - PAD && p.x < x0 + w + PAD && p.y > y0 - PAD && p.y < y0 + h + PAD);
     if (!here.length) return undefined;
     const tex = scene.textures.createCanvas(key, w, h)!;
     const ctx = tex.context;
@@ -124,7 +137,7 @@ export class Furniture {
     for (const p of here) if (!p.labelOnly) draw(p, px, tops);
     ctx.globalAlpha = 1;
     tex.refresh();
-    return scene.add.image(x0, y0, key).setOrigin(0).setDepth(tops ? TOP_DEPTH : DEPTH);
+    return scene.add.image(x0, y0, key).setOrigin(0).setDepth(DEPTH);
   }
 }
 
