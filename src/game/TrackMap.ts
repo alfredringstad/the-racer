@@ -5,7 +5,7 @@ import type { BakedGround } from '../world/BakedGround';
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
 import { standDepth } from '../world/depth';
-import { BUILDING_STYLES, buildingTile, decorRowsBelow, FACADES, TILE_SHEET, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
+import { BUILDING_STYLES, buildingTile, decorRowsBelow, FACADES, TILE_SHEET, treeTrunk, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
@@ -115,7 +115,7 @@ export const prop = <T>(props: TiledProperty[] | undefined, name: string) =>
  * ~650×650 tiles × 2 layers would be ~850k Tile objects), plus a flat per-tile
  * surface lookup. Surfaces come from the tileset's `surface` tile property
  * (editable in Tiled), falling back to the built-in tile table. A decor tile with a
- * solid surface (trees, steeples) overrides the ground below it.
+ * solid surface (steeples, statues) overrides the ground below it; a tree is solid only at its trunk.
  */
 export class TrackMap implements World {
   readonly width: number;
@@ -127,6 +127,8 @@ export class TrackMap implements World {
   private readonly decor: number[];
   private readonly firstgid: number;
   private readonly surfaces: Uint8Array;
+  /** Tree trunks by tile index: the solid pixels of a tree, [x, y, w, h] in tile px (treeTrunk in tiles.ts). */
+  private readonly trunks = new Map<number, [number, number, number, number]>();
   private readonly buildingEdges: BuildingEdges;
   private readonly groundShapes: GroundShapes;
   /** Roads and bike lanes at an angle to the grid, drawn as vectors (see VectorOverlay). */
@@ -201,7 +203,10 @@ export class TrackMap implements World {
     for (let i = 0; i < this.surfaces.length; i++) {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
       const d = surfaceOfGid(this.decor[i]);
-      if (d && SURFACES[d].solid) s = d;
+      // Steeples and statues make their tile solid; a tree only its trunk (`trunks`), so cars and people pass under the crown.
+      if (d && d !== 'tree' && SURFACES[d].solid) s = d;
+      const trunk = this.decor[i] > 0 ? treeTrunk(this.decor[i] - this.firstgid) : undefined;
+      if (trunk) this.trunks.set(i, trunk);
       // Roads and lanes over open ground stay out of this per-tile surface: `surfaceAt` asks the pixel field (or the shapes) for them, since a
       // tile whose centre was on a lane made its whole 16 px drive like asphalt, verge included.
       this.surfaces[i] = SURFACE_LIST.indexOf(s);
@@ -319,6 +324,11 @@ export class TrackMap implements World {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
+    const trunk = this.trunks.get(r * this.width + c);
+    if (trunk) {
+      const [tx, ty] = [x - c * TILE_SIZE, y - r * TILE_SIZE];
+      if (tx >= trunk[0] && tx < trunk[0] + trunk[2] && ty >= trunk[1] && ty < trunk[1] + trunk[3]) return 'tree';
+    }
     const gid = this.ground[r * this.width + c] - this.firstgid;
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];

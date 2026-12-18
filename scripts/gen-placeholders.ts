@@ -18,6 +18,7 @@ import {
   LIB_COUNT,
   LINDEN_VARIANTS,
   lindenId,
+  treeTrunk,
   N,
   S,
   T,
@@ -685,7 +686,6 @@ function smallTree(t: TileCtx) {
       const d = Math.hypot(dx, dy);
       if (d < 6.5) t.px(x, y, d > 5.6 ? P.treeDark : dx + dy > 3 ? P.treeDark : dx + dy < -5 ? P.treeLight : P.tree);
     }
-  t.rect(7, 13, 2, 2, P.trunk);
 }
 
 /** A 32×32 canopy split over four tiles; `qx`, `qy` pick the quarter. */
@@ -760,7 +760,6 @@ function lindenSmall(t: TileCtx) {
       const d = Math.hypot(dx, dy);
       if (d < 6.5) t.px(x, y, d > 5.6 ? P.lindenDark : dx + dy > 3 ? P.lindenDark : dx + dy < -4 ? P.lindenLight : P.linden);
     }
-  t.rect(7, 13, 2, 2, P.trunk);
 }
 
 function cafeTables(t: TileCtx) {
@@ -986,6 +985,11 @@ function drawTileset(): Img {
   for (let v = 0; v < LINDEN_VARIANTS; v++)
     for (let part = 0; part < 4; part++) lindenBig(at(lindenId(v, part)), part % 2, part >> 1, v);
   lindenSmall(at(T.LINDEN_SMALL));
+  // Every tree's trunk, the pixels that are solid in the game (treeTrunk in tiles.ts).
+  for (let id = 0; id < TILESET_COLUMNS * TILESET_ROWS; id++) {
+    const trunk = treeTrunk(id);
+    if (trunk) at(id).rect(...trunk, P.trunk);
+  }
   stopSign(at(T.STOP_SIGN));
   statue(at(T.STATUE));
   for (let mask = 0; mask < 16; mask++) platform(at(T.PLATFORM + mask), mask);

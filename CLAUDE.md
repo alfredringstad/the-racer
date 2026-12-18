@@ -141,7 +141,7 @@ src/game/                   Car physics + vehicles.ts (VehicleSpec per vehicle),
   `ShopSigns` (src/game/ShopSigns.ts, chunk decorator in RaceScene, depth 0.35) draws them with the 3×5 font (Å/Ä/Ö make the board taller; É is folded to E by `fontSafe`), board colour by facade kind.
 - Lindens: trees (nodes and tree rows) within `LINDEN_REACH_M` (14 m) of a Promenaden street (the alleys) get lime-tree decor instead of the
   generic ones: `lindenId(variant, part)` (3 big 2×2 variants in tileset ids 56–63 and 153–156, `T.LINDEN_SMALL` 157 when there's no room),
-  variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); all count as `tree` surface.
+  variant picked by hash. Art in `lindenBig`/`lindenSmall` (gen-placeholders, palette `linden*`); like every tree, solid only at the trunk (below).
 - Statues: not in OSM. `STATUE_SQUARES` in `scripts/fetch-map.ts` lists named squares that get a solid `T.STATUE` decor tile on the open cobble/paving tile nearest their centre (currently Moa Martinssons Plats).
 - Trams: `railway=tram` ways go into the `tram` object layer as polylines (props `lines`, `service`, `bridge`,
   `osmId`) and `railway=tram_stop` nodes as points. Platforms (`railway/highway/public_transport=platform`) are a
@@ -385,7 +385,12 @@ The storyline (plan in `docs/storyline-implementation-plan.md`) runs on a small 
 - Vehicles (`src/game/vehicles.ts`): hatchback, budbil (the courier firm's yellow van, `FIRMBIL`), electric car, Folkabuss, EPA-traktor, bicycle, scooter, boat. The budbil is Micke's vehicle in story mode (the title screen sets `registry.vehicle`; V is off in the story). Its `brokenLampSprite` (`firmbil-broken`) shows a smashed left rear lamp, driven by `Car.setBrokenLamp` from the story flag `lamp.broken` (set in a new game, cleared when the lamp is replaced in ch. 2); `NightLighting` leaves that tail light dark. Sprites come from `drawFirmVan` in gen-placeholders (`--force --only=firmbil`). `VehicleSpec` holds all tuning, the hitbox
   size, skid wheels and per-surface overrides. V cycles vehicles; the choice lives in `registry.vehicle`. The bike can
   fall (`crashImpact`, and `railTrap` for shallow tram-rail crossings, tested exactly via `TramNetwork.railCrossed`).
-- Collision: 8 probe points on the vehicle's rotated box (`halfLength`/`halfWidth`) are tested against `TrackMap.isSolidAt`. Movement is
+- Trees are solid only at their trunk: `treeTrunk(id)` (tiles.ts) gives the trunk pixels per tile, gen-placeholders draws exactly them
+  (a stub at the foot of each crown) and `TrackMap.surfaceAt` says `tree` (solid) there and nowhere else, so cars and people pass under
+  crowns and the standing band draws the crown over whatever is north of the trunk. Change a trunk in `treeTrunk`, then
+  `gen-placeholders -- --force --only=tiles`.
+- Collision: a grid of probe points over the vehicle's rotated box (`halfLength`/`halfWidth`), at most `PROBE_STEP` (2) px apart, edges
+  first, is tested against `TrackMap.isSolidAt`, so nothing solid 2 px wide (a trunk) can end up inside the box. Movement is
   resolved per axis (slides along walls). Rotation is rejected if it would overlap.
 - Sprite rotation snaps to 32 directions for a crisp retro look. Physics heading is continuous.
 

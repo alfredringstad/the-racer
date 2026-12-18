@@ -303,6 +303,20 @@ export function decorRowsBelow(id: number): number {
   return 0;
 }
 
+/**
+ * A tree's trunk, the only solid part of a tree (cars and people pass under the crown): the part of it in this tile, as [x, y, w, h]
+ * in tile px, or undefined. gen-placeholders draws exactly these pixels in trunk brown and TrackMap makes exactly them solid, so
+ * what you see is what you hit. 2×2 crowns stand on a trunk under their middle (split over the two bottom tiles), 3×3 ones on
+ * the bottom middle tile.
+ */
+export function treeTrunk(id: number): [number, number, number, number] | undefined {
+  if (id === T.TREE_SMALL || id === T.LINDEN_SMALL || id === T.TREE_TINY || id === T.TREE_MID) return [7, 13, 2, 2];
+  if (id === T.TREE_BL || LINDEN_BIG.some((b) => id === b + 2)) return [15, 10, 1, 4];
+  if (id === T.TREE_BR || LINDEN_BIG.some((b) => id === b + 3)) return [0, 10, 1, 4];
+  if (id === T.TREE_HUGE + 7) return [7, 12, 2, 4];
+  return undefined;
+}
+
 /** Human-readable tile name, written into the Tiled tileset to make hand-editing easier. */
 export function tileName(id: number): string | undefined {
   const named = Object.entries(T).find(([, v]) => v === id)?.[0];

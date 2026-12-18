@@ -9,6 +9,7 @@ has the user's own uncommitted TrackMap.ts change and is left alone). Plan: docs
 - [x] Step 2: freeze ground band into baked chunks + surface grid; game reads them with `?world=baked` (0 px difference)
 - [x] Automatic bake: fingerprinted inputs, stale bakes hidden and rebaked in the background, build bakes first; baked is the default
 - [x] Step 3 (drawing): one y-sorted band for everything with height; solids unchanged (see below)
+- [x] Step 3 (trees): trunk-only tree collision (the user's answer to open question 3: "Trunk only")
 
 ## Notes / decisions
 
@@ -80,8 +81,25 @@ So the field + overlay + building edges are ~92 % of the cost. The audit itself:
   no errors; a car placed just north of a flagpole is covered by the flag, just south of it it covers the lamp post (placement was
   setup, not proof). `?world=live` drives without errors; the editor loads.
 
+### Step 3, trunk-only trees (done, 18 Dec)
+- `treeTrunk(id)` in tiles.ts is the one definition of a trunk: gen-placeholders draws exactly those pixels (11 tree tiles changed,
+  4–8 px each: a 1–2 px stub now shows under the 2×2 and 3×3 crowns, the one-tile trees already had theirs) and TrackMap's
+  `surfaceAt` answers `tree` only there. Tree decor no longer makes its whole tile solid; steeples and statues still do.
+- Car collision probes are a grid over the whole box, at most 2 px apart (`PROBE_STEP`), edges first. A 2 px trunk can't slip
+  between probes or get inside the box in one step. The hatchback has ~60 probes instead of 8.
+- Verified: `audit-map -- diff 2377609` vs working tree: 489 places changed (the trunk stubs; checked by eye), 4 faults gone
+  (`thin-path` at 4856..5107,256: "slivers" of road between tree tiles that only existed because crowns were solid) and
+  **1 fault added, not accepted**: `zebra-short` at 2314,3917, a zebra whose end runs into the cobbled square by the tram
+  platform; the solid crown of the tree beside it used to hide that from the check. The picture there is unchanged. Needs a
+  decision: fix the zebra rule/generator, or accept it as a fault that was always there.
+  Rebake + `check-freeze`: 0 px differ. verify-racer: a car placed under a crown (setup) and driven south with the arrow keys
+  stops with its nose exactly at the trunk's top edge (y 58.0); reversed and steered round it, it drives through the crown
+  freely; no errors.
+- Not done yet (rest of the step 3 physics half): lamp/sign posts and parked cars into the grid, then delete the lamp case in
+  `Car.collides` and `ParkedCars.solidAt` (now possible, since the probes are dense enough).
+
 ## Next (not started; see docs/rendering-redesign.md)
-- Step 3, physics half (needs the answer to open question 3): tree solids as trunk footprints, parked cars and posts stamped into
-  the grid once the car probes densely enough, then delete `ParkedCars.solidAt` and the lamp case in `Car.collides`.
+- Rest of step 3: lamp/sign posts and parked cars stamped into the grid, then delete `ParkedCars.solidAt` and the lamp case in
+  `Car.collides`.
 - Shrink the bake (indexed PNG / re-deflate: 17.5 MB now) and drop the now-unused live objects from baked boot (GroundShapes,
   SurfaceFields, VectorOverlay, BuildingEdges are still constructed).

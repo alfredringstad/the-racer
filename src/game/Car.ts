@@ -9,6 +9,9 @@ import type { Waterway } from './water';
 import { surfacesFor, type VehicleSpec, type VehicleSurfaces } from './vehicles';
 import { SHADOW_DEPTH, standDepth } from '../world/depth';
 
+/** Most px between collision probes, over the whole box: anything solid this wide or wider (a tree trunk is 2 px) is always caught, even if one step would carry it inside the box. */
+const PROBE_STEP = 2;
+
 /** Default speed loss per axle when mounting a curb (see VehicleSpec.curbLoss). */
 const CURB_LOSS = 0.05;
 /** How long the sprite stays lifted after hitting a curb, seconds. */
@@ -79,7 +82,7 @@ export class Car {
   /** The left rear lamp is smashed: its sprite shows it, and it stays dark at night (NightLighting). */
   private broken = false;
   private readonly surfaces: VehicleSurfaces;
-  /** Collision probe points in vehicle space (x forward, y right): corners and edge midpoints. */
+  /** Collision probe points in vehicle space (x forward, y right): a grid over the whole box (see PROBE_STEP), edges first. */
   private readonly probes: ReadonlyArray<[number, number]>;
 
   constructor(
@@ -97,7 +100,13 @@ export class Car {
     this.surface = this.surfaces.plain.asphalt;
     const l = spec.halfLength;
     const w = spec.halfWidth;
-    this.probes = [[l, -w], [l, w], [-l, -w], [-l, w], [l, 0], [-l, 0], [0, -w], [0, w]];
+    const nx = Math.ceil((2 * l) / PROBE_STEP);
+    const ny = Math.ceil((2 * w) / PROBE_STEP);
+    const grid: [number, number][] = [];
+    for (let i = 0; i <= nx; i++) for (let j = 0; j <= ny; j++) grid.push([-l + (2 * l * i) / nx, -w + (2 * w * j) / ny]);
+    // Edges first (they are what touches a wall), so a blocked move usually stops at the first few probes.
+    const edge = ([x, y]: [number, number]) => (Math.abs(Math.abs(x) - l) < 1e-6 || Math.abs(Math.abs(y) - w) < 1e-6 ? 0 : 1);
+    this.probes = grid.sort((a, b) => edge(a) - edge(b));
     const scale = spec.spriteScale ?? 1;
     this.shadow = scene.add.image(x, y, spec.sprite).setScale(scale).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(SHADOW_DEPTH);
     this.sprite = scene.add.image(x, y, spec.sprite).setScale(scale).setDepth(standDepth(y));
