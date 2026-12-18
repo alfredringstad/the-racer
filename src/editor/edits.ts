@@ -8,7 +8,8 @@
 // This module is shared by the generator (Node) and the editor (browser): no Node or Phaser imports.
 
 import { Projection } from '../../scripts/lib/geo';
-import { ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from '../game/ShapeIndex';
+import { CLOSE_RADIUS, ShapeIndex, areasOfMap, islandsOfMap, shapesOfMap } from '../game/ShapeIndex';
+import { BIKE_SHARE_MAX, bikeShare, besideBikes, sameCrossing, type BikeBand, type ZebraLine } from '../game/zebras';
 import { bikeLaneId, diagRoadId, E, N, S, T, W, isBikeLaneId, retintBuildingTile, roadPixel, surfaceOfTileId } from '../game/tiles';
 
 export type EditLayer = 'lights' | 'signs' | 'markings' | 'ground' | 'parking' | 'buildings';
@@ -222,6 +223,8 @@ export function fenceBridges(map: TiledMapLike) {
 const ZEBRA_INSET = 1; // px kept clear of the curb, as the generator does
 /** How far (px) a generated zebra's end may move to reach the curb. Further than that means the crossing sits at a junction, where the road runs on past it. */
 const ZEBRA_MAX_SHIFT = 16;
+/** Steps (px) a zebra's snapping may take at once: across a gap between road shapes the overlay fills. */
+const SEAM_STEPS = Array.from({ length: 2 * CLOSE_RADIUS - 1 }, (_, i) => i + 1);
 
 /**
  * Snaps a zebra crossing to the road it crosses: from the middle of the crossing it follows its own direction
@@ -246,7 +249,9 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
   const reach = (dir: 1 | -1) => {
     const limit = len / 2 + maxShift;
     let t = 0;
-    while (t < limit && onRoad((t + 1) * dir)) t++;
+    // Two road shapes side by side can leave a gap that neither covers; the overlay closes gaps narrower than 2 × CLOSE_RADIUS, so the road carries on across it.
+    const across = () => SEAM_STEPS.find((k) => onRoad((t + k) * dir));
+    for (let k = across(); t < limit && k !== undefined; k = across()) t += k;
     return t >= limit ? len / 2 : Math.max(0, t - ZEBRA_INSET);
   };
   const ta = -reach(-1);
@@ -259,6 +264,53 @@ function snapZebra(obj: TiledObj, ground: number[], width: number, maxShift = In
     { x: 0, y: 0 },
     { x: Math.round((nb.x - na.x) * 10) / 10, y: Math.round((nb.y - na.y) * 10) / 10 },
   ];
+}
+
+/**
+ * A zebra placed or moved by hand stands for the crossing at its spot: generated zebras it covers (`sameCrossing`) go, so an edit that replaced generated ones
+ * keeps working after the generator renames them.
+ */
+function dropCoveredZebras(map: TiledMapLike, hand: Set<TiledObj>) {
+  const layer = map.layers.find((l) => l.name === 'markings');
+  if (!layer?.objects || hand.size === 0) return;
+  const line = (o: TiledObj): ZebraLine | undefined => {
+    const pl = o.polyline;
+    if (!pl || pl.length < 2) return undefined;
+    const q = pl[pl.length - 1];
+    return { a: { x: o.x + pl[0].x, y: o.y + pl[0].y }, b: { x: o.x + q.x, y: o.y + q.y }, depth: propOf<number>(o, 'depth') ?? 20 };
+  };
+  const placed = [...hand].map(line).filter((z): z is ZebraLine => !!z);
+  layer.objects = layer.objects.filter((o) => {
+    if (o.type !== 'zebra' || hand.has(o)) return true;
+    const z = line(o);
+    return !z || !placed.some((p) => sameCrossing(p, z));
+  });
+}
+
+/** How far (px) a zebra placed by hand may move along the road to get off a bike crossing. */
+const HAND_BIKE_SHIFT_PX = 40;
+
+/**
+ * A zebra placed by hand that lies on a bike crossing moves beside it (`besideBikes`), as generated ones do: most hand zebras were placed before the bike
+ * crossings were generated. Its middle must stay on a road.
+ */
+function handZebrasBesideBikes(map: TiledMapLike, hand: Set<TiledObj>) {
+  const bands: BikeBand[] = (map.layers.find((l) => l.name === 'lanes')?.objects ?? []).flatMap((o) =>
+    (propOf<string>(o, 'key') ?? '').startsWith('lane:cross:') && o.polyline ? [{ pts: o.polyline.map((q) => ({ x: o.x + q.x, y: o.y + q.y })), half: (propOf<number>(o, 'widthPx') ?? 0) / 2 }] : [],
+  );
+  const zebras = [...hand].filter((o) => o.type === 'zebra' && o.polyline && o.polyline.length === 2);
+  if (bands.length === 0 || zebras.length === 0) return;
+  let shapes: ShapeIndex | undefined;
+  for (const o of zebras) {
+    const [p, q] = o.polyline!;
+    const z: ZebraLine = { a: { x: o.x + p.x, y: o.y + p.y }, b: { x: o.x + q.x, y: o.y + q.y }, depth: propOf<number>(o, 'depth') ?? 20 };
+    if (bikeShare(z, bands) <= BIKE_SHARE_MAX) continue;
+    shapes ??= new ShapeIndex(shapesOfMap(map as Parameters<typeof shapesOfMap>[0]).filter((sh) => sh.kind === 'asphalt' || sh.kind === 'cobble'), islandsOfMap(map as Parameters<typeof islandsOfMap>[0]), []);
+    const moved = besideBikes(z, bands, HAND_BIKE_SHIFT_PX, (m) => shapes!.contains((m.a.x + m.b.x) / 2, (m.a.y + m.b.y) / 2));
+    if (!moved || moved === z) continue;
+    o.x = Math.round((o.x + moved.a.x - z.a.x) * 10) / 10;
+    o.y = Math.round((o.y + moved.a.y - z.a.y) * 10) / 10;
+  }
 }
 
 /** Snaps every zebra crossing to the edges of the road it crosses (idempotent). `hand` are ones placed by an edit: those may move any distance. Returns how many moved. */
@@ -411,6 +463,8 @@ export function applyEdits(map: TiledMapLike, edits: Edit[]): ApplyReport {
     }
     report.applied.push(e);
   }
+  handZebrasBesideBikes(map, hand);
+  dropCoveredZebras(map, hand);
   report.zebrasSnapped = snapZebras(map, hand);
   fenceBridges(map);
   map.nextobjectid = nextId;

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { overpass, type LatLon, type OsmElement, type OsmNode, type OverpassResponse, type OsmWay } from './lib/overpass';
 import { buildingStyle, hasOutdoorSeating, POI_QUERY, poiFacade, poiLabel, roofTintOf, wallTintOf, facadeRows, roofLookOf, type RoofShape } from './lib/buildings';
 import { SHOPS, shopOfTileId, shopTileId } from '../src/game/shops';
-import { nodeCrossings, pathCrossings, type Marking } from './lib/markings';
+import { joinZebras, nodeCrossings, pathCrossings, type Marking } from './lib/markings';
 import { layoutLot } from './lib/parking';
 import { buildSigns, type Sign } from './lib/signs';
 import { applyEdits, encodeCells, parseEditLog, type Edit } from '../src/editor/edits';
@@ -2835,6 +2835,8 @@ function buildMap(cache: Cache) {
       bikeCross,
     ).filter((mk) => mk.kind === 'zebra' && mk.points.some(inside)),
   );
+  // A crossing over a street drawn as several road shapes got a zebra per shape: one each.
+  markings.splice(0, markings.length, ...joinZebras(markings));
   // Parking stalls: on plain asphalt tiles of the lot that no road, bike lane or decor covers. Surface car parks get them
   // by default; the editor's yes/no decisions (layer `parking`, op `set`, `slots`) override that for any lot or asphalt square.
   const decisions = new Map<string, boolean>();

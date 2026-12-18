@@ -8,6 +8,7 @@
 // (Centre lines, lane dividers, stop lines, give-way teeth and turn arrows were removed; add them back as rules here.)
 
 import type { Pt } from '../../src/game/polyline';
+import { besideBikes, joinedZebra, sameCrossing, type BikeBand } from '../../src/game/zebras';
 
 /**
  * Where a generated feature came from, so map-editor corrections can target it across rebuilds and be
@@ -412,6 +413,8 @@ const NODE_ZEBRA_ROAD_REACH_PX = 10;
 const NODE_BIKE_REACH_PX = 70;
 /** A node crossing is dropped when another zebra's centre is this close (px). */
 const NODE_ZEBRA_DUPLICATE_PX = 26;
+/** How far (px) along the road a node zebra may move to get off a bike crossing. */
+const NODE_BIKE_SHIFT_PX = 30;
 
 /**
  * Rule `marking.zebra.node`: a crossing mapped as a node where no path reaches both kerbs (sidewalk to sidewalk, as across a side street's mouth).
@@ -422,6 +425,7 @@ const NODE_ZEBRA_DUPLICATE_PX = 26;
 export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, string> })[], roads: RuleRoad[], existing: Marking[], mPerPx: number, bikes: PlacedCrossing[] = []): Marking[] {
   const depth = 3 / mPerPx;
   const centres: Pt[] = existing.flatMap((mk) => (mk.kind === 'zebra' ? [{ x: (mk.points[0].x + mk.points[1].x) / 2, y: (mk.points[0].y + mk.points[1].y) / 2 }] : []));
+  const bands: BikeBand[] = bikes.flatMap((b) => (b.centre && b.widthPx ? [{ pts: b.centre.map(([x, y]) => ({ x, y })), half: b.widthPx / 2 }] : []));
   const out: Marking[] = [];
   for (const n of [...nodes].sort((a, b) => a.id - b.id || (a.osm < b.osm ? -1 : 1))) {
     if (n.tags['crossing:markings'] === 'no' || n.tags.crossing === 'unmarked') continue;
@@ -441,9 +445,10 @@ export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, stri
     const half = road.widthPx / 2;
     let total = 0;
     for (let i = 1; i < road.points.length; i++) total += Math.hypot(road.points[i][0] - road.points[i - 1][0], road.points[i][1] - road.points[i - 1][1]);
+    const clearAt = (x: number, y: number) => roads.every((o) => o === road || o.osm === road.osm || project(o.points, x, y).d > o.widthPx / 2 + depth / 2 + 1);
     const clear = (s: number) => {
       const c = pointAt(road.points, s);
-      return roads.every((o) => o === road || o.osm === road.osm || project(o.points, c.x, c.y).d > o.widthPx / 2 + depth / 2 + 1);
+      return clearAt(c.x, c.y);
     };
     // Away from the nearer end first, in 2 px steps.
     const dir = best.s < total / 2 ? 1 : -1;
@@ -458,7 +463,22 @@ export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, stri
       if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'not clear beside the bike crossing', Math.round(n.x), Math.round(n.y));
       continue;
     }
-    const c = pointAt(road.points, s);
+    const at = pointAt(road.points, s);
+    // `clearOfBikes` only knows where a bike crossing meets this road; one that bends round a corner can still lie under the zebra.
+    const laid = besideBikes(
+      { a: { x: at.x - at.ty * (half - 1), y: at.y + at.tx * (half - 1) }, b: { x: at.x + at.ty * (half - 1), y: at.y - at.tx * (half - 1) }, depth },
+      bands,
+      NODE_BIKE_SHIFT_PX,
+      (z) => {
+        const [mx, my] = [(z.a.x + z.b.x) / 2, (z.a.y + z.b.y) / 2];
+        return project(road.points, mx, my).d < 2 && clearAt(mx, my);
+      },
+    );
+    if (!laid) {
+      if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'on a bike crossing', Math.round(at.x), Math.round(at.y));
+      continue;
+    }
+    const c = { ...at, x: (laid.a.x + laid.b.x) / 2, y: (laid.a.y + laid.b.y) / 2 };
     if (centres.some((p) => Math.hypot(p.x - c.x, p.y - c.y) < NODE_ZEBRA_DUPLICATE_PX)) {
       if (process.env.DEBUG_ZEBRA) console.log('zebra node', n.id, 'duplicate', Math.round(c.x), Math.round(c.y));
       continue;
@@ -479,4 +499,33 @@ export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, stri
     });
   }
   return out;
+}
+
+/**
+ * One zebra per crossing: a path that crosses a street drawn as several road shapes (a dual carriageway's two halves, or a road way that ends at the
+ * crossing) gets a zebra from each, and their stripes don't line up. Zebras that `sameCrossing` links (transitively) become one, edge to edge across them all,
+ * keyed by the first key in sort order. Other markings pass through.
+ */
+export function joinZebras(marks: Marking[]): Marking[] {
+  type Z = Extract<Marking, { kind: 'zebra' }>;
+  const zebras = marks.filter((mk): mk is Z => mk.kind === 'zebra').sort((a, b) => (a.key < b.key ? -1 : 1));
+  const line = (z: Z) => ({ a: z.points[0], b: z.points[1], depth: z.depth });
+  const parent = zebras.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < zebras.length; i++)
+    for (let j = i + 1; j < zebras.length; j++) if (sameCrossing(line(zebras[i]), line(zebras[j]))) parent[find(j)] = find(i);
+  const groups = new Map<number, Z[]>();
+  zebras.forEach((z, i) => (groups.get(find(i)) ?? groups.set(find(i), []).get(find(i))!).push(z));
+  const joined = new Map<Z, Z>();
+  for (const g of groups.values()) {
+    if (g.length === 1) continue;
+    const j = joinedZebra(g.map(line));
+    joined.set(g[0], { ...g[0], points: [j.a, j.b], depth: j.depth, osm: [...new Set(g.flatMap((z) => z.osm))] });
+    for (const z of g.slice(1)) joined.set(z, z); // marks it as dropped
+  }
+  return marks.flatMap((mk) => {
+    if (mk.kind !== 'zebra' || !joined.has(mk)) return [mk];
+    const j = joined.get(mk)!;
+    return j === mk ? [] : [j];
+  });
 }
