@@ -58,8 +58,8 @@ function files(dir: string, ext: RegExp): string[] {
 
 // --- colours come from the palette
 {
-  // The editor's own UI and the CSS colour names that OSM `building:colour` tags use are not game colours.
-  const exempt = ['src/game/palette.ts', 'src/editor/', 'scripts/lib/buildings.ts', 'scripts/check-repo.ts'];
+  // Dev tools' own UI (the editor, the audit's report sheets) and the CSS colour names that OSM `building:colour` tags use are not game colours.
+  const exempt = ['src/game/palette.ts', 'src/editor/', 'scripts/audit/', 'scripts/lib/buildings.ts', 'scripts/check-repo.ts'];
   const neutral = /^(0xffffff|0x000000|#fff|#000|#ffffff|#000000)$/i; // blend and mask colours
   const literal = /\b0x[0-9a-f]{6}\b|(?<=['"`])#[0-9a-f]{3}(?:[0-9a-f]{3})?(?=['"`])/gi;
   const found: string[] = [];
@@ -70,6 +70,14 @@ function files(dir: string, ext: RegExp): string[] {
     });
   }
   check('colour literals only in src/game/palette.ts', found, 'reuse a PALETTE entry, or add a named one to src/game/palette.ts and reference it');
+}
+
+// --- the bake's fingerprint follows imports from src/world/chunkLayers.ts: a chunk decorator registered elsewhere would not rebake
+{
+  const outside = files('src', /\.ts$/)
+    .filter((f) => !['src/world/chunkLayers.ts', 'src/game/TrackMap.ts'].includes(f) && !f.startsWith('src/editor/'))
+    .filter((f) => /\.addChunkDecorator\(/.test(read(f)));
+  check('chunk decorators registered in src/world/chunkLayers.ts', outside, 'move the addChunkDecorator call into src/world/chunkLayers.ts, so a change to what it draws rebakes the ground');
 }
 
 // --- dependencies: physics, audio and rendering are hand-rolled on Phaser

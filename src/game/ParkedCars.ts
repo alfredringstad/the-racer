@@ -2,12 +2,12 @@ import Phaser from 'phaser';
 import { CAR_MODELS, ensureCarTextures, paintKey, pickWeighted, type CarModel } from './npc-cars';
 import { PALETTE } from './palette';
 import { prop, type TiledMap } from './TrackMap';
+import { SHADOW_DEPTH, standDepth } from '../world/depth';
 
 const PARKED_MODELS = CAR_MODELS.filter((m) => m.parked);
 const CELL = 32;
 /** Furthest (px) any corner of a box lies from its centre. */
 const REACH = Math.max(...CAR_MODELS.map((m) => Math.hypot(m.halfLen, m.halfWid)));
-const DEPTH = 9.6;
 /** Share of the stalls of a lot that are taken: each lot gets a number in this range from its position. */
 const FILL_MIN = 0.25;
 const FILL_MAX = 0.9;
@@ -112,8 +112,8 @@ export class ParkedCars {
     const objects: Phaser.GameObjects.GameObject[] = [];
     for (const c of here) {
       objects.push(
-        scene.add.image(c.x + 1, c.y + 2, paintKey(c.model, c.paint)).setScale(c.model.scale).setRotation(c.angle).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9),
-        scene.add.image(c.x, c.y, paintKey(c.model, c.paint)).setScale(c.model.scale).setRotation(c.angle).setDepth(DEPTH),
+        scene.add.image(c.x + 1, c.y + 2, paintKey(c.model, c.paint)).setScale(c.model.scale).setRotation(c.angle).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(SHADOW_DEPTH),
+        scene.add.image(c.x, c.y, paintKey(c.model, c.paint)).setScale(c.model.scale).setRotation(c.angle).setDepth(standDepth(c.y)),
       );
     }
     return objects;

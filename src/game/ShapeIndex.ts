@@ -1,3 +1,7 @@
+
+/** SurfaceField fills concave gaps narrower than 2 × this (px) between road shapes (a morphological closing). Here so scripts can use it without Phaser. */
+export const CLOSE_RADIUS = 7;
+
 /**
  * Vector road shapes (bike lanes and roads at an angle to the tile grid): polylines with a width, rendered by
  * VectorOverlay and tested here for containment, so physics, markings and the editor can ask "is this pixel on one?".

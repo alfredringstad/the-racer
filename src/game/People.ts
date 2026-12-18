@@ -3,11 +3,15 @@ import { FONT } from './font';
 import { PALETTE } from './palette';
 import { ADULTS, DOGS, KIDS, sheetFrame, type Facing, type SheetSpec } from './people-sheet';
 import { WalkGrid, type WalkKind } from './WalkGrid';
-import { prop, type TiledMap, type TrackMap } from './TrackMap';
+import { prop, type TiledMap } from './TrackMap';
+import type { World } from '../world/World';
 import type { TramTraffic } from './Trams';
 import type { Surface } from './tiles';
+import { BUBBLE_DEPTH, SHADOW_DEPTH, standDepth } from '../world/depth';
 
 /** How many people are kept around the camera, and where they live. */
+/** Dog leads: one Graphics for all of them, so it can't sort with each walker; just under the standing band, over the shadows. */
+const LEASH_DEPTH = 9.9;
 const TARGET_COUNT = 30;
 /** At full night: fewer people out, about one waiting per tram stop. */
 const NIGHT_COUNT = 10;
@@ -168,7 +172,7 @@ export class Crowd {
 
   constructor(
     private readonly scene: Phaser.Scene,
-    private readonly track: TrackMap,
+    private readonly track: World,
     map: TiledMap,
     private readonly trams?: TramTraffic,
   ) {
@@ -183,8 +187,8 @@ export class Crowd {
     }
     for (const o of map.layers.find((l) => l.name === 'roundabouts')?.objects ?? []) this.roundabouts.push({ x: o.x, y: o.y, r: prop<number>(o.properties, 'r') ?? 0 });
     for (const o of map.layers.find((l) => l.name === 'tram')?.objects ?? []) if (o.type === 'stop') this.stops.push({ x: o.x, y: o.y, refill: 0 });
-    this.leashes = scene.add.graphics().setDepth(8.2);
-    this.grid = new WalkGrid((x, y) => this.walkKind(x, y), (x, y) => track.chunkBuilt(x, y));
+    this.leashes = scene.add.graphics().setDepth(LEASH_DEPTH);
+    this.grid = new WalkGrid((x, y) => this.walkKind(x, y), (x, y) => track.readyAt(x, y));
   }
 
   private rand() {
@@ -214,7 +218,7 @@ export class Crowd {
     if (this.track.obstaclesNear(x, y, 6).some((o) => Math.hypot(o.x - x, o.y - y) < 3)) return 0;
     const s = this.track.surfaceAt(x, y);
     // Cobbled carriageways (Drottninggatan and the like) are for trams and crossing, not strolling: people keep to the sidewalks.
-    if (s === 'cobble' && this.track.shapes.cobbleRoadAt(x, y)) return this.zebraAt(x, y) ? 1 : 0;
+    if (s === 'cobble' && this.track.cobbleCarriagewayAt(x, y)) return this.zebraAt(x, y) ? 1 : 0;
     if (s === 'grass') return 2;
     return WALKABLE.has(s) || this.zebraAt(x, y) ? 1 : 0;
   }
@@ -228,7 +232,7 @@ export class Crowd {
   private add(x: number, y: number, state: State, dir: Pt, stop?: number, sheet: SheetSpec = ADULTS, leader?: Person, slot = 1) {
     const variant = Math.floor(this.rand() * sheet.variants);
     const kind: Kind = sheet === DOGS ? 'dog' : sheet === KIDS ? 'kid' : 'adult';
-    const shadow = this.scene.add.image(x, y, 'px').setDisplaySize(kind === 'adult' ? 6 : 5, 2).setTint(PALETTE.ink).setAlpha(0.25).setDepth(7.9);
+    const shadow = this.scene.add.image(x, y, 'px').setDisplaySize(kind === 'adult' ? 6 : 5, 2).setTint(PALETTE.ink).setAlpha(0.25).setDepth(SHADOW_DEPTH);
     const sprite = this.scene.add.image(x, y, sheet.key, sheetFrame(variant, 'down', 0)).setOrigin(0.5, 1);
     const p: Person = {
       x,
@@ -305,7 +309,7 @@ export class Crowd {
   }
 
   private say(p: Person, text: string) {
-    const t = this.scene.add.bitmapText(Math.round(p.x), Math.round(p.y) - 14, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(12);
+    const t = this.scene.add.bitmapText(Math.round(p.x), Math.round(p.y) - 14, FONT.key, text).setOrigin(0.5, 1).setTint(PALETTE.ink).setDepth(BUBBLE_DEPTH);
     this.scene.tweens.add({ targets: t, y: t.y - 6, alpha: 0, delay: 350, duration: 650, onComplete: () => t.destroy() });
   }
 
@@ -884,7 +888,7 @@ export class Crowd {
       .setFlipX(facing === 'side' && p.dir.x < 0)
       .setPosition(x, y)
       .setRotation(p.state === 'down' ? Math.PI / 2 : 0)
-      .setDepth(8 + y / 100000);
+      .setDepth(standDepth(y));
     p.shadow.setPosition(x, y);
   }
 

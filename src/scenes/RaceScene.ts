@@ -2,14 +2,14 @@ import Phaser from 'phaser';
 import { Car } from '../game/Car';
 import { Controls } from '../game/input';
 import { TrackMap, type TiledMap } from '../game/TrackMap';
+import type { BakedGround } from '../world/BakedGround';
+import { addChunkLayers } from '../world/chunkLayers';
+import { SKID_DEPTH } from '../world/depth';
 import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { TILE_SIZE } from '../game/tiles';
 import { StreetIndex } from '../game/StreetIndex';
 import { TramNetwork } from '../game/TramNetwork';
-import { RoadMarkings } from '../game/RoadMarkings';
-import { AddressPlates } from '../game/AddressPlates';
-import { ShopSigns } from '../game/ShopSigns';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { NightLighting } from '../game/Lighting';
 import { VEHICLES, vehicleById } from '../game/vehicles';
@@ -28,8 +28,6 @@ import type { DriveInput } from '../game/input';
 
 /** Sound is switched off for now. Set to true to bring GameAudio back. */
 const AUDIO_ENABLED = false;
-/** Terrain hillshade (height shadows) drawn over the map. Off for now; the height data still drives car physics. */
-const HILLSHADE_ENABLED = false;
 
 const SKID_POOL = 600;
 const SKID_SLIP = 22; // px/s of sideways speed before tyres leave marks
@@ -103,7 +101,7 @@ export class RaceScene extends Phaser.Scene {
 
   create() {
     const mapData = this.cache.json.get('norrkoping') as TiledMap;
-    this.track = new TrackMap(this, mapData);
+    this.track = new TrackMap(this, mapData, this.registry.get('baked') as BakedGround | undefined);
     this.streets = new StreetIndex(mapData);
     this.tram = new TramNetwork(mapData, this.track.metresPerTile, (x, y) => this.track.surfaceAt(x, y));
     this.track.railTiles = this.tram.railTiles;
@@ -112,50 +110,7 @@ export class RaceScene extends Phaser.Scene {
       heightData && heightData.width === this.track.width && heightData.height === this.track.height
         ? new Terrain(heightData, this.bridgeMask(mapData), this.waterMask())
         : undefined;
-    if (terrain && HILLSHADE_ENABLED)
-      this.track.chunkDecorators.push((key, x, y, w, h) => {
-        const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py), (px, py) => this.track.baseSurfaceAt(px, py));
-        return shade && { objects: [shade], textures: [key] };
-      });
-    const markings = new RoadMarkings(mapData);
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const paint = markings.drawChunk(this, key, x, y, w, h);
-      return paint && { objects: [paint], textures: [key] };
-    });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const lines = this.track.barriers.drawChunk(this, key, x, y, w, h);
-      return lines && { objects: [lines], textures: [key] };
-    });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const things = this.track.furniture.drawChunk(this, key, x, y, w, h);
-      return things && { objects: [things], textures: [key] };
-    });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const tops = this.track.furniture.drawTops(this, key, x, y, w, h);
-      return tops && { objects: [tops], textures: [key] };
-    });
-    this.track.chunkDecorators.push((_key, x, y, w, h) => {
-      const cars = this.track.parkedCars.drawChunk(this, x, y, w, h);
-      return cars && { objects: cars };
-    });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const doors = this.track.entrances.drawChunk(this, key, x, y, w, h);
-      return doors && { objects: [doors], textures: [key] };
-    });
-    const plates = new AddressPlates(mapData);
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const sign = plates.drawChunk(this, key, x, y, w, h);
-      return sign && { objects: [sign], textures: [key] };
-    });
-    const shopSigns = new ShopSigns(mapData);
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const sign = shopSigns.drawChunk(this, key, x, y, w, h);
-      return sign && { objects: [sign], textures: [key] };
-    });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
-      const rails = this.tram.drawChunk(this, key, x, y, w, h);
-      return rails && { objects: [rails], textures: [key] };
-    });
+    addChunkLayers(this, this.track, mapData, this.tram, terrain);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.track.destroy());
     this.streetName = undefined;
     this.skids = [];
@@ -185,7 +140,7 @@ export class RaceScene extends Phaser.Scene {
     this.controls = new Controls(this);
 
     for (let i = 0; i < SKID_POOL; i++)
-      this.skids.push(this.add.image(-10, -10, 'px').setTint(PALETTE.ink).setAlpha(0.3).setDepth(5).setVisible(false));
+      this.skids.push(this.add.image(-10, -10, 'px').setTint(PALETTE.ink).setAlpha(0.3).setDepth(SKID_DEPTH).setVisible(false));
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.track.widthPx, this.track.heightPx);
@@ -307,7 +262,7 @@ export class RaceScene extends Phaser.Scene {
     // Decks of oblique bridges (vector shapes over water tiles).
     for (let r = 0; r < this.track.height; r++)
       for (let c = 0; c < this.track.width; c++)
-        if (this.track.baseSurfaceAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8) === 'water' && this.track.shapes.bridgeAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8)) mask[r * this.track.width + c] = 1;
+        if (this.track.groundAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8) === 'water' && this.track.shapes.bridgeAt(c * TILE_SIZE + 8, r * TILE_SIZE + 8)) mask[r * this.track.width + c] = 1;
     return mask;
   }
 
@@ -408,7 +363,6 @@ export class RaceScene extends Phaser.Scene {
     else if (car.bump > 20) this.cameras.main.shake(70, Math.min(0.005, car.bump / 40000));
 
     // Lamp posts draw over the car when it's behind (north of) them, under it otherwise.
-    for (const pole of this.track.poleSprites) pole.setDepth(pole.y > car.y ? 11 : 9.5);
     this.lighting.update(delta, car, input.brake && car.forwardSpeed > 5, this.trams.trams.map((t) => t.lights), this.cyclists.lights, this.traffic.lights);
 
     if (car.spec.wake) {

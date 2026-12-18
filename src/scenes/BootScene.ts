@@ -1,18 +1,27 @@
 import Phaser from 'phaser';
 import { FONT } from '../game/font';
+import { TILE_SHEET, TILE_SIZE } from '../game/tiles';
 import { SIGN_H, SIGN_W } from '../game/signs';
 import { VEHICLES } from '../game/vehicles';
 import { CAR_MODELS } from '../game/npc-cars';
 import { SHEETS } from '../game/people-sheet';
 import { BED } from '../game/kaktusbed';
+import { fetchBaked } from '../world/BakedGround';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
   }
 
+  /** The baked ground (src/world/BakedGround.ts), fetched alongside the assets. */
+  private baked!: ReturnType<typeof fetchBaked>;
+
   preload() {
+    this.baked = fetchBaked();
     this.load.image('tiles', 'assets/tiles/tiles.png');
+    // The same tileset as frames (frame = tile id), for decor tiles drawn as standing sprites. Not on 'tiles' itself: a tilemap reads
+    // that texture's first frame as the whole tileset image.
+    this.load.spritesheet(TILE_SHEET, 'assets/tiles/tiles.png', { frameWidth: TILE_SIZE, frameHeight: TILE_SIZE });
     for (const v of VEHICLES)
       for (const key of [v.sprite, v.brokenLampSprite]) if (key) this.load.image(key, `assets/sprites/${key}.png`);
     for (const m of CAR_MODELS) if (m.sprite !== 'car') this.load.image(m.sprite, `assets/sprites/${m.sprite}.png`);
@@ -52,8 +61,11 @@ export class BootScene extends Phaser.Scene {
     px.context.fillRect(0, 0, 1, 1);
     px.refresh();
 
-    // The race scene runs in attract mode behind the title screen until the player starts.
-    this.scene.start('Race', { attract: true });
-    this.scene.launch('Title');
+    this.baked.then((baked) => {
+      this.registry.set('baked', baked);
+      // The race scene runs in attract mode behind the title screen until the player starts.
+      this.scene.start('Race', { attract: true });
+      this.scene.launch('Title');
+    });
   }
 }

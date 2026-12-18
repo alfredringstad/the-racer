@@ -5,6 +5,7 @@ import { sheetFrame, STORY_PEOPLE } from '../game/people-sheet';
 import { latLonToPx } from '../game/spawns';
 import type { TiledMap, TrackMap } from '../game/TrackMap';
 import { lookIndex } from './characters';
+import { SHADOW_DEPTH, standDepth } from '../world/depth';
 
 /** Outline of the Rådhuset (OSM way 285809156) as lat/lon: the cordon is a rectangle round its bounding box. */
 const RADHUSET_OUTLINE: [number, number][] = [
@@ -16,9 +17,10 @@ const TAPE_MARGIN = 14; // px from the walls to the tape
 const OFFICER_INSET = 8; // officers walk between the tape and the wall
 const OFFICER_SPEED = 13; // px per second
 const STEP_PX = 4;
+/** The tape is one Graphics round the whole cordon, so it can't sort with each officer: it lies under the standing band. */
 const TAPE_DEPTH = 9.2;
-const CAR_DEPTH = 9.55;
-const OFFICER_DEPTH = 9.6;
+/** The flashing light bars: one Graphics for all the police cars, over the standing band. */
+const LIGHTS_DEPTH = 11;
 const SHAPE = CAR_MODELS.find((m) => m.id === 'v70')!;
 
 interface Car {
@@ -133,8 +135,8 @@ export class Dressings {
     ensurePaint(scene, SHAPE, paintKey, { body: PALETTE.policeWhite, dark: PALETTE.policeBlue });
     const place = (x: number, y: number, deg: number) => {
       const heading = Phaser.Math.DegToRad(deg);
-      const shadow = scene.add.image(x + 1, y + 2, paintKey).setRotation(heading).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9);
-      const sprite = scene.add.image(x, y, paintKey).setRotation(heading).setDepth(CAR_DEPTH);
+      const shadow = scene.add.image(x + 1, y + 2, paintKey).setRotation(heading).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(SHADOW_DEPTH);
+      const sprite = scene.add.image(x, y, paintKey).setRotation(heading).setDepth(standDepth(y));
       objects.push(shadow, sprite);
       cars.push({ x, y, heading, sprite });
     };
@@ -150,7 +152,7 @@ export class Dressings {
     place(minX + W * 0.5, y1 + 18, 176);
 
     // Light bars: two small lamps on each roof, flashing blue and red against each other.
-    const lights = scene.add.graphics().setDepth(CAR_DEPTH + 0.1);
+    const lights = scene.add.graphics().setDepth(LIGHTS_DEPTH);
     objects.push(lights);
 
     // Officers walking back and forth along the sides, stopping now and then to look at the ground.
@@ -169,7 +171,7 @@ export class Dressings {
     const timers: Phaser.Time.TimerEvent[] = [];
     let stopped = false;
     for (const loop of loops) {
-      const sprite = scene.add.image(Math.round(loop[0][0]), Math.round(loop[0][1]), STORY_PEOPLE.key, sheetFrame(look, 'down', 0)).setOrigin(0.5, 1).setDepth(OFFICER_DEPTH);
+      const sprite = scene.add.image(Math.round(loop[0][0]), Math.round(loop[0][1]), STORY_PEOPLE.key, sheetFrame(look, 'down', 0)).setOrigin(0.5, 1).setDepth(standDepth(Math.round(loop[0][1])));
       objects.push(sprite);
       let i = 0;
       const next = () => {
@@ -188,7 +190,7 @@ export class Dressings {
             t: 1,
             duration: (dist / OFFICER_SPEED) * 1000,
             onUpdate: () => {
-              sprite.setPosition(Math.round(a[0] + dx * st.t), Math.round(a[1] + dy * st.t));
+              sprite.setPosition(Math.round(a[0] + dx * st.t), Math.round(a[1] + dy * st.t)).setDepth(standDepth(Math.round(a[1] + dy * st.t)));
               sprite.setFrame(sheetFrame(look, facing, 1 + (Math.floor((dist * st.t) / STEP_PX) % 2)));
               sprite.setFlipX(facing === 'side' && dx < 0);
             },

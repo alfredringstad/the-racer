@@ -5,7 +5,7 @@ import { TramNetwork } from '../game/TramNetwork';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { SIGN_H, SIGN_KINDS, SIGN_W, SPEED_LIMITS, signFrame, type SignKind } from '../game/signs';
 import { WALL_TINT_COLOURS, ROOF_TINT_COLOURS } from '../game/palette';
-import { ROOF_TINTS, WALL_TINTS, buildingTile, surfaceOfTileId, tileName } from '../game/tiles';
+import { ROOF_TINTS, TILE_SHEET, TILE_SIZE, WALL_TINTS, buildingTile, surfaceOfTileId, tileName } from '../game/tiles';
 import { EDIT_REASONS, applyEdits, mapGeo, parseCells, strokeCells, newEditId, propOf, type Edit, type EditLayer, type EditReason, type LatLon, PAINT_TILES, type PaintTile } from './edits';
 import { OSM_CATEGORIES, OsmOverlay, type OsmCategory, type OsmFeature } from './OsmOverlay';
 
@@ -72,6 +72,7 @@ export class EditorScene extends Phaser.Scene {
 
   preload() {
     this.load.image('tiles', 'assets/tiles/tiles.png');
+    this.load.spritesheet(TILE_SHEET, 'assets/tiles/tiles.png', { frameWidth: TILE_SIZE, frameHeight: TILE_SIZE }); // decor tiles as standing sprites
     this.load.image('street-lamp', 'assets/sprites/street-lamp.png');
     this.load.spritesheet('signs', 'assets/sprites/signs.png', { frameWidth: SIGN_W, frameHeight: SIGN_H });
   }
@@ -116,18 +117,18 @@ export class EditorScene extends Phaser.Scene {
     const tram = new TramNetwork(shown, this.track.metresPerTile, (x, y) => this.track!.surfaceAt(x, y));
     const terrain = this.height && this.height.width === this.track.width ? new Terrain(this.height) : undefined;
     if (terrain)
-      this.track.chunkDecorators.push((key, x, y, w, h) => {
-        const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py), (px, py) => this.track!.baseSurfaceAt(px, py));
+      this.track.addChunkDecorator('terrain', (key, x, y, w, h) => {
+        const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py), (px, py) => this.track!.groundAt(px, py));
         return img && { objects: [img], textures: [key] };
-      });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+      }, { flat: true });
+    this.track.addChunkDecorator('markings', (key, x, y, w, h) => {
       const img = markings.drawChunk(this, key, x, y, w, h);
       return img && { objects: [img], textures: [key] };
-    });
-    this.track.chunkDecorators.push((key, x, y, w, h) => {
+    }, { flat: true });
+    this.track.addChunkDecorator('tramRails', (key, x, y, w, h) => {
       const img = tram.drawChunk(this, key, x, y, w, h);
       return img && { objects: [img], textures: [key] };
-    });
+    }, { flat: true });
     const cam = this.cameras.main;
     cam.setBounds(-256, -256, this.track.widthPx + 512, this.track.heightPx + 512);
     if (centre.x || centre.y) cam.centerOn(centre.x, centre.y);

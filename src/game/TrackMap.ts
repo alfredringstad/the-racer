@@ -1,7 +1,11 @@
 import { Landmarks } from './Landmarks';
+import { ChunkStats } from './ChunkStats';
+import type { World } from '../world/World';
+import type { BakedGround } from '../world/BakedGround';
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
-import { BUILDING_STYLES, buildingTile, FACADES, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
+import { standDepth } from '../world/depth';
+import { BUILDING_STYLES, buildingTile, decorRowsBelow, FACADES, TILE_SHEET, treeTrunk, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
 import { PALETTE } from './palette';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
@@ -88,12 +92,16 @@ export const SIGNAL_COLOURS = [PALETTE.glowRed, PALETTE.glowYellow, PALETTE.glow
 export const LAMP_RADIUS = 1.5;
 
 interface Chunk {
-  map: Phaser.Tilemaps.Tilemap;
+  /** The ground tiles; only when the ground is drawn live (a baked chunk is one picture). */
+  map?: Phaser.Tilemaps.Tilemap;
   /** What the vector shapes make of each pixel (undefined when no shape reaches the chunk). */
   field?: Field;
   objects: Phaser.GameObjects.GameObject[];
   textures: string[];
 }
+
+/** Draws something extra for one chunk. `key` is unique per chunk and decorator, for texture names. */
+export type ChunkDecorator = (key: string, x: number, y: number, w: number, h: number) => ChunkExtras | undefined;
 
 export interface ChunkExtras {
   objects: Phaser.GameObjects.GameObject[];
@@ -108,9 +116,9 @@ export const prop = <T>(props: TiledProperty[] | undefined, name: string) =>
  * ~650×650 tiles × 2 layers would be ~850k Tile objects), plus a flat per-tile
  * surface lookup. Surfaces come from the tileset's `surface` tile property
  * (editable in Tiled), falling back to the built-in tile table. A decor tile with a
- * solid surface (trees, steeples) overrides the ground below it.
+ * solid surface (steeples, statues) overrides the ground below it; a tree is solid only at its trunk.
  */
-export class TrackMap {
+export class TrackMap implements World {
   readonly width: number;
   readonly height: number;
   readonly widthPx: number;
@@ -120,6 +128,8 @@ export class TrackMap {
   private readonly decor: number[];
   private readonly firstgid: number;
   private readonly surfaces: Uint8Array;
+  /** Tree trunks by tile index: the solid pixels of a tree, [x, y, w, h] in tile px (treeTrunk in tiles.ts). */
+  private readonly trunks = new Map<number, [number, number, number, number]>();
   private readonly buildingEdges: BuildingEdges;
   private readonly groundShapes: GroundShapes;
   /** Roads and bike lanes at an angle to the grid, drawn as vectors (see VectorOverlay). */
@@ -140,20 +150,26 @@ export class TrackMap {
   private readonly chunks = new Map<string, Chunk>();
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
-  /** Extra things built with each chunk (e.g. tram rails). `key` is unique per chunk, for texture names. */
-  readonly chunkDecorators: Array<(key: string, x: number, y: number, w: number, h: number) => ChunkExtras | undefined> = [];
+  /** Extra things built with each chunk (e.g. tram rails), added with `addChunkDecorator`. */
+  private readonly chunkDecorators: { name: string; draw: ChunkDecorator; flat: boolean }[] = [];
+  /** Baked chunk pictures still loading. */
+  private imagesPending = 0;
+  /** How long each stage of a chunk build takes (see ChunkStats). */
+  readonly buildStats = new ChunkStats();
   readonly lamps: PointIndex<Lamp>;
   readonly glows: PointIndex<Glow>;
   readonly signs: PointIndex<SignPost>;
-  /** Lamp and sign post sprites that currently exist (in loaded chunks), depth-sorted against vehicles. */
-  readonly poleSprites = new Set<Phaser.GameObjects.Image>();
   /** Traffic signal heads that currently exist, with the post data they cycle by. */
   private readonly signalSprites = new Map<Phaser.GameObjects.Image, SignPost>();
 
   constructor(
     private readonly scene: Phaser.Scene,
     readonly data: TiledMap,
+    /** When given, the flat ground is the baked picture and `surfaceAt` reads the baked grid (see BakedGround). */
+    private readonly baked?: BakedGround,
   ) {
+    if (baked && (baked.meta.chunkPx !== CHUNK_PX || baked.meta.width !== data.width * TILE_SIZE || baked.meta.height !== data.height * TILE_SIZE))
+      throw new Error('The baked world does not fit this map: run npm run bake');
     this.width = data.width;
     this.height = data.height;
     this.widthPx = this.width * TILE_SIZE;
@@ -163,7 +179,8 @@ export class TrackMap {
     this.decor = this.layer('decor').data ?? [];
     this.landmarks = new Landmarks(scene, data);
     this.landmarks.clearDecor(this.decor, this.width);
-    this.landmarks.create();
+    // The Kaktus bed is part of the baked picture.
+    if (!baked) this.landmarks.create();
 
     const tileset = data.tilesets[0];
     this.firstgid = tileset.firstgid;
@@ -187,9 +204,12 @@ export class TrackMap {
     for (let i = 0; i < this.surfaces.length; i++) {
       let s = surfaceOfGid(this.ground[i]) ?? 'paving';
       const d = surfaceOfGid(this.decor[i]);
-      if (d && SURFACES[d].solid) s = d;
-      // Tiles whose centre is on a vector road or lane (see VectorOverlay) are asphalt/cobble.
-      if (this.shapes.any && (s === 'paving' || s === 'grass')) s = this.vectorSurface((i % this.width) * TILE_SIZE + 8, Math.floor(i / this.width) * TILE_SIZE + 8) ?? s;
+      // Steeples and statues make their tile solid; a tree only its trunk (`trunks`), so cars and people pass under the crown.
+      if (d && d !== 'tree' && SURFACES[d].solid) s = d;
+      const trunk = this.decor[i] > 0 ? treeTrunk(this.decor[i] - this.firstgid) : undefined;
+      if (trunk) this.trunks.set(i, trunk);
+      // Roads and lanes over open ground stay out of this per-tile surface: `surfaceAt` asks the pixel field (or the shapes) for them, since a
+      // tile whose centre was on a lane made its whole 16 px drive like asphalt, verge included.
       this.surfaces[i] = SURFACE_LIST.indexOf(s);
     }
 
@@ -301,9 +321,15 @@ export class TrackMap {
   }
 
   surfaceAt(x: number, y: number): Surface {
+    if (this.baked) return this.baked.grid.surfaceAt(x, y);
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
+    const trunk = this.trunks.get(r * this.width + c);
+    if (trunk) {
+      const [tx, ty] = [x - c * TILE_SIZE, y - r * TILE_SIZE];
+      if (tx >= trunk[0] && tx < trunk[0] + trunk[2] && ty >= trunk[1] && ty < trunk[1] + trunk[3]) return 'tree';
+    }
     const gid = this.ground[r * this.width + c] - this.firstgid;
     if (gid >= T.ROAD_ASPHALT_WATER_DIAG && waterDiagWater(gid, x, y)) return 'water';
     const tile = SURFACE_LIST[this.surfaces[r * this.width + c]];
@@ -315,18 +341,21 @@ export class TrackMap {
     const open = tile === 'paving' || tile === 'grass' || tile === 'water';
     const own = field && open ? (fieldSurface(field, x, y) ?? groundSurface(field, x, y)) : undefined;
     if (own) return own;
+    // A chunk not built yet has no field: the shapes give the same roads to the pixel, without the gap closing and islands.
+    if (!field && (tile === 'paving' || tile === 'grass')) return this.shapes.islands.length > 0 && this.shapes.inIsland(x, y) ? tile : (this.vectorSurface(x, y) ?? tile);
     // A bike path that squeezes past a wall or the quay stays drivable along its centreline (the tile grid is coarser than the path).
     if (tile === 'water' || tile === 'building') return this.shapes.laneCoreAt(x, y) ? 'asphalt' : tile;
     return tile;
   }
 
   /** Has the chunk under this pixel been built, so `surfaceAt` there is the final answer (the pixel field is in place)? */
-  chunkBuilt(x: number, y: number) {
+  readyAt(x: number, y: number) {
+    if (this.baked) return true;
     return !!this.chunks.get(`${Math.floor(x / CHUNK_PX)},${Math.floor(y / CHUNK_PX)}`)?.field;
   }
 
   /** Surface of the tile under a pixel, ignoring vector roads and bridge decks: water stays water under a bridge (boats). */
-  baseSurfaceAt(x: number, y: number): Surface {
+  groundAt(x: number, y: number): Surface {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
@@ -338,6 +367,10 @@ export class TrackMap {
     const kind = this.shapes.kindAt(x, y);
     // Gravel paths are narrow: the tile stays open ground (paving/grass) so the pixel field decides, as for water.
     return kind === 'cobble' ? 'cobble' : kind === 'walkway' ? 'paving' : kind === 'gravel' || kind === 'footway' || kind === 'steps' || kind === 'boardwalk' ? undefined : kind ? 'asphalt' : undefined;
+  }
+
+  cobbleCarriagewayAt(x: number, y: number) {
+    return this.shapes.cobbleRoadAt(x, y);
   }
 
   /** Is there a bike lane tile at this pixel? */
@@ -376,15 +409,24 @@ export class TrackMap {
     }
   }
 
+  /** `flat`: what it draws lies flat under everything that moves (depth < 5), so it is part of the baked picture and skipped when baked. */
+  addChunkDecorator(name: string, draw: ChunkDecorator, opts: { flat: boolean }) {
+    this.chunkDecorators.push({ name, draw, flat: opts.flat });
+  }
+
+  /** Resolves once every baked chunk picture asked for so far has loaded (for tests and the audit). */
+  async whenLoaded() {
+    while (this.imagesPending > 0) await new Promise((r) => setTimeout(r, 10));
+  }
+
   /** Removes every chunk (call before the scene restarts so overlay textures are freed). */
   destroy() {
     for (const [key, chunk] of this.chunks) this.destroyChunk(key, chunk);
   }
 
   private destroyChunk(key: string, chunk: Chunk) {
-    chunk.map.destroy();
+    chunk.map?.destroy();
     for (const o of chunk.objects) {
-      this.poleSprites.delete(o as Phaser.GameObjects.Image);
       this.signalSprites.delete(o as Phaser.GameObjects.Image);
       o.destroy();
     }
@@ -393,66 +435,127 @@ export class TrackMap {
   }
 
   private buildChunk(cx: number, cy: number) {
+    const t0 = performance.now();
+    this.buildChunkStages(cx, cy);
+    this.buildStats.chunkDone(performance.now() - t0);
+  }
+
+  private buildChunkStages(cx: number, cy: number) {
+    const stats = this.buildStats;
     const w = Math.min(CHUNK, this.width - cx * CHUNK);
     const h = Math.min(CHUNK, this.height - cy * CHUNK);
-    const map = this.scene.make.tilemap({ tileWidth: TILE_SIZE, tileHeight: TILE_SIZE, width: w, height: h });
-    const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0, this.firstgid)!;
-    // Plain TilemapLayers: the GPU tilemap layer rendered as a flat colour over everything in Phaser 4.2.1.
-    const ground = map.createBlankLayer('ground', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!;
-    // Bridge railings sit under the people (depth 8) and vehicles, unlike trees and the rest of the decor.
-    const rails = map.createBlankLayer('rails', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(7);
-    const decor = map.createBlankLayer('decor', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(20);
-    for (let r = 0; r < h; r++)
-      for (let c = 0; c < w; c++) {
-        const i = (cy * CHUNK + r) * this.width + cx * CHUNK + c;
-        if (this.ground[i] > 0) ground.putTileAt(this.ground[i], c, r);
-        const d = this.decor[i];
-        if (d > 0) (d - this.firstgid > T.BRIDGE_RAIL && d - this.firstgid < T.BRIDGE_RAIL + 16 ? rails : decor).putTileAt(d, c, r);
-      }
-    const chunk: Chunk = { map, objects: [], textures: [] };
     const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];
-    for (const lamp of this.lamps.query(x0, y0, x0 + w * TILE_SIZE, y0 + h * TILE_SIZE)) {
-      // Foot of the post (row 21 of the 24px sprite) sits on the map point. Snapped to whole pixels:
-      // at a fractional position the post flips by 1px against the tiles as the camera scrolls.
-      const sprite = this.scene.add.image(Math.round(lamp.x), Math.round(lamp.y), 'street-lamp').setOrigin(0.5, 21 / 24).setDepth(11);
-      this.poleSprites.add(sprite);
-      chunk.objects.push(sprite);
+    const chunk: Chunk = { objects: [], textures: [] };
+    if (!this.baked) {
+      const tilemapT0 = performance.now();
+      const map = this.scene.make.tilemap({ tileWidth: TILE_SIZE, tileHeight: TILE_SIZE, width: w, height: h });
+      const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0, this.firstgid)!;
+      // A plain TilemapLayer: the GPU tilemap layer rendered as a flat colour over everything in Phaser 4.2.1.
+      const ground = map.createBlankLayer('ground', tileset, x0, y0, w, h)!;
+      for (let r = 0; r < h; r++)
+        for (let c = 0; c < w; c++) {
+          const g = this.ground[(cy * CHUNK + r) * this.width + cx * CHUNK + c];
+          if (g > 0) ground.putTileAt(g, c, r);
+        }
+      chunk.map = map;
+      stats.add('tilemap', performance.now() - tilemapT0);
     }
-    for (const sign of this.signs.query(x0, y0, x0 + w * TILE_SIZE, y0 + h * TILE_SIZE)) {
-      const sprite = this.scene.add
-        .image(Math.round(sign.x), Math.round(sign.y), 'signs', sign.frame)
-        .setOrigin(SIGN_W / 2 / SIGN_W, SIGN_FOOT_ROW / SIGN_H)
-        .setDepth(11);
-      this.poleSprites.add(sprite);
-      if (sign.kind === 'signal' || sign.kind === 'ped_signal') this.signalSprites.set(sprite, sign);
-      chunk.objects.push(sprite);
+    stats.time('props', () => this.addProps(cx, cy, w, h, chunk));
+    if (this.baked) {
+      this.chunks.set(`${cx},${cy}`, chunk);
+      stats.time('bakedImage', () => this.addBakedImage(cx, cy, chunk));
+      this.decorate(cx, cy, chunk, false);
+      return;
     }
-    const outlines = this.groundShapes.compute(x0, y0, w * TILE_SIZE, h * TILE_SIZE);
-    chunk.field = this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, outlines);
+    const outlines = stats.time('groundShapes.compute', () => this.groundShapes.compute(x0, y0, w * TILE_SIZE, h * TILE_SIZE));
+    chunk.field = stats.time('surfaceField', () => this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, outlines));
     // Registered now (not at the end): the chunk decorators (terrain shading) ask `surfaceAt`, which reads this field.
     this.chunks.set(`${cx},${cy}`, chunk);
-    const gEdges = outlines && this.groundShapes.paint(`ground-edges-${cx}-${cy}`, outlines);
+    const gEdges = outlines && stats.time('groundShapes.paint', () => this.groundShapes.paint(`ground-edges-${cx}-${cy}`, outlines));
     if (gEdges) {
       chunk.objects.push(gEdges);
       chunk.textures.push(`ground-edges-${cx}-${cy}`);
     }
-    const laneEdges = chunk.field && this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, chunk.field);
+    const field = chunk.field;
+    const laneEdges = field && stats.time('vectorOverlay', () => this.vectorOverlay.drawChunk(`vector-${cx}-${cy}`, field));
     if (laneEdges) {
       chunk.objects.push(laneEdges);
       chunk.textures.push(`vector-${cx}-${cy}`);
     }
-    const bEdges = this.buildingEdges.drawChunk(`building-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    const bEdges = stats.time('buildingEdges', () => this.buildingEdges.drawChunk(`building-edges-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE));
     if (bEdges) {
       chunk.objects.push(bEdges);
       chunk.textures.push(`building-edges-${cx}-${cy}`);
     }
-    this.chunkDecorators.forEach((decorate, i) => {
-      const extras = decorate(`chunk-${i}-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE);
+    this.decorate(cx, cy, chunk, true);
+  }
+
+  /**
+   * The things in the chunk that stand up, each in the y-sorted band (src/world/depth.ts): decor tiles (trees, lindens, steeples,
+   * shop strips, café tables, tram stop signs), every tile sorted by the foot of the object it belongs to, and lamp and sign posts.
+   */
+  private addProps(cx: number, cy: number, w: number, h: number, chunk: Chunk) {
+    for (let r = 0; r < h; r++)
+      for (let c = 0; c < w; c++) {
+        const d = this.decor[(cy * CHUNK + r) * this.width + cx * CHUNK + c];
+        if (d <= 0) continue;
+        const id = d - this.firstgid;
+        const [x, y] = [(cx * CHUNK + c) * TILE_SIZE, (cy * CHUNK + r) * TILE_SIZE];
+        chunk.objects.push(this.scene.add.image(x, y, TILE_SHEET, id).setOrigin(0).setDepth(standDepth(y + (1 + decorRowsBelow(id)) * TILE_SIZE)));
+      }
+    const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];
+    const [x1, y1] = [x0 + w * TILE_SIZE, y0 + h * TILE_SIZE];
+    for (const lamp of this.lamps.query(x0, y0, x1, y1)) {
+      // Foot of the post (row 21 of the 24px sprite) sits on the map point. Snapped to whole pixels:
+      // at a fractional position the post flips by 1px against the tiles as the camera scrolls.
+      const [x, y] = [Math.round(lamp.x), Math.round(lamp.y)];
+      chunk.objects.push(this.scene.add.image(x, y, 'street-lamp').setOrigin(0.5, 21 / 24).setDepth(standDepth(y)));
+    }
+    for (const sign of this.signs.query(x0, y0, x1, y1)) {
+      const [x, y] = [Math.round(sign.x), Math.round(sign.y)];
+      const sprite = this.scene.add.image(x, y, 'signs', sign.frame).setOrigin(SIGN_W / 2 / SIGN_W, SIGN_FOOT_ROW / SIGN_H).setDepth(standDepth(y));
+      if (sign.kind === 'signal' || sign.kind === 'ped_signal') this.signalSprites.set(sprite, sign);
+      chunk.objects.push(sprite);
+    }
+  }
+
+  /** Runs the chunk decorators (only the ones that stand up, `withFlat` false, when the flat ones are in the baked picture). */
+  private decorate(cx: number, cy: number, chunk: Chunk, withFlat: boolean) {
+    const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];
+    const w = Math.min(CHUNK, this.width - cx * CHUNK) * TILE_SIZE;
+    const h = Math.min(CHUNK, this.height - cy * CHUNK) * TILE_SIZE;
+    this.chunkDecorators.forEach(({ name, draw, flat }, i) => {
+      if (flat && !withFlat) return;
+      const extras = this.buildStats.time(name, () => draw(`chunk-${i}-${cx}-${cy}`, x0, y0, w, h));
       if (extras) {
         chunk.objects.push(...extras.objects);
         chunk.textures.push(...(extras.textures ?? []));
       }
     });
+  }
+
+  /** Loads the chunk's baked picture off the main thread and shows it at depth 0 (nothing, for a frame or two, until it arrives). */
+  private addBakedImage(cx: number, cy: number, chunk: Chunk) {
+    const key = `world-chunk-${cx}-${cy}`;
+    const show = () => {
+      if (this.chunks.get(`${cx},${cy}`) !== chunk) return; // dropped while it loaded
+      chunk.objects.push(this.scene.add.image(cx * CHUNK_PX, cy * CHUNK_PX, key).setOrigin(0).setDepth(0));
+      chunk.textures.push(key);
+    };
+    if (this.scene.textures.exists(key)) return show();
+    const img = new Image();
+    img.src = this.baked!.chunkUrl(cx, cy);
+    this.imagesPending++;
+    img
+      .decode()
+      .then(() => {
+        if (this.chunks.get(`${cx},${cy}`) === chunk && !this.scene.textures.exists(key)) {
+          this.scene.textures.addImage(key, img);
+          show();
+        }
+      })
+      .catch((e) => console.error(`baked chunk ${cx},${cy}:`, e))
+      .finally(() => this.imagesPending--);
   }
 }
 
