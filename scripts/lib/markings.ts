@@ -45,6 +45,9 @@ export interface RuleRoad {
   osm: string;
   points: [number, number][];
   widthPx: number;
+  /** Outward normals of the end cuts (a mitre or a fork's cut is not square to the road); square to the end segment when missing. */
+  startNormal?: [number, number];
+  endNormal?: [number, number];
 }
 
 /** A bike lane as drawn: centreline and full width, in map pixels. */
@@ -60,6 +63,8 @@ export interface RuleLane {
 const EDGE_SLACK_PX = 10;
 /** ...and may reach this far (px) into the carriageway. */
 const EDGE_INSIDE_PX = 6;
+/** A point further than this (px) past a road shape's flat end is off that shape. */
+const END_SLACK_PX = 1;
 /** Two lane ends face each other across a road when they are at most this far (px) apart along the road. */
 const MAX_OFFSET_PX = 56;
 /** The lane must head towards the road: angle between its direction and the road's normal at most this. */
@@ -74,7 +79,7 @@ const MAX_APPROACH = (55 * Math.PI) / 180;
 
 interface Contact {
   lane: RuleLane;
-  road: RuleRoad;
+  road: Carriageway;
   side: 1 | -1; // which side of the road's centreline the lane is on
   s: number; // distance along the road of the contact
   x: number; // where the path meets the carriageway
@@ -103,6 +108,107 @@ function project(pts: [number, number][], x: number, y: number) {
   }
   return best;
 }
+
+/** A road shape's end: the cut through `x, y` with outward normal `n`, which only matters within `reach` px of it. */
+interface Cut {
+  x: number;
+  y: number;
+  n: [number, number];
+  reach: number;
+}
+
+function cutsOf(road: RuleRoad): Cut[] {
+  const p = road.points;
+  const out = (a: [number, number], b: [number, number]): [number, number] => {
+    const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+    return [(a[0] - b[0]) / l, (a[1] - b[1]) / l];
+  };
+  return [
+    { x: p[0][0], y: p[0][1], n: road.startNormal ?? out(p[0], p[1]), reach: road.widthPx },
+    { x: p[p.length - 1][0], y: p[p.length - 1][1], n: road.endNormal ?? out(p[p.length - 1], p[p.length - 2]), reach: road.widthPx },
+  ];
+}
+
+/** How far (px) a point lies beyond the nearest of these end cuts (0 when it is on the road's side of all of them). */
+function beyond(cuts: Cut[], x: number, y: number) {
+  let past = 0;
+  for (const c of cuts) if (Math.hypot(x - c.x, y - c.y) < c.reach) past = Math.max(past, (x - c.x) * c.n[0] + (y - c.y) * c.n[1]);
+  return past;
+}
+
+/**
+ * Road shapes end flat (cut square, mitred or along a fork, never round), so a point is on one only between its ends: within half its width of the
+ * centreline and no further than `END_SLACK_PX` past either end cut. (`project(...).d` alone treats the road as a capsule with a round cap at each end.)
+ */
+function onRoad(road: RuleRoad, x: number, y: number, margin = 0) {
+  return project(road.points, x, y).d < road.widthPx / 2 - margin && beyond(cutsOf(road), x, y) <= END_SLACK_PX;
+}
+
+/**
+ * One street drawn as several road shapes that continue each other end to end (OSM splits a street into ways at any node). A path crossing at the
+ * joint enters one shape and leaves through the other, so crossings are looked for on the whole carriageway: `points` is the shapes' centrelines
+ * joined (arc length and side are measured along it), and a point is on it when it is on any of its shapes.
+ */
+interface Carriageway {
+  pieces: RuleRoad[];
+  points: [number, number][];
+  /** The cuts at its two free ends (none for a ring). */
+  cuts: Cut[];
+}
+
+/** Two road ends this close (px) are one joint (`weldEnds` puts most shared ends on one point; a mitred pair can be ~2 px apart). */
+const JOINT_PX = 4;
+/** ...and continue each other when the street turns less than this (rad) there. */
+const JOINT_MAX_TURN = (45 * Math.PI) / 180;
+
+/** Road shapes joined into carriageways: two shapes are joined where exactly their two ends meet and the street carries on (not at a fork or a sharp turn). */
+function carriageways(roads: RuleRoad[]): Map<RuleRoad, Carriageway> {
+  type End = { road: RuleRoad; end: 0 | 1; x: number; y: number; ox: number; oy: number }; // o = unit direction out of the shape
+  const ends: End[] = [];
+  for (const road of roads) {
+    const p = road.points;
+    if (p.length < 2) continue;
+    for (const end of [0, 1] as const) {
+      const [x, y] = p[end ? p.length - 1 : 0];
+      const [px, py] = p[end ? p.length - 2 : 1];
+      const l = Math.hypot(x - px, y - py) || 1;
+      ends.push({ road, end, x, y, ox: (x - px) / l, oy: (y - py) / l });
+    }
+  }
+  const link = new Map<End, End>();
+  for (const e of ends) {
+    const at = ends.filter((o) => o !== e && Math.hypot(o.x - e.x, o.y - e.y) <= JOINT_PX);
+    if (at.length !== 1 || at[0].road === e.road) continue;
+    const o = at[0];
+    if (-(e.ox * o.ox + e.oy * o.oy) < Math.cos(JOINT_MAX_TURN)) continue;
+    link.set(e, o);
+  }
+  const endOf = (road: RuleRoad, end: 0 | 1) => ends.find((e) => e.road === road && e.end === end);
+  const out = new Map<RuleRoad, Carriageway>();
+  // Walk each chain from a shape whose start is free (a ring of shapes starts anywhere).
+  const starts = [...roads.filter((r) => !link.has(endOf(r, 0)!)), ...roads];
+  for (const first of starts) {
+    if (out.has(first) || first.points.length < 2) continue;
+    const cw: Carriageway = { pieces: [], points: [], cuts: [] };
+    let road: RuleRoad | undefined = first;
+    let from: 0 | 1 = 0; // the end we came in by
+    while (road && !out.has(road)) {
+      out.set(road, cw);
+      cw.pieces.push(road);
+      const pts = from === 0 ? road.points : [...road.points].reverse();
+      cw.points.push(...(cw.points.length ? pts.slice(1) : pts));
+      if (cw.pieces.length === 1 && !link.has(endOf(road, from)!)) cw.cuts.push(cutsOf(road)[from]); // a ring has no free end
+      const exit = endOf(road, from === 0 ? 1 : 0)!;
+      const next = link.get(exit);
+      if (!next) cw.cuts.push(cutsOf(road)[exit.end]);
+      road = next?.road;
+      from = next?.end ?? 0;
+    }
+  }
+  return out;
+}
+
+const onCarriageway = (cw: Carriageway, x: number, y: number, margin = 0) => cw.pieces.some((r) => onRoad(r, x, y, margin));
 
 function pointAt(pts: [number, number][], s: number) {
   let run = 0;
@@ -192,6 +298,8 @@ function thin(pts: [number, number][], min = 0.5): [number, number][] {
 export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: number, kind: 'bike' | 'foot', bikes: PlacedCrossing[] = []): PlacedCrossing[] {
   const m = (metres: number) => metres / mPerPx;
   const contacts: Contact[] = [];
+  const cwOf = carriageways(roads);
+  const cws = [...new Set(cwOf.values())];
 
   for (const lane of lanes) {
     if (lane.bridge || lane.points.length < 2) continue;
@@ -209,21 +317,23 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
       for (const road of roads) {
         const pr = project(road.points, x, y);
         const half = road.widthPx / 2;
-        if (pr.d > half + EDGE_SLACK_PX || pr.d < half - EDGE_INSIDE_PX) continue;
+        if (pr.d > half + EDGE_SLACK_PX || pr.d < half - EDGE_INSIDE_PX || beyond(cutsOf(road), x, y) > END_SLACK_PX) continue;
         // Heading towards the centreline: the lane's direction against the road's normal pointing at it.
         const towardsX = pr.side * pr.ty; // the normal from the road to the lane is side·(-ty, tx), so towards the road is its negation
         const towardsY = -pr.side * pr.tx;
         if (dx * towardsX + dy * towardsY < Math.cos(MAX_APPROACH)) continue;
         const gap = Math.abs(pr.d - half);
-        if (!best || gap < best.gap) best = { lane, road, side: pr.side, s: pr.s, gap, x, y, dx, dy, path: [[x, y]] };
+        const cw = cwOf.get(road)!;
+        const on = project(cw.points, x, y);
+        if (!best || gap < best.gap) best = { lane, road: cw, side: on.side, s: on.s, gap, x, y, dx, dy, path: [[x, y]] };
       }
       if (best) contacts.push(best);
       else {
         // An end deep inside a carriageway (a path split at a crossing node on the road's centreline): the contact is where the path entered the road.
-        let inner: RuleRoad | undefined;
-        for (const road of roads) if (project(road.points, x, y).d < road.widthPx / 2 - EDGE_INSIDE_PX && (!inner || road.widthPx > inner.widthPx)) inner = road;
-        if (inner) {
-          const half = inner.widthPx / 2;
+        let piece: RuleRoad | undefined;
+        for (const road of roads) if (onRoad(road, x, y, EDGE_INSIDE_PX) && (!piece || road.widthPx > piece.widthPx)) piece = road;
+        if (piece) {
+          const inner = cwOf.get(piece)!;
           // Walk back along the path to the first point outside the carriageway.
           let walked = 0;
           const startIdx = end ? pts.length - 1 : 0;
@@ -238,8 +348,10 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
               const qx = ax + ((bx - ax) * k) / steps;
               const qy = ay + ((by - ay) * k) / steps;
               const pr = project(inner.points, qx, qy);
-              if (pr.d >= half) {
-                contacts.push({ lane, road: inner, side: pr.side, s: pr.s, x: qx, y: qy, dx: -(bx - ax) / (l || 1), dy: -(by - ay) / (l || 1), path: [[qx, qy], ...back.reverse()] });
+              if (!onCarriageway(inner, qx, qy)) {
+                // Only a path that came in over a kerb crosses here; one that comes in round the flat end of a dead end doesn't.
+                if (beyond(inner.cuts, qx, qy) <= END_SLACK_PX)
+                  contacts.push({ lane, road: inner, side: pr.side, s: pr.s, x: qx, y: qy, dx: -(bx - ax) / (l || 1), dy: -(by - ay) / (l || 1), path: [[qx, qy], ...back.reverse()] });
                 i = end ? 0 : pts.length;
                 break;
               }
@@ -254,11 +366,11 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
       }
     }
     // A lane running across a road: it enters the carriageway on one side and leaves it on the other.
-    for (const road of roads) {
-      const half = road.widthPx / 2;
+    for (const road of cws) {
       let entry: { side: 1 | -1; s: number; x: number; y: number; dx: number; dy: number } | undefined;
       let inside: [number, number][] = [];
       let prevInside = false;
+      let prevPast = 0;
       for (let i = 1; i < pts.length; i++) {
         const [ax, ay] = pts[i - 1];
         const [bx, by] = pts[i];
@@ -268,17 +380,19 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
           const x = ax + ((bx - ax) * k) / steps;
           const y = ay + ((by - ay) * k) / steps;
           const pr = project(road.points, x, y);
-          const now = pr.d < half;
+          const now = onCarriageway(road, x, y);
           const ux = (bx - ax) / (l || 1);
           const uy = (by - ay) / (l || 1);
           if (now && !prevInside) {
-            // The lane starts outside the road (a path that starts inside it is an end, handled above).
-            if (!(i === 1 && k === 0)) {
+            // The lane starts outside the road (a path that starts inside it is an end, handled above), and comes in over a kerb, not round a flat end.
+            entry = undefined;
+            if (!(i === 1 && k === 0) && prevPast <= END_SLACK_PX) {
               entry = { side: pr.side, s: pr.s, x, y, dx: ux, dy: uy };
               inside = [[x, y]];
             }
           } else if (!now && prevInside && entry) {
-            if (pr.side !== entry.side) {
+            // Out over the far kerb: leaving round the end of the carriageway is passing it, not crossing it.
+            if (pr.side !== entry.side && beyond(road.cuts, x, y) <= END_SLACK_PX) {
               contacts.push({ lane, road, side: entry.side, s: entry.s, x: entry.x, y: entry.y, dx: entry.dx, dy: entry.dy, path: inside });
               contacts.push({ lane, road, side: pr.side, s: pr.s, x, y, dx: -ux, dy: -uy, path: [[x, y]] });
             }
@@ -288,6 +402,7 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
             if (Math.hypot(x - last[0], y - last[1]) >= 4) inside.push([x, y]);
           }
           prevInside = now;
+          prevPast = beyond(road.cuts, x, y);
         }
       }
     }
@@ -311,14 +426,17 @@ export function pathCrossings(lanes: RuleLane[], roads: RuleRoad[], mPerPx: numb
   const depth = m(3);
   for (const { a, b } of pairs) {
     if (used.has(a) || used.has(b)) continue;
+    // The crossing is laid out on (and keyed by) the road shape its middle is on.
+    const [mx, my] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    const pieces = a.road.pieces;
+    const road = pieces.find((r) => onRoad(r, mx, my)) ?? pieces.reduce((p, q) => (project(q.points, mx, my).d < project(p.points, mx, my).d ? q : p));
+    const half = road.widthPx / 2;
+    let s = (project(road.points, a.x, a.y).s + project(road.points, b.x, b.y).s) / 2;
     // A footway beside a bike path makes a second pair at the same place: one crossing covers both.
-    if (placed.some((q) => q.road === a.road && Math.abs(q.s - (a.s + b.s) / 2) < SAME_ZEBRA_PX)) continue;
-    placed.push({ road: a.road, s: (a.s + b.s) / 2 });
+    if (placed.some((q) => q.road === road && Math.abs(q.s - s) < SAME_ZEBRA_PX)) continue;
+    placed.push({ road, s });
     used.add(a);
     used.add(b);
-    const road = a.road;
-    const half = road.widthPx / 2;
-    let s = (a.s + b.s) / 2;
     // A pedestrian zebra goes beside a bike crossing, on the side its path came from.
     const shifted = kind === 'foot' ? clearOfBikes(road, s, bikes, depth) : s;
     const c = pointAt(road.points, shifted);
@@ -445,6 +563,8 @@ export function nodeCrossings(nodes: (CrossingNode & { tags: Record<string, stri
     const half = road.widthPx / 2;
     let total = 0;
     for (let i = 1; i < road.points.length; i++) total += Math.hypot(road.points[i][0] - road.points[i - 1][0], road.points[i][1] - road.points[i - 1][1]);
+    // Clear of every other carriageway by half the zebra's depth, and of the ground round its ends by half its width too (a round margin, not the road:
+    // it keeps node zebras out of the cramped spots where a street ends at a bike path, which this rule can't see).
     const clearAt = (x: number, y: number) => roads.every((o) => o === road || o.osm === road.osm || project(o.points, x, y).d > o.widthPx / 2 + depth / 2 + 1);
     const clear = (s: number) => {
       const c = pointAt(road.points, s);

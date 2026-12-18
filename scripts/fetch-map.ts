@@ -2791,7 +2791,7 @@ function buildMap(cache: Cache) {
   })();
   const squareIndex = new ShapeIndex([], [], squareAreas);
   // Markings are drawn by rules over the emitted shapes (see scripts/lib/markings.ts).
-  const crossable = vectorRoads.filter((v) => (v.kind === 'asphalt' || v.kind === 'cobble') && v.highway !== 'tram' && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx }));
+  const crossable = vectorRoads.filter((v) => (v.kind === 'asphalt' || v.kind === 'cobble') && v.highway !== 'tram' && !v.bridge).map((v) => ({ key: v.key, osm: v.osm, points: v.points, widthPx: v.widthPx, startNormal: v.startNormal, endNormal: v.endNormal }));
   const mPerPx = METRES_PER_TILE / TILE_SIZE;
   // Bike paths get a bike crossing (dashed lines); footways and gravel paths a zebra, set beside any bike crossing at the same spot.
   const bikeCross = pathCrossings(lanes, crossable, mPerPx, 'bike');

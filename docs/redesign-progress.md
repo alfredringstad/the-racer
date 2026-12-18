@@ -81,6 +81,20 @@ So the field + overlay + building edges are ~92 % of the cost. The audit itself:
   no errors; a car placed just north of a flagpole is covered by the flag, just south of it it covers the lamp post (placement was
   setup, not proof). `?world=live` drives without errors; the editor loads.
 
+### Crossings: one zebra per crossing, no round cap (done, 18 Dec)
+- The trunk change uncovered `zebra-short` at 2314,3917: three road shapes met where one footway crosses, each made a zebra, and the
+  one from the 80 px road that ends 15 px short of the footway set the merged zebra's width, so it ran 6 px onto the cobbled squares.
+- Cherry-picked main's 2322a3b ("One zebra per crossing": `joinZebras`, zebras beside bike crossings), which merged the three.
+- The cause of the stray zebra: `pathCrossings` measured "on the road" as distance to the centreline, i.e. a capsule with a round cap
+  past every end, while every drawn road ends flat. Now: flat ends from the real end cuts, end-to-end shapes joined into one
+  carriageway (a path crossing at a joint used to be caught only by the cap), and a crossing must enter and leave over kerbs.
+- Map: 7 duplicate bike crossings drawn on top of each other are one; zebras floating mid-junction (3784,1936; 9024,1976), into the
+  river (4248,5448), round dead ends (7371,3092; 9915,8476) and bike-crossing squares running along lanes past side-road ends
+  (1096,5912; 8424,3040; 9928,5936; 416,7608) are gone; one node zebra added across a cobbled street (5683,9937). Pictures checked.
+- Audit: 0 new, 12 gone since the accepted list (783 -> 771, incl. the trunk change), accepted. Rebake + check-freeze: 0 px.
+- Left: a stub zebra at the dead end at 3640,9000 (a gravel path running along the road's end cut) is slightly wider; it was there
+  before and the audit doesn't count it.
+
 ### Step 3, trunk-only trees (done, 18 Dec)
 - `treeTrunk(id)` in tiles.ts is the one definition of a trunk: gen-placeholders draws exactly those pixels (11 tree tiles changed,
   4–8 px each: a 1–2 px stub now shows under the 2×2 and 3×3 crowns, the one-tile trees already had theirs) and TrackMap's
