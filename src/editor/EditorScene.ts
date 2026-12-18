@@ -119,15 +119,15 @@ export class EditorScene extends Phaser.Scene {
       this.track.addChunkDecorator('terrain', (key, x, y, w, h) => {
         const img = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track!.surfaceAt(px, py), (px, py) => this.track!.groundAt(px, py));
         return img && { objects: [img], textures: [key] };
-      });
+      }, { flat: true });
     this.track.addChunkDecorator('markings', (key, x, y, w, h) => {
       const img = markings.drawChunk(this, key, x, y, w, h);
       return img && { objects: [img], textures: [key] };
-    });
+    }, { flat: true });
     this.track.addChunkDecorator('tramRails', (key, x, y, w, h) => {
       const img = tram.drawChunk(this, key, x, y, w, h);
       return img && { objects: [img], textures: [key] };
-    });
+    }, { flat: true });
     const cam = this.cameras.main;
     cam.setBounds(-256, -256, this.track.widthPx + 512, this.track.heightPx + 512);
     if (centre.x || centre.y) cam.centerOn(centre.x, centre.y);

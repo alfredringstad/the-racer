@@ -39,6 +39,7 @@
       cam.setScroll(x0, y0);
       cam.preRender();
       track.updateChunks(cam.worldView);
+      await track.whenLoaded?.(); // baked chunk pictures load asynchronously
       // Only what belongs to the map: the chunks' own objects and the one-off landmarks. No cars, people, HUD or night lighting.
       const map = new Set();
       for (const chunk of track.chunks.values()) {

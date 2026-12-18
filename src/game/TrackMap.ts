@@ -1,6 +1,7 @@
 import { Landmarks } from './Landmarks';
 import { ChunkStats } from './ChunkStats';
 import type { World } from '../world/World';
+import type { BakedGround } from '../world/BakedGround';
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
 import { BUILDING_STYLES, buildingTile, FACADES, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
@@ -145,7 +146,9 @@ export class TrackMap implements World {
   /** 1 where tram rails cross the tile (set by TramNetwork). */
   railTiles?: Uint8Array;
   /** Extra things built with each chunk (e.g. tram rails), added with `addChunkDecorator`. */
-  private readonly chunkDecorators: { name: string; draw: ChunkDecorator }[] = [];
+  private readonly chunkDecorators: { name: string; draw: ChunkDecorator; flat: boolean }[] = [];
+  /** Baked chunk pictures still loading. */
+  private imagesPending = 0;
   /** How long each stage of a chunk build takes (see ChunkStats). */
   readonly buildStats = new ChunkStats();
   readonly lamps: PointIndex<Lamp>;
@@ -159,7 +162,11 @@ export class TrackMap implements World {
   constructor(
     private readonly scene: Phaser.Scene,
     readonly data: TiledMap,
+    /** When given, the flat ground is the baked picture and `surfaceAt` reads the baked grid (see BakedGround). */
+    private readonly baked?: BakedGround,
   ) {
+    if (baked && (baked.meta.chunkPx !== CHUNK_PX || baked.meta.width !== data.width * TILE_SIZE || baked.meta.height !== data.height * TILE_SIZE))
+      throw new Error('The baked world does not fit this map: run npm run bake:freeze');
     this.width = data.width;
     this.height = data.height;
     this.widthPx = this.width * TILE_SIZE;
@@ -169,7 +176,8 @@ export class TrackMap implements World {
     this.decor = this.layer('decor').data ?? [];
     this.landmarks = new Landmarks(scene, data);
     this.landmarks.clearDecor(this.decor, this.width);
-    this.landmarks.create();
+    // The Kaktus bed is part of the baked picture.
+    if (!baked) this.landmarks.create();
 
     const tileset = data.tilesets[0];
     this.firstgid = tileset.firstgid;
@@ -307,6 +315,7 @@ export class TrackMap implements World {
   }
 
   surfaceAt(x: number, y: number): Surface {
+    if (this.baked) return this.baked.grid.surfaceAt(x, y);
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     if (c < 0 || r < 0 || c >= this.width || r >= this.height) return 'building';
@@ -330,6 +339,7 @@ export class TrackMap implements World {
 
   /** Has the chunk under this pixel been built, so `surfaceAt` there is the final answer (the pixel field is in place)? */
   readyAt(x: number, y: number) {
+    if (this.baked) return true;
     return !!this.chunks.get(`${Math.floor(x / CHUNK_PX)},${Math.floor(y / CHUNK_PX)}`)?.field;
   }
 
@@ -388,8 +398,14 @@ export class TrackMap implements World {
     }
   }
 
-  addChunkDecorator(name: string, draw: ChunkDecorator) {
-    this.chunkDecorators.push({ name, draw });
+  /** `flat`: what it draws lies flat under everything that moves (depth < 5), so it is part of the baked picture and skipped when baked. */
+  addChunkDecorator(name: string, draw: ChunkDecorator, opts: { flat: boolean }) {
+    this.chunkDecorators.push({ name, draw, flat: opts.flat });
+  }
+
+  /** Resolves once every baked chunk picture asked for so far has loaded (for tests and the audit). */
+  async whenLoaded() {
+    while (this.imagesPending > 0) await new Promise((r) => setTimeout(r, 10));
   }
 
   /** Removes every chunk (call before the scene restarts so overlay textures are freed). */
@@ -428,7 +444,7 @@ export class TrackMap implements World {
     for (let r = 0; r < h; r++)
       for (let c = 0; c < w; c++) {
         const i = (cy * CHUNK + r) * this.width + cx * CHUNK + c;
-        if (this.ground[i] > 0) ground.putTileAt(this.ground[i], c, r);
+        if (!this.baked && this.ground[i] > 0) ground.putTileAt(this.ground[i], c, r);
         const d = this.decor[i];
         if (d > 0) (d - this.firstgid > T.BRIDGE_RAIL && d - this.firstgid < T.BRIDGE_RAIL + 16 ? rails : decor).putTileAt(d, c, r);
       }
@@ -453,6 +469,12 @@ export class TrackMap implements World {
       chunk.objects.push(sprite);
     }
     stats.add('poles', performance.now() - polesT0);
+    if (this.baked) {
+      this.chunks.set(`${cx},${cy}`, chunk);
+      stats.time('bakedImage', () => this.addBakedImage(cx, cy, chunk));
+      this.decorate(cx, cy, chunk, false);
+      return;
+    }
     const outlines = stats.time('groundShapes.compute', () => this.groundShapes.compute(x0, y0, w * TILE_SIZE, h * TILE_SIZE));
     chunk.field = stats.time('surfaceField', () => this.fields.build(x0, y0, w * TILE_SIZE, h * TILE_SIZE, outlines));
     // Registered now (not at the end): the chunk decorators (terrain shading) ask `surfaceAt`, which reads this field.
@@ -473,13 +495,46 @@ export class TrackMap implements World {
       chunk.objects.push(bEdges);
       chunk.textures.push(`building-edges-${cx}-${cy}`);
     }
-    this.chunkDecorators.forEach(({ name, draw }, i) => {
-      const extras = stats.time(name, () => draw(`chunk-${i}-${cx}-${cy}`, x0, y0, w * TILE_SIZE, h * TILE_SIZE));
+    this.decorate(cx, cy, chunk, true);
+  }
+
+  /** Runs the chunk decorators (only the ones that stand up, `withFlat` false, when the flat ones are in the baked picture). */
+  private decorate(cx: number, cy: number, chunk: Chunk, withFlat: boolean) {
+    const [x0, y0] = [cx * CHUNK_PX, cy * CHUNK_PX];
+    const w = Math.min(CHUNK, this.width - cx * CHUNK) * TILE_SIZE;
+    const h = Math.min(CHUNK, this.height - cy * CHUNK) * TILE_SIZE;
+    this.chunkDecorators.forEach(({ name, draw, flat }, i) => {
+      if (flat && !withFlat) return;
+      const extras = this.buildStats.time(name, () => draw(`chunk-${i}-${cx}-${cy}`, x0, y0, w, h));
       if (extras) {
         chunk.objects.push(...extras.objects);
         chunk.textures.push(...(extras.textures ?? []));
       }
     });
+  }
+
+  /** Loads the chunk's baked picture off the main thread and shows it at depth 0 (nothing, for a frame or two, until it arrives). */
+  private addBakedImage(cx: number, cy: number, chunk: Chunk) {
+    const key = `world-chunk-${cx}-${cy}`;
+    const show = () => {
+      if (this.chunks.get(`${cx},${cy}`) !== chunk) return; // dropped while it loaded
+      chunk.objects.push(this.scene.add.image(cx * CHUNK_PX, cy * CHUNK_PX, key).setOrigin(0).setDepth(0));
+      chunk.textures.push(key);
+    };
+    if (this.scene.textures.exists(key)) return show();
+    const img = new Image();
+    img.src = this.baked!.chunkUrl(cx, cy);
+    this.imagesPending++;
+    img
+      .decode()
+      .then(() => {
+        if (this.chunks.get(`${cx},${cy}`) === chunk && !this.scene.textures.exists(key)) {
+          this.scene.textures.addImage(key, img);
+          show();
+        }
+      })
+      .catch((e) => console.error(`baked chunk ${cx},${cy}:`, e))
+      .finally(() => this.imagesPending--);
   }
 }
 

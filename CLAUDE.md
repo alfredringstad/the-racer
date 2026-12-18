@@ -279,6 +279,16 @@ paving for physics, and markings are not painted on them. The generator no longe
 centreline, mitred), via `TrackMap.chunkOverlay`. `TrackMap.destroy()` frees those textures and runs on scene
 shutdown. Restarting without it fails on duplicate texture keys. `railTiles` reduces grip (`withRails`).
 
+## Baked world (rendering redesign, in progress)
+Plan in `docs/rendering-redesign.md`, state in `docs/redesign-progress.md`. Gameplay asks the map through `World` (src/world/World.ts:
+`surfaceAt`, `groundAt`, `isSolidAt`, `bikeLaneAt`, `onRailsAt`, `cobbleCarriagewayAt`, `readyAt`, lamps, signals); TrackMap implements it.
+`npm run bake:freeze` captures what the live renderer draws below depth 5 (ground tiles, GroundShapes, VectorOverlay, BuildingEdges and every
+decorator added with `flat: true`, plus the Kaktus bed) as one PNG per 512 px chunk, and `surfaceAt` per pixel as a `SurfaceGrid`
+(src/world/SurfaceGrid.ts: 16 px cells, uniform or a 256-byte block), into `public/world/` (not in git, ~100 s). With `?world=baked`
+TrackMap shows those pictures and reads the grid instead of building the flat layers per chunk (chunk build ~0.7 ms instead of ~60 ms).
+`npm run check-freeze` compares the baked game with a live `.audit/work` render, pixel for pixel; it must report 0. Rebake after any map or
+renderer change. Chunk build timings: `track.buildStats` (ChunkStats), also stored in every audit render's `meta.json`.
+
 ## Tile indices are a contract
 `src/game/tiles.ts` is imported by both the generator scripts and the game. Road tile id = base + 4-bit mask
 (N=1, E=2, S=4, W=8). Tileset tiles carry a `surface` property, and `TrackMap` reads it first (so Tiled edits work)

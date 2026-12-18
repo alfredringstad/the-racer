@@ -52,8 +52,11 @@ const freePort = () =>
     });
   });
 
-/** Runs `use` with a function that evaluates an expression in a private copy of the game, and always takes the copy down again. */
-async function withGame<T>(root: string, use: (evaluate: <R>(expression: string) => Promise<R>) => Promise<T>): Promise<T> {
+/**
+ * Runs `use` with a function that evaluates an expression in a private copy of the game, and always takes the copy down again.
+ * `query` is appended to the page's URL (e.g. `?world=baked`).
+ */
+export async function withGame<T>(root: string, use: (evaluate: <R>(expression: string) => Promise<R>) => Promise<T>, query = ''): Promise<T> {
   if (!existsSync(CHROME)) throw new Error(`no Chrome at ${CHROME}; set CHROME_PATH`);
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'racer-audit-'));
   const groups: number[] = [];
@@ -82,7 +85,7 @@ async function withGame<T>(root: string, use: (evaluate: <R>(expression: string)
     const url = `http://127.0.0.1:${port}/`;
     launch(process.execPath, [SERVER, root, dir, String(port)], 'server.log');
     await eventually(30, 'the dev server did not come up', async () => (await fetch(`${url}__verify`)).ok);
-    launch(CHROME, ['--headless=new', `--user-data-dir=${join(dir, 'profile')}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--mute-audio', '--window-size=1100,1100', '--force-device-scale-factor=1', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', url], 'chrome.log');
+    launch(CHROME, ['--headless=new', `--user-data-dir=${join(dir, 'profile')}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--mute-audio', '--window-size=1100,1100', '--force-device-scale-factor=1', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', url + query], 'chrome.log');
     const debugPort = await eventually(30, 'Chrome did not open its debug port', async () => Number(readFileSync(join(dir, 'profile/DevToolsActivePort'), 'utf8').split('\n')[0]));
     const page = await eventually(20, 'the page did not open', async () => ((await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[]).find((p) => p.type === 'page' && p.url.startsWith(url)));
     const socket = (ws = new WebSocket(page.webSocketDebuggerUrl));
