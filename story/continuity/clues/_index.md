@@ -9,4 +9,4 @@ story: dear-old-norrkoping
 
 | Clue | Status | Planted | File |
 |------|--------|---------|------|
-| The third child at school | planned |  | [the-third-child-at-school](the-third-child-at-school.md) |
+| The third child at school | planned | chapter-03 | [the-third-child-at-school](the-third-child-at-school.md) |

@@ -90,7 +90,8 @@ The game is a mystery adventure that is driven: what the story is about has to b
 - Whether Micke had already agreed to sell before he lost his memory.
 - How the rest of the earlier cast (Stefan, Viktor, Anna) fits, if at all.
 - Comparable titles.
-- Delivery places for the parcels, chosen on the map when the chapters are planned.
+- The chapter plan (chapters 1–9) is a draft. Its open points are: the chapter count, given that Kulturnatten falls eight days after the opening Friday; how Micke got from the mill to Kaktusplanteringen; how the parcels got into the van; how the objection actually saves the house; and the final image.
+- Delivery places in the chapter outlines are proposed stand-ins on the real map and still need choosing.
 - Length targets per episode.
 
 ### Alternatives set aside

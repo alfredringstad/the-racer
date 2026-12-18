@@ -1,7 +1,7 @@
 ---
 title: Who sent the parcels
 status: open
-introduced: ""
+introduced: chapter-01
 resolved: ""
 characters:
   - lea
@@ -22,4 +22,4 @@ Who made these parcels, and who are they to Micke? The player falls for the send
 
 ## Resolution Plan
 
-Micke learns the sender is Lea, that she is dead, and that she was his partner, around the midpoint when someone recognises him (parcel 5). The last parcel, addressed to him, completes the answer.
+Micke learns the sender is Lea, that she is dead, and that she was his partner, in two steps: in chapter 4 the musician names her and says she is dead; in chapter 5 an old weaver recognises Micke as her partner (parcel 5). The last parcel, addressed to him, completes the answer.

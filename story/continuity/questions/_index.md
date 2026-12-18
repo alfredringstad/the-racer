@@ -9,4 +9,4 @@ story: dear-old-norrkoping
 
 | Question | Status | Introduced | File |
 |----------|--------|------------|------|
-| Who sent the parcels | open |  | [who-sent-the-parcels](who-sent-the-parcels.md) |
+| Who sent the parcels | open | chapter-01 | [who-sent-the-parcels](who-sent-the-parcels.md) |
