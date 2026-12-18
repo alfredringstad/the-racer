@@ -125,12 +125,11 @@ Supporting systems introduced here:
 
 ## Cross-cutting work
 
-- **Audio**: turn `AUDIO_ENABLED` back on (restore the "M MUTE" help text, per CLAUDE.md), add stems: tram screech, crowd roar, drone hum with crossfade by `cityStage`, ear buzz, phone ring and call tones (synthesised, as everything else).
+- **Audio**: turn `AUDIO_ENABLED` back on, add stems: tram screech, crowd roar, drone hum with crossfade by `cityStage`, ear buzz, phone ring and call tones (synthesised, as everything else).
 - **Dev tooling**: reuse the editor/flags pipeline: a **story debug panel** (jump to chapter/mission, set flags, give money, teleport to a place, toggle cityStage), keyed under dev only. Without it testing ch. 5 means replaying 4 chapters.
 - **Content pipeline**: all strings in Swedish in `src/story/text.ts`; all mission data in `src/story/chapters/`; no story logic in `RaceScene` beyond wiring the runner in.
 - **Tests**: unit tests (tsx scripts) for the mission interpreter and state serialisation; manual playthrough checklist per chapter in this folder.
 - **Map/POI checks**: before each chapter, a script that resolves all place ids and warns if one is off-map or on a building tile (like fetch-map warnings).
-- **CLAUDE.md**: document `src/story/` once Phase 1 lands.
 
 ## Suggested order and rough sizes
 
