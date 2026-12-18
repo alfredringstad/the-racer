@@ -10,7 +10,7 @@ import { OUT, ROOT, withGame, type RenderMeta } from '../audit/render';
 
 const liveDir = process.argv[2] ?? join(OUT, 'work');
 if (!existsSync(join(liveDir, 'meta.json'))) throw new Error(`no live render in ${liveDir}: run npm run audit-map first`);
-if (!existsSync(join(ROOT, 'public/world/meta.json'))) throw new Error('no bake: run npm run bake:freeze first');
+if (!existsSync(join(ROOT, 'public/world/meta.json'))) throw new Error('no bake: run npm run bake first');
 const live = JSON.parse(readFileSync(join(liveDir, 'meta.json'), 'utf8')) as RenderMeta;
 const liveSurface = gunzipSync(readFileSync(join(liveDir, 'pixels.gz'))).subarray(0, live.width * live.height);
 

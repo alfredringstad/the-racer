@@ -7,6 +7,7 @@ has the user's own uncommitted TrackMap.ts change and is left alone). Plan: docs
 - [x] Step 0: timing around buildChunk and each decorator (ChunkStats; audit meta.json records `chunkStats`)
 - [x] Step 1 (code): src/world/World.ts; TrackMap implements it; Car, People, Cyclists, CarTraffic, Waterway typed against World (typecheck ok). Confirmed: `audit-map -- diff 27195fb 5c85111` = 0 places changed.
 - [x] Step 2: freeze ground band into baked chunks + surface grid; game reads them with `?world=baked` (0 px difference)
+- [x] Automatic bake: fingerprinted inputs, stale bakes hidden and rebaked in the background, build bakes first; baked is the default
 
 ## Notes / decisions
 
@@ -43,9 +44,24 @@ So the field + overlay + building edges are ~92 % of the cost. The audit itself:
 - **Chunk build cost on the bake: mean 0.73 ms, max 2.4 ms** (tilemap for rails/decor 0.35, furniture tops 0.19, image 0.08),
   against 59.5 ms / 113 ms live: about 80x cheaper, no more lost frames at chunk borders.
 
+### Automatic bake (done, 18 Dec)
+- `bakeKey()` (scripts/world/inputs.ts): sha256 over `public/assets/**`, the source files reachable by imports from TrackMap.ts,
+  src/world/chunkLayers.ts and freeze-page.js (34 files; main.ts hashed without following its imports), Phaser's version and a FORMAT
+  number. 13 ms cold, 1.6 ms warm (files re-read only when mtime/size change). Stamped into meta.json as `key` (BakeMeta version 2).
+- Decision: the chunk decorators moved from RaceScene to src/world/chunkLayers.ts, so the walk finds them without pulling in RaceScene
+  (which imports the whole game and changes often; every HUD edit would have meant a 100 s rebake).
+- Decision: freshness is decided by the server, not the page. The `baked-world` Vite plugin answers 404 for a stale meta.json; the game
+  then draws live (`fetchBaked`), which is identical, just slower per chunk. A build checks the same key and refuses a stale bake.
+- Dev: one background bake at a time (startup, a boot on a stale bake, an editor rebuild); a bake whose inputs changed mid-run is thrown
+  away; a failed key is not retried until the inputs change. Watch ignores public/world, so finishing a bake never reloads an open page.
+- `RACER_BAKE=off` (set by the verify/audit server): no background bakes, and a build without public/world.
+- Verified: `npm run check-freeze` with the new bake against the earlier live render: 121 squares, 0 px differ (so moving the decorators
+  changed nothing). Dev server: fresh 200, stale 404 `{stale, baking}`, back to 200 when reverted; with no bake it baked on its own in
+  98 s and the result was byte-identical to the manual bake. Builds: fresh bake shipped in dist/world, stale bake fails the build,
+  `RACER_BAKE=off` builds without it. verify-racer: default URL boots baked (key matches), drove on it, chunk build 0.55 ms, no errors;
+  `?world=live` boots live.
+
 ## Next (not started; see docs/rendering-redesign.md)
-- Make the bake automatic (Vite plugin or `predev`/`prebuild`, keyed by a hash of the map and the renderer sources) and then make
-  baked the default; until then `?world=baked` is opt-in and the live path stays.
 - Step 3: props as y-sorted sprites (trees out of the decor tile layer, lamps/signs/parked cars into one depth band).
 - Shrink the bake (indexed PNG / re-deflate: 17.5 MB now) and drop the now-unused live objects from baked boot (GroundShapes,
   SurfaceFields, VectorOverlay, BuildingEdges are still constructed).

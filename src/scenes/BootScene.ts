@@ -5,14 +5,18 @@ import { VEHICLES } from '../game/vehicles';
 import { CAR_MODELS } from '../game/npc-cars';
 import { SHEETS } from '../game/people-sheet';
 import { BED } from '../game/kaktusbed';
-import { WORLD_DIR, bakedWanted, loadBaked, type BakeMeta } from '../world/BakedGround';
+import { fetchBaked } from '../world/BakedGround';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
   }
 
+  /** The baked ground (src/world/BakedGround.ts), fetched alongside the assets. */
+  private baked!: ReturnType<typeof fetchBaked>;
+
   preload() {
+    this.baked = fetchBaked();
     this.load.image('tiles', 'assets/tiles/tiles.png');
     for (const v of VEHICLES)
       for (const key of [v.sprite, v.brokenLampSprite]) if (key) this.load.image(key, `assets/sprites/${key}.png`);
@@ -30,10 +34,6 @@ export class BootScene extends Phaser.Scene {
     for (const l of ['round', 'small', 'cone']) this.load.image(`light-${l}`, `assets/lights/${l}.png`);
     // Parsed by TrackMap itself (chunked rendering), so it's loaded as plain JSON.
     this.load.json('norrkoping', 'assets/maps/norrkoping.json');
-    if (bakedWanted()) {
-      this.load.json('world-meta', `${WORLD_DIR}/meta.json`);
-      this.load.binary('world-surface', `${WORLD_DIR}/surface.grid`);
-    }
     this.load.json('norrkoping-height', 'assets/maps/norrkoping-height.json');
   }
 
@@ -57,19 +57,11 @@ export class BootScene extends Phaser.Scene {
     px.context.fillRect(0, 0, 1, 1);
     px.refresh();
 
-    const meta = this.cache.json.get('world-meta') as BakeMeta | undefined;
-    const surface = this.cache.binary.get('world-surface') as ArrayBuffer | undefined;
-    if (bakedWanted() && !(meta && surface)) console.error('?world=baked, but there is no bake in public/world: run npm run bake:freeze');
-    const start = () => {
+    this.baked.then((baked) => {
+      this.registry.set('baked', baked);
       // The race scene runs in attract mode behind the title screen until the player starts.
       this.scene.start('Race', { attract: true });
       this.scene.launch('Title');
-    };
-    if (meta && surface)
-      loadBaked(meta, surface).then((baked) => {
-        this.registry.set('baked', baked);
-        start();
-      });
-    else start();
+    });
   }
 }

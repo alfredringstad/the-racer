@@ -1,8 +1,9 @@
-import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+import { bakeKey, bakedKey } from './scripts/world/inputs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const EDITS_FILE = resolve(ROOT, 'data/edits/log.jsonl');
@@ -81,10 +82,77 @@ function mapEditorApi(): Plugin {
         res.setHeader('content-type', 'application/json');
         if (req.method !== 'POST') return void ((res.statusCode = 405), res.end('{}'));
         execFile('npx', ['tsx', 'scripts/fetch-map.ts'], { cwd: ROOT, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+          if (!err) bakeIfStale?.('the map was rebuilt');
           res.statusCode = err ? 500 : 200;
           res.end(JSON.stringify({ ok: !err, output: `${stdout}${stderr}` }));
         });
       });
+    },
+  };
+}
+
+/** Set by bakedWorld() in the dev server: starts a background bake if public/world is stale. */
+let bakeIfStale: ((why: string) => void) | undefined;
+
+/**
+ * Keeps the baked ground (public/world, made by `npm run bake`) in step with the map and the renderer (docs/rendering-redesign.md):
+ * - dev: a stale or missing bake's meta.json answers 404, so the game draws the ground live (src/world/BakedGround.ts), and a
+ *   bake starts in the background (at startup, when a game boots on a stale bake, after an editor rebuild). When it is done the
+ *   next page load is baked. RACER_BAKE=off never starts one (the verify/audit server sets it).
+ * - build: `npm run build` bakes first if needed; a stale bake fails the build. RACER_BAKE=off builds a live-only game instead.
+ * Stale = its meta.json `key` is not bakeKey() (scripts/world/inputs.ts) any more.
+ */
+function bakedWorld(): Plugin {
+  const auto = process.env.RACER_BAKE !== 'off';
+  const fresh = () => bakedKey(ROOT) === bakeKey(ROOT);
+  let building = false; // buildStart and closeBundle run in the dev server too
+  let outDir = '';
+  return {
+    name: 'baked-world',
+    configResolved(config) {
+      building = config.command === 'build';
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      const log = server.config.logger;
+      let child: ChildProcess | undefined;
+      let failed: string | undefined; // the key a bake failed for; not retried until the inputs change
+      bakeIfStale = (why) => {
+        if (!auto || child || fresh()) return;
+        const key = bakeKey(ROOT);
+        if (failed === key) return;
+        log.info(`[bake] ${why}; baking the ground in the background (about 2 min), the game draws it live meanwhile`, { timestamp: true });
+        const started = Date.now();
+        child = spawn('npm', ['run', '--silent', 'bake'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+        const out: string[] = [];
+        child.stdout?.on('data', (d) => out.push(String(d)));
+        child.stderr?.on('data', (d) => out.push(String(d)));
+        child.on('exit', (code) => {
+          child = undefined;
+          const secs = Math.round((Date.now() - started) / 1000);
+          if (code === 0 && fresh()) log.info(`[bake] done in ${secs} s: reload the page to play on it`, { timestamp: true });
+          else if (code === 0) log.info(`[bake] done in ${secs} s, but the inputs have changed since; it bakes again on the next page load`, { timestamp: true });
+          else {
+            failed = key;
+            log.warn(`[bake] failed after ${secs} s (exit ${code}); the game stays live until the map or renderer changes again\n${out.join('').slice(-1500)}`, { timestamp: true });
+          }
+        });
+      };
+      server.httpServer?.once('listening', () => bakeIfStale?.(existsSync(resolve(ROOT, 'public/world/meta.json')) ? 'the bake is stale' : 'there is no bake'));
+      server.httpServer?.once('close', () => child?.kill('SIGTERM'));
+      server.middlewares.use((req, res, next) => {
+        if ((req.url ?? '').split('?')[0] !== '/world/meta.json' || fresh()) return next();
+        bakeIfStale?.('a game asked for the stale bake');
+        res.statusCode = 404;
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ stale: true, baking: !!child }));
+      });
+    },
+    buildStart() {
+      if (building && auto && !fresh()) this.error('public/world is missing or stale: run `npm run bake` (or build with RACER_BAKE=off for a game that draws the ground live)');
+    },
+    closeBundle() {
+      if (building && !auto) rmSync(resolve(outDir, 'world'), { recursive: true, force: true });
     },
   };
 }
@@ -94,9 +162,10 @@ export default defineConfig({
   server: {
     port: Number(process.env.PORT) || 5173,
     // The editor rebuilds the map; don't let the regenerated map JSON trigger reloads of open pages.
-    watch: { ignored: ['**/public/assets/maps/**', '**/data/**'] },
+    // The bake (public/world) is replaced while the server runs; open pages pick it up on their next load, not mid-drive.
+    watch: { ignored: ['**/public/assets/maps/**', '**/data/**', '**/public/world/**', '**/public/world.part/**'] },
   },
-  plugins: [mapEditorApi()],
+  plugins: [mapEditorApi(), bakedWorld()],
   build: {
     // Phaser alone is ~1.6 MB minified; one chunk is fine for this game.
     chunkSizeWarningLimit: 2000,

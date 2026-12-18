@@ -166,7 +166,7 @@ export class TrackMap implements World {
     private readonly baked?: BakedGround,
   ) {
     if (baked && (baked.meta.chunkPx !== CHUNK_PX || baked.meta.width !== data.width * TILE_SIZE || baked.meta.height !== data.height * TILE_SIZE))
-      throw new Error('The baked world does not fit this map: run npm run bake:freeze');
+      throw new Error('The baked world does not fit this map: run npm run bake');
     this.width = data.width;
     this.height = data.height;
     this.widthPx = this.width * TILE_SIZE;

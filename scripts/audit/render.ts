@@ -180,7 +180,7 @@ export async function render(name: string, commit?: string, around?: [number, nu
       writeFileSync(join(part, 'pixels.gz'), gzipSync(Buffer.concat([surface, level]), { level: 3 }));
       writeFileSync(join(part, 'map.json'), readFileSync(join(root, MAP)));
       writeFileSync(join(part, 'meta.json'), JSON.stringify(meta));
-    });
+    }, '?world=live'); // the audit checks the renderer itself, never a bake
   try {
     await (commit ? withCommit(commit, shoot) : shoot(ROOT));
   } catch (e) {

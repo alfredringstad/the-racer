@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import { createServer } from 'vite';
 
 const [root, runDir, port] = process.argv.slice(2);
+// A fresh bake is still served, but this server never starts a background bake (vite.config.ts): a verification drive or an audit
+// render must not share the machine with one, and the bake itself runs on this server.
+process.env.RACER_BAKE = 'off';
 
 const guard = {
   name: 'verify-write-guard',

@@ -282,12 +282,22 @@ shutdown. Restarting without it fails on duplicate texture keys. `railTiles` red
 ## Baked world (rendering redesign, in progress)
 Plan in `docs/rendering-redesign.md`, state in `docs/redesign-progress.md`. Gameplay asks the map through `World` (src/world/World.ts:
 `surfaceAt`, `groundAt`, `isSolidAt`, `bikeLaneAt`, `onRailsAt`, `cobbleCarriagewayAt`, `readyAt`, lamps, signals); TrackMap implements it.
-`npm run bake:freeze` captures what the live renderer draws below depth 5 (ground tiles, GroundShapes, VectorOverlay, BuildingEdges and every
+`npm run bake` captures what the live renderer draws below depth 5 (ground tiles, GroundShapes, VectorOverlay, BuildingEdges and every
 decorator added with `flat: true`, plus the Kaktus bed) as one PNG per 512 px chunk, and `surfaceAt` per pixel as a `SurfaceGrid`
-(src/world/SurfaceGrid.ts: 16 px cells, uniform or a 256-byte block), into `public/world/` (not in git, ~100 s). With `?world=baked`
-TrackMap shows those pictures and reads the grid instead of building the flat layers per chunk (chunk build ~0.7 ms instead of ~60 ms).
-`npm run check-freeze` compares the baked game with a live `.audit/work` render, pixel for pixel; it must report 0. Rebake after any map or
-renderer change. Chunk build timings: `track.buildStats` (ChunkStats), also stored in every audit render's `meta.json`.
+(src/world/SurfaceGrid.ts: 16 px cells, uniform or a 256-byte block), into `public/world/` (not in git, ~100 s). On a bake TrackMap shows
+those pictures and reads the grid instead of building the flat layers per chunk (chunk build ~0.7 ms instead of ~60 ms).
+- The bake is automatic. Its `meta.json` carries `key`, a fingerprint of its inputs (`bakeKey` in scripts/world/inputs.ts: `public/assets`,
+  every source file reachable by imports from TrackMap.ts, src/world/chunkLayers.ts and the freeze page, main.ts, Phaser's version). The
+  `baked-world` plugin in vite.config.ts answers 404 for a stale bake's meta.json in dev, so the game draws live, and bakes in the background
+  (at startup, when a page boots on a stale bake, after an editor rebuild; the next page load is baked). `npm run build` bakes first if
+  needed (`bake -- --if-stale`) and fails on a stale bake; `RACER_BAKE=off` turns background bakes off and builds a live-only game. The
+  verify/audit server sets it, so drives and audit renders never share the machine with a bake.
+- The game uses a fresh bake by default (`fetchBaked` in BootScene). `?world=live` draws live; `?world=baked` logs an error if there is none.
+  Audit renders and the bake itself always use `?world=live`.
+- Anything that draws into the ground picture must be reachable from those entry files, or a change to it won't rebake. Chunk decorators
+  are registered in src/world/chunkLayers.ts for this reason, not in RaceScene.
+- `npm run check-freeze` compares the baked game with a live `.audit/work` render, pixel for pixel; it must report 0. Chunk build timings:
+  `track.buildStats` (ChunkStats), also stored in every audit render's `meta.json`.
 
 ## Tile indices are a contract
 `src/game/tiles.ts` is imported by both the generator scripts and the game. Road tile id = base + 4-bit mask
@@ -384,6 +394,7 @@ The storyline (plan in `docs/storyline-implementation-plan.md`) runs on a small 
 ## Commands
 - `npm run dev`, `npm run build`, `npm run typecheck`
 - `npm run fetch-map` (`-- --refresh` re-queries Overpass), `npm run gen-placeholders` (`-- --force`)
+- `npm run bake` (`-- --if-stale` skips a fresh bake), `npm run check-freeze`
 
 ## Working style
 - Small steps, commit as you go.

@@ -3,14 +3,12 @@ import { Car } from '../game/Car';
 import { Controls } from '../game/input';
 import { TrackMap, type TiledMap } from '../game/TrackMap';
 import type { BakedGround } from '../world/BakedGround';
+import { addChunkLayers } from '../world/chunkLayers';
 import { FONT, fontSafe } from '../game/font';
 import { PALETTE } from '../game/palette';
 import { TILE_SIZE } from '../game/tiles';
 import { StreetIndex } from '../game/StreetIndex';
 import { TramNetwork } from '../game/TramNetwork';
-import { RoadMarkings } from '../game/RoadMarkings';
-import { AddressPlates } from '../game/AddressPlates';
-import { ShopSigns } from '../game/ShopSigns';
 import { Terrain, type HeightFile } from '../game/Terrain';
 import { NightLighting } from '../game/Lighting';
 import { VEHICLES, vehicleById } from '../game/vehicles';
@@ -29,8 +27,6 @@ import type { DriveInput } from '../game/input';
 
 /** Sound is switched off for now. Set to true to bring GameAudio back, and add "M MUTE" to the help text again. */
 const AUDIO_ENABLED = false;
-/** Terrain hillshade (height shadows) drawn over the map. Off for now; the height data still drives car physics. */
-const HILLSHADE_ENABLED = false;
 
 const SKID_POOL = 600;
 const SKID_SLIP = 22; // px/s of sideways speed before tyres leave marks
@@ -113,50 +109,7 @@ export class RaceScene extends Phaser.Scene {
       heightData && heightData.width === this.track.width && heightData.height === this.track.height
         ? new Terrain(heightData, this.bridgeMask(mapData), this.waterMask())
         : undefined;
-    if (terrain && HILLSHADE_ENABLED)
-      this.track.addChunkDecorator('terrain', (key, x, y, w, h) => {
-        const shade = terrain.drawChunk(this, key, x, y, w, h, (px, py) => this.track.surfaceAt(px, py), (px, py) => this.track.groundAt(px, py));
-        return shade && { objects: [shade], textures: [key] };
-      }, { flat: true });
-    const markings = new RoadMarkings(mapData);
-    this.track.addChunkDecorator('markings', (key, x, y, w, h) => {
-      const paint = markings.drawChunk(this, key, x, y, w, h);
-      return paint && { objects: [paint], textures: [key] };
-    }, { flat: true });
-    this.track.addChunkDecorator('barriers', (key, x, y, w, h) => {
-      const lines = this.track.barriers.drawChunk(this, key, x, y, w, h);
-      return lines && { objects: [lines], textures: [key] };
-    }, { flat: true });
-    this.track.addChunkDecorator('furniture', (key, x, y, w, h) => {
-      const things = this.track.furniture.drawChunk(this, key, x, y, w, h);
-      return things && { objects: [things], textures: [key] };
-    }, { flat: true });
-    this.track.addChunkDecorator('furnitureTops', (key, x, y, w, h) => {
-      const tops = this.track.furniture.drawTops(this, key, x, y, w, h);
-      return tops && { objects: [tops], textures: [key] };
-    }, { flat: false });
-    this.track.addChunkDecorator('parkedCars', (_key, x, y, w, h) => {
-      const cars = this.track.parkedCars.drawChunk(this, x, y, w, h);
-      return cars && { objects: cars };
-    }, { flat: false });
-    this.track.addChunkDecorator('entrances', (key, x, y, w, h) => {
-      const doors = this.track.entrances.drawChunk(this, key, x, y, w, h);
-      return doors && { objects: [doors], textures: [key] };
-    }, { flat: true });
-    const plates = new AddressPlates(mapData);
-    this.track.addChunkDecorator('plates', (key, x, y, w, h) => {
-      const sign = plates.drawChunk(this, key, x, y, w, h);
-      return sign && { objects: [sign], textures: [key] };
-    }, { flat: true });
-    const shopSigns = new ShopSigns(mapData);
-    this.track.addChunkDecorator('shopSigns', (key, x, y, w, h) => {
-      const sign = shopSigns.drawChunk(this, key, x, y, w, h);
-      return sign && { objects: [sign], textures: [key] };
-    }, { flat: true });
-    this.track.addChunkDecorator('tramRails', (key, x, y, w, h) => {
-      const rails = this.tram.drawChunk(this, key, x, y, w, h);
-      return rails && { objects: [rails], textures: [key] };
-    }, { flat: true });
+    addChunkLayers(this, this.track, mapData, this.tram, terrain);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.track.destroy());
     this.streetName = undefined;
     this.skids = [];
