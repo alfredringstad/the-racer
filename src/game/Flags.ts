@@ -26,6 +26,8 @@ export interface SavedFlag extends FlagContext {
   kind: FlagKind;
   note?: string;
   status: 'open' | 'done';
+  /** Short sha of the commit that fixed it, set together with status 'done'. */
+  commit?: string;
 }
 
 /**

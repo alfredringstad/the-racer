@@ -221,9 +221,9 @@ export class Dressings {
             const blue = (side === 1) === (phase === 0);
             const px = c.x + -side * 2 * -sin + cos * 1;
             const py = c.y + -side * 2 * cos + sin * 1;
-            lights.fillStyle(blue ? 0x6fa8ff : 0xff5a4a, 1);
+            lights.fillStyle(blue ? PALETTE.beaconBlue : PALETTE.beaconRed, 1);
             lights.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
-            lights.fillStyle(blue ? 0x6fa8ff : 0xff5a4a, 0.25);
+            lights.fillStyle(blue ? PALETTE.beaconBlue : PALETTE.beaconRed, 0.25);
             lights.fillCircle(Math.round(px), Math.round(py), 6);
           }
         }

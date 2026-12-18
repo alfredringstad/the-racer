@@ -26,7 +26,7 @@ import { Flags, type FlagContext } from '../game/Flags';
 import { pointAlong, polylineLength, type Pt } from '../game/polyline';
 import type { DriveInput } from '../game/input';
 
-/** Sound is switched off for now. Set to true to bring GameAudio back, and add "M MUTE" to the help text again. */
+/** Sound is switched off for now. Set to true to bring GameAudio back. */
 const AUDIO_ENABLED = false;
 /** Terrain hillshade (height shadows) drawn over the map. Off for now; the height data still drives car physics. */
 const HILLSHADE_ENABLED = false;
@@ -340,7 +340,7 @@ export class RaceScene extends Phaser.Scene {
     const credit = this.text(2, height - 8, '(C) OPENSTREETMAP CONTRIBUTORS').setAlpha(0.7);
     this.add.image(0, height - 9, 'px').setOrigin(0).setDisplaySize(credit.width + 4, 9).setTint(PALETTE.uiBg).setAlpha(0.5).setScrollFactor(0).setDepth(99);
 
-    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS${import.meta.env.DEV ? '  F FLAG' : ''}${this.registry.get('story') ? '  M MUTE' : ''}\nR RESET  C CREDITS`);
+    const hint = this.text(0, 24, `${this.place ? `${this.place.name}\n` : ''}${this.car.spec.name}\n\nARROWS/WASD DRIVE\nSPACE HANDBRAKE\nV VEHICLE  N NIGHT\nG COORDS${import.meta.env.DEV ? '  F FLAG' : ''}${AUDIO_ENABLED || this.registry.get('story') ? '  M MUTE' : ''}\nR RESET  C CREDITS`);
     hint.setX(Math.round((width - hint.width) / 2)).setCenterAlign();
     const box = this.add.image(hint.x - 4, hint.y - 3, 'px').setOrigin(0).setDisplaySize(hint.width + 8, hint.height + 5)
       .setTint(PALETTE.uiBg).setAlpha(0.8).setScrollFactor(0).setDepth(99);

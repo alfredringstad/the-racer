@@ -2,6 +2,7 @@ import { Landmarks } from './Landmarks';
 import Phaser from 'phaser';
 import { SHOPS, shopOfTileId } from './shops';
 import { BUILDING_STYLES, buildingTile, FACADES, STOREFRONTS, isBikeLaneId, LIB_GLASS, surfaceOfTileId, T, TILE_COUNT, TILE_SIZE, waterDiagWater, type Surface } from './tiles';
+import { PALETTE } from './palette';
 import { PointIndex } from './PointIndex';
 import { SIGN_FOOT_ROW, SIGN_H, SIGN_W, SIGNAL_FRAME0, PED_SIGNAL_FRAME0, signalState, pedestrianState, type SignalState } from './signs';
 import { SURFACES } from './surfaces';
@@ -81,7 +82,7 @@ export interface SignPost {
 }
 
 /** Colours of the signal states (red, yellow, green), for the night glow. */
-export const SIGNAL_COLOURS = [0xff3a2e, 0xffcf3a, 0x3aff7a, 0xff8a2e];
+export const SIGNAL_COLOURS = [PALETTE.glowRed, PALETTE.glowYellow, PALETTE.glowGreen, PALETTE.glowAmber];
 
 /** Collision radius of a lamp post (and sign post), px. */
 export const LAMP_RADIUS = 1.5;
@@ -396,6 +397,7 @@ export class TrackMap {
     const h = Math.min(CHUNK, this.height - cy * CHUNK);
     const map = this.scene.make.tilemap({ tileWidth: TILE_SIZE, tileHeight: TILE_SIZE, width: w, height: h });
     const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE, 0, 0, this.firstgid)!;
+    // Plain TilemapLayers: the GPU tilemap layer rendered as a flat colour over everything in Phaser 4.2.1.
     const ground = map.createBlankLayer('ground', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!;
     // Bridge railings sit under the people (depth 8) and vehicles, unlike trees and the rest of the decor.
     const rails = map.createBlankLayer('rails', tileset, cx * CHUNK_PX, cy * CHUNK_PX, w, h)!.setDepth(7);

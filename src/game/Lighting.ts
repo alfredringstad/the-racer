@@ -2,22 +2,23 @@ import Phaser from 'phaser';
 import type { Car } from './Car';
 import type { CarLights } from './CarTraffic';
 import type { BikeLights } from './Cyclists';
+import { PALETTE } from './palette';
 import { SIGNAL_COLOURS, type TrackMap } from './TrackMap';
 
 // Colours of the night. The light map is multiplied over the world: white = untouched,
 // AMBIENT = full night. Lights are added on top of the ambient before multiplying.
-const AMBIENT = 0x3a4374;
-const LAMP_LIGHT = 0xffd9a0;
-const LAMP_GLOW = 0xffc870;
-const SHOP_LIGHT = 0xffcf8a;
-const WINDOW_LIGHT = 0xffe0a8;
-const HEADLIGHT = 0xfff4d6;
-const TAIL_LIGHT = 0xff3a2e;
+const AMBIENT = PALETTE.nightAmbient;
+const LAMP_LIGHT = PALETTE.lampLight;
+const LAMP_GLOW = PALETTE.lampGlow;
+const SHOP_LIGHT = PALETTE.shopLight;
+const WINDOW_LIGHT = PALETTE.windowLight;
+const HEADLIGHT = PALETTE.glowWhite;
+const TAIL_LIGHT = PALETTE.glowRed;
 // Boat navigation lights: red to port (left), green to starboard (right), white all-round at the stern.
-const PORT_LIGHT = 0xff3a2e;
-const STARBOARD_LIGHT = 0x3aff7a;
-const STERN_LIGHT = 0xfff4d6;
-const FLOODLIGHT = 0xe8f4ff;
+const PORT_LIGHT = PALETTE.glowRed;
+const STARBOARD_LIGHT = PALETTE.glowGreen;
+const STERN_LIGHT = PALETTE.glowWhite;
+const FLOODLIGHT = PALETTE.floodlight;
 /** Boat floodlight: one long, narrow beam that swings into turns. */
 const FLOOD_SCALE_X = 1.9;
 const FLOOD_SCALE_Y = 0.8;
@@ -244,6 +245,7 @@ export class NightLighting {
       stamp(lm, 'light-small', car.x + c * (back - 4) + sx, car.y + s * (back - 4) + sy, TAIL_LIGHT, (braking ? 0.7 : 0.3) * n);
     }
 
+    // Phaser 4 buffers DynamicTexture draws until render().
     lm.render();
     gm.render();
   }

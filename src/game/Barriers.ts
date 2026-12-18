@@ -11,7 +11,10 @@ interface Barrier {
   bounds: Phaser.Geom.Rectangle;
 }
 
-/** Half-width (px) of the solid band along a line, or the radius around a point, by kind. Gates are drawn but open: nothing blocks. */
+/**
+ * Half-width (px) of the solid band along a line, or the radius around a point, by kind. Gates are drawn but open: nothing blocks.
+ * A vehicle at top speed moves less than a band's width per frame, so the point probes don't tunnel through (except on lag spikes).
+ */
 const SOLID_RADIUS: Record<string, number> = { fence: 2.5, wall: 2.5, retaining_wall: 2.5, hedge: 3, guard_rail: 2.5, bollard: 3, block: 4 };
 /** Cell size of the lookup grid, px. */
 const CELL = 32;

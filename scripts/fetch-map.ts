@@ -670,7 +670,7 @@ function buildMap(cache: Cache) {
   const fb = cache.featuresBbox;
   const origin = { lat: (fb.s + fb.n) / 2, lon: (fb.w + fb.e) / 2 };
 
-  // 1. Grid orientation from every car road in the area.
+  // 1. Grid orientation from every car road in the area. Service ways are left out: counting them turned the grid 0.012° and shifted the map.
   const flat = new Projection(origin);
   const roadLines = features.elements
     .filter((e): e is OsmWay => e.type === 'way' && !!e.tags?.highway && e.tags.highway !== 'service' && e.tags.highway in ROAD_WIDTH)
@@ -3930,7 +3930,7 @@ async function main() {
   const report = applyEdits(tiled, edits);
   console.log(`Edits: ${report.applied.length} applied, ${report.orphaned.length} orphaned (target no longer generated)`);
   console.log(`Zebra crossings snapped to the road edge: ${report.zebrasSnapped}`);
-  for (const e of report.orphaned.slice(0, 10)) console.log(`  orphaned ${e.op} ${e.layer} ${e.target ?? ''} (${e.reason}) ${e.id}`);
+  for (const e of report.orphaned) console.log(`  orphaned ${e.op} ${e.layer} ${e.target ?? ''} (${e.reason}) ${e.id}`);
   writeFileSync(MAP_FILE, JSON.stringify(tiled));
   writeFileSync(PREVIEW_FILE, preview(m).toPNG());
   console.log(`Spawn at (${m.spawn.x}, ${m.spawn.y}) heading ${m.spawn.heading}°`);

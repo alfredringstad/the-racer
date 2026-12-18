@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { TramLights } from './Lighting';
+import { PALETTE } from './palette';
 import { prop, type TiledMap } from './TrackMap';
 
 /** Articulated tram: sections drawn along the track so it bends through curves. Lengths in px. */
@@ -96,7 +97,7 @@ class Tram {
     if (this.nextStop < 0) this.nextStop = route.stops.length;
     for (let i = 0; i < SECTIONS; i++) {
       const key = i === 0 || i === SECTIONS - 1 ? 'tram-cab' : 'tram-mid';
-      this.shadows.push(scene.add.image(0, 0, key).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(9));
+      this.shadows.push(scene.add.image(0, 0, key).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9));
       this.sprites.push(scene.add.image(0, 0, key).setDepth(10.5));
     }
     this.place();

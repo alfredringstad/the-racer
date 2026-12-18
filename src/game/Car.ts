@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { DriveInput } from './input';
+import { PALETTE } from './palette';
 import type { SurfaceParams } from './surfaces';
 import { LAMP_RADIUS, type TrackMap } from './TrackMap';
 import { TILE_SIZE, type Surface } from './tiles';
@@ -97,7 +98,7 @@ export class Car {
     const w = spec.halfWidth;
     this.probes = [[l, -w], [l, w], [-l, -w], [-l, w], [l, 0], [-l, 0], [0, -w], [0, w]];
     const scale = spec.spriteScale ?? 1;
-    this.shadow = scene.add.image(x, y, spec.sprite).setScale(scale).setTintMode(Phaser.TintModes.FILL).setTint(0x2b2a3a).setAlpha(0.35).setDepth(9);
+    this.shadow = scene.add.image(x, y, spec.sprite).setScale(scale).setTintMode(Phaser.TintModes.FILL).setTint(PALETTE.ink).setAlpha(0.35).setDepth(9);
     this.sprite = scene.add.image(x, y, spec.sprite).setScale(scale).setDepth(10);
     this.syncSprite(0);
   }

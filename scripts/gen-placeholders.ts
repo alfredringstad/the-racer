@@ -1575,10 +1575,10 @@ function drawConeLight(): Img {
 /** Road signs, Swedish style, front-facing on a post. One frame per kind/speed (see src/game/signs.ts). */
 function drawSigns(): Img {
   const img = new Img(SIGN_W * SIGN_FRAME_COUNT, SIGN_H);
-  const RED = 0xd23c35;
-  const WHITE = 0xf6f3ea;
-  const YELLOW = 0xf2c52e;
-  const BLUE = 0x2f5d9e;
+  const RED = P.signRed;
+  const WHITE = P.signWhite;
+  const YELLOW = P.signYellow;
+  const BLUE = P.signBlue;
   const BLACK = P.ink;
   const cx = SIGN_W / 2; // plate centre x (between pixels 6 and 7)
   const cy = 6.5;
@@ -1656,8 +1656,8 @@ function drawSigns(): Img {
     }
   }
   // Traffic signal heads: dark housing on the post, three lamps; red, yellow, green, red + yellow.
-  const LAMPS = [0xd23c35, YELLOW, 0x3fbf5a];
-  const OFF = [0x4a2a2c, 0x4f4a2a, 0x2a4a33];
+  const LAMPS = [RED, YELLOW, P.signalGreen];
+  const OFF = [P.signalOffRed, P.signalOffYellow, P.signalOffGreen];
   for (let state = 0; state < 4; state++) {
     const f = frame(signFrame('signal', state)!);
     for (let y = 0; y <= 11; y++) for (let x = 4; x <= 9; x++) f.set(x, y, x === 4 || x === 9 || y === 0 || y === 11 ? P.ink : P.slateDark);
@@ -1670,7 +1670,7 @@ function drawSigns(): Img {
     for (let y = 8; y <= 15; y++) for (let x = 5; x <= 8; x++) f.set(x, y, P.ink);
     for (let l = 0; l < 2; l++)
       for (let dy = 0; dy < 2; dy++)
-        for (let dx = 0; dx < 2; dx++) f.set(6 + dx, 9 + l * 3 + dy, l === state ? (l === 0 ? 0xd23c35 : 0x3fbf5a) : l === 0 ? 0x4a2a2c : 0x2a4a33);
+        for (let dx = 0; dx < 2; dx++) f.set(6 + dx, 9 + l * 3 + dy, l === state ? (l === 0 ? LAMPS[0] : LAMPS[2]) : l === 0 ? OFF[0] : OFF[2]);
   }
   return img;
 }

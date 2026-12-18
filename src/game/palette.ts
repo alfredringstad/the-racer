@@ -134,6 +134,30 @@ export const PALETTE = {
   uiAccent: 0xf2d16b,
 
   sky: 0xe0f0d0,
+
+  // Swedish road signs and signal heads (gen-placeholders `drawSigns`)
+  signRed: 0xd23c35,
+  signWhite: 0xf6f3ea,
+  signYellow: 0xf2c52e,
+  signalGreen: 0x3fbf5a,
+  signalOffRed: 0x4a2a2c,
+  signalOffYellow: 0x4f4a2a,
+  signalOffGreen: 0x2a4a33,
+
+  // Night (Lighting.ts): the ambient multiplied over the world, and the light colours added on top of it
+  nightAmbient: 0x3a4374,
+  lampLight: 0xffd9a0,
+  lampGlow: 0xffc870,
+  shopLight: 0xffcf8a,
+  windowLight: 0xffe0a8,
+  glowWhite: 0xfff4d6, // headlights, a boat's stern light
+  glowRed: 0xff3a2e, // tail lights, port light, red signal
+  glowYellow: 0xffcf3a,
+  glowGreen: 0x3aff7a, // starboard light, green signal
+  glowAmber: 0xff8a2e,
+  floodlight: 0xe8f4ff,
+  beaconBlue: 0x6fa8ff, // police car roof lamps
+  beaconRed: 0xff5a4a,
 } as const;
 
 /** Wall colours of the building tints (see WALL_TINTS in tiles.ts): plaster and brick colours of Swedish town houses. */

@@ -288,6 +288,20 @@ function fakeHost() {
   }
   check('missions reference existing places and text', bad === '', bad);
 
+  // The zoom step scales screen-fixed objects with the camera; only the dialogue box is counter-scaled.
+  let zoomed = '';
+  for (const m of MISSIONS) {
+    let zoom = 1;
+    let bars = false;
+    for (const [i, s] of m.steps.entries()) {
+      if (s.t === 'zoom') zoom = s.to;
+      if (s.t === 'focus' && s.zoom !== undefined) zoom = s.zoom;
+      if (s.t === 'bars') bars = s.on;
+      if (zoom !== 1 && (bars || s.t === 'card' || s.t === 'paper' || s.t === 'call')) zoomed += ` ${m.id}[${i}] ${s.t} at zoom ${zoom};`;
+    }
+  }
+  check('letterbox, cards, papers and calls only at zoom 1', zoomed === '', `${zoomed} (zoom back to 1 first)`);
+
   // Characters the pixel font can't draw show as blanks; flag them (accents on Å/Ä/Ö/É are handled by fontSafe).
   const texts: string[] = [
     ...Object.values(DIALOGUE).flat().map((l) => l.text),

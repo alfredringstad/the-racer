@@ -56,6 +56,7 @@ export class Cinematics {
       return done();
     }
     cam.once(Phaser.Cameras.Scene2D.Events.PAN_COMPLETE, () => done());
+    // Phaser 4's pan wants an easing function, not a name string.
     cam.pan(at.x, at.y, ms, Phaser.Math.Easing.Sine.InOut, true);
   }
 

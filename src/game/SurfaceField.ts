@@ -4,7 +4,8 @@ import { GRASS, WATER, type GroundData } from './GroundShapes';
 
 /**
  * One answer per pixel to "what do the vector shapes make of this pixel?", computed once per chunk and shared by the
- * renderer (`VectorOverlay`) and physics (`TrackMap.surfaceAt`), so what you see is what you drive on.
+ * renderer (`VectorOverlay`) and physics (`TrackMap.surfaceAt`), so what you see is what you drive on. New pixel rules go
+ * here, never in a consumer.
  *
  * Inputs: the tile grid (class of each tile), the shapes (roads, lanes, walkways, squares, car parks) and the water
  * outlines. Rules, in order:
