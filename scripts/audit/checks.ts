@@ -20,6 +20,7 @@ export const RULES: Record<string, string> = {
   'facade-no-roof': 'House front with no house behind it',
   'zebra-double': 'Zebra crossings on top of or right beside each other',
   'zebra-short': 'Zebra crossing that ends in the middle of the road',
+  'zebra-on-bike': 'Zebra crossing drawn over a bike crossing',
   'path-gap': 'Path or bike lane that stops just short of the next one',
   'false-water': 'Looks like water but is not, or the other way round',
   'false-road': 'Drives like road but is drawn as paving, grass or roof (per 512 px square)',
@@ -213,8 +214,22 @@ function zebraChecks(r: Render, out: Finding[]) {
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     return { a, b, len, dx: (b.x - a.x) / len, dy: (b.y - a.y) / len, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, depth: Math.abs(prop<number>(o, 'depth') ?? 20), key: prop<string>(o, 'key') ?? '' };
   });
+  // Bike crossings: the solid band under the squares (`lane:cross:` in the lanes layer).
+  const bikes = r.objects('lanes').filter((o) => (prop<string>(o, 'key') ?? '').startsWith('lane:cross:') && o.polyline).map((o) => ({
+    pts: o.polyline!.map((p) => ({ x: o.x + p.x, y: o.y + p.y })),
+    half: (prop<number>(o, 'widthPx') ?? 20) / 2,
+  }));
+  const onBike = (x: number, y: number) => bikes.some((b) => b.pts.some((p, k) => k > 0 && segmentDist({ ax: b.pts[k - 1].x, ay: b.pts[k - 1].y, bx: p.x, by: p.y, half: 0, kind: '' }, x, y) < b.half));
   zebras.forEach((z, i) => {
     if (!rendered(r, z.mid.x, z.mid.y)) return;
+    // Share of the zebra's area (sampled every 2 px) that lies on a bike crossing.
+    let [n, hit] = [0, 0];
+    for (let t = 0; t <= z.len; t += 2)
+      for (let q = -z.depth / 2; q <= z.depth / 2; q += 2) {
+        n++;
+        if (onBike(z.a.x + z.dx * t - z.dy * q, z.a.y + z.dy * t + z.dx * q)) hit++;
+      }
+    if (hit / n > 0.15) out.push({ rule: 'zebra-on-bike', ...round(z.mid), score: Math.round((100 * hit) / n), what: `${Math.round((100 * hit) / n)}% of it on a bike crossing (${z.key})` });
     for (const o of zebras.slice(i + 1)) {
       if (Math.abs(z.dx * o.dx + z.dy * o.dy) < 0.85) continue;
       const [mx, my] = [o.mid.x - z.mid.x, o.mid.y - z.mid.y];

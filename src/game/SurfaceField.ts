@@ -1,5 +1,5 @@
 import { isBikeLaneId, surfaceOfTileId, T, TILE_SIZE, type Surface } from './tiles';
-import { ShapeIndex, fillArea, segmentDist } from './ShapeIndex';
+import { CLOSE_RADIUS, ShapeIndex, fillArea, segmentDist } from './ShapeIndex';
 import { GRASS, WATER, type GroundData } from './GroundShapes';
 
 /**
@@ -17,8 +17,7 @@ import { GRASS, WATER, type GroundData } from './GroundShapes';
  *     water as a deck or shore pixel. A walkway is only drawn over water: on land it is the paving already there. A footway is drawn on open ground (a path across grass).
  */
 
-/** Concave gaps narrower than 2 × this (px) between road shapes are filled (a morphological closing). */
-export const CLOSE_RADIUS = 7;
+export { CLOSE_RADIUS } from './ShapeIndex';
 /** How far (px) the curb search looks into the shape. */
 export const CURB_DEPTH = 3;
 /** Pixels around a chunk that are computed too, so the closing and the curb search agree across chunk borders. */
